@@ -1,5 +1,5 @@
 # ---- Build stage: compile the Vite/React app to static files ----
-FROM node:20-alpine AS build
+FROM node:22-alpine AS build
 WORKDIR /app
 
 # Install deps against the lockfile for reproducible builds
