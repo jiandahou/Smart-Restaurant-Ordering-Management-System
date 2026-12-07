@@ -25,12 +25,47 @@ jobs:
           git config --global --add safe.directory "$PWD" || true
 
           echo "==> Syncing to origin/${GITHUB_REF_NAME}"
+          if [ -n "$(git status --porcelain --untracked-files=normal)" ]; then
+            echo "Production checkout has local changes; refusing to discard them"
+            exit 1
+          fi
           git fetch origin --prune
           git reset --hard "origin/${GITHUB_REF_NAME}"
 
-          echo "==> Building & starting prod stack"
-          docker compose -f docker-compose.prod.yml --env-file .env.prod up -d --build --remove-orphans
-          docker image prune -f || true
+          compose=(docker compose -f docker-compose.prod.yml --env-file .env.prod)
+          "${compose[@]}" config --quiet
+          "${compose[@]}" up -d postgres
+          role_count=$(docker exec dineflow-postgres psql -XAt -v ON_ERROR_STOP=1 -U dineflow_user -d dineflow_db \
+            -c "SELECT count(*) FROM pg_roles WHERE rolname IN ('dineflow_app','dineflow_retention') AND rolcanlogin AND NOT rolsuper")
+          test "$role_count" = 2
+          echo "==> Building release images before pausing the application"
+          "${compose[@]}" build backend frontend
+
+          # Stop writes before capturing a consistent pre-migration backup.
+          echo "==> Pausing application writes and backing up Postgres"
+          "${compose[@]}" stop frontend backend
+          backup_dir=/home/ubuntu/dineflow-backups
+          umask 077
+          mkdir -p "$backup_dir"
+          backup_file="$backup_dir/dineflow-predeploy-$(date -u +%Y%m%dT%H%M%SZ).dump"
+          docker exec dineflow-postgres pg_dump -Fc -U dineflow_user dineflow_db > "$backup_file"
+          test -s "$backup_file"
+          docker exec -i dineflow-postgres pg_restore --list < "$backup_file" > /dev/null
+          echo "Backup archive validated: $backup_file"
+
+          echo "==> Running database migrations once"
+          # Supply administrative credentials only to the one-off migration container.
+          (
+            password=$(docker exec dineflow-postgres printenv POSTGRES_PASSWORD)
+            test -n "$password"
+            export ConnectionStrings__DefaultConnection="Host=postgres;Port=5432;Database=dineflow_db;Username=dineflow_user;Password=$password"
+            "${compose[@]}" run --rm --no-deps -e ConnectionStrings__DefaultConnection backend --migrate
+          )
+          docker exec -i dineflow-postgres psql -X -v ON_ERROR_STOP=1 -U dineflow_user -d dineflow_db \
+            < deploy/sql/report-retention-role-grants.sql
+
+          echo "==> Starting production stack"
+          "${compose[@]}" up -d --no-build --remove-orphans
 
           echo "==> Health check"
           ok=""
@@ -40,4 +75,5 @@ jobs:
           done
           if [ -z "$ok" ]; then echo "backend did not become healthy"; docker logs --tail 120 dineflow-backend || true; exit 1; fi
 
-          docker compose -f docker-compose.prod.yml --env-file .env.prod ps
+          "${compose[@]}" ps
+          docker image prune -f || true

@@ -7,7 +7,7 @@ This replaces the current setup, where the frontend ran `npm run dev` (a Vite **
 ```
 Internet ──► Cloudflare ──► cloudflared (in EC2) ──► frontend (nginx :80) ──► backend (:8080) ──► postgres
                                               └────► backend (:8080)              backend ──► AWS S3 (avatars)
-   demo/control-dineflow  → frontend            api-dineflow → backend
+   dineflow.theunknownfish.com → frontend (which proxies /api to backend)
 ```
 
 ---
@@ -66,7 +66,7 @@ scp C:\Users\mr\.cloudflared\16f95d76-7fd8-4604-be21-ba71e2bfe302.json \
     ubuntu@<ec2-ip>:"~/Smart Restaurant Ordering System/deploy/cloudflared/"
 ```
 
-(`deploy/cloudflared/config.yml` already references this filename and routes the three hostnames to the containers.)
+(`deploy/cloudflared/config.yml` already references this filename and routes the single public hostname to the frontend.)
 
 ## 5. Launch
 
@@ -74,7 +74,19 @@ scp C:\Users\mr\.cloudflared\16f95d76-7fd8-4604-be21-ba71e2bfe302.json \
 docker compose -f docker-compose.prod.yml --env-file .env.prod up -d --build
 ```
 
-The backend **auto-runs EF migrations and seeds the owner account** on startup — no manual migration step.
+The backend runs in `Production` and **does not auto-migrate or seed demo data**. Before
+starting it against a new database, run the one-off migration command with Postgres up:
+
+```bash
+docker compose -f docker-compose.prod.yml --env-file .env.prod up -d postgres
+docker compose -f docker-compose.prod.yml --env-file .env.prod build backend
+docker compose -f docker-compose.prod.yml --env-file .env.prod run --rm --no-deps backend --migrate
+```
+
+The migration command also creates the configured bootstrap owner. Production startup
+requires real platform legal identity and operational reporting-retention evidence;
+see `.env.prod.example` and `docs/reporting-retention-policy.md`. Do not fill these
+with fabricated values merely to pass the startup gate.
 
 Watch it come up:
 
@@ -85,18 +97,21 @@ docker compose -f docker-compose.prod.yml logs -f backend cloudflared
 ## 6. Verify
 
 ```bash
-curl -s https://api-dineflow.theunknownfish.com/health        # {"status":"ok",...}
-curl -sI https://demo-dineflow.theunknownfish.com | head       # 200, no /src/*.tsx requests
+curl -s https://dineflow.theunknownfish.com/health
+curl -sI https://dineflow.theunknownfish.com | head
 ```
 
-Open `https://demo-dineflow.theunknownfish.com` — view source should show a hashed `/assets/*.js` bundle, **not** `/@vite/client` or `/src/...tsx`. That confirms you're on the production build.
+Open `https://dineflow.theunknownfish.com` — view source should show a hashed `/assets/*.js` bundle, **not** `/@vite/client` or `/src/...tsx`. That confirms you're on the production build.
 
 ---
 
 ## Continuous deployment (optional)
 
-`.github/workflows/deploy-ec2.yml` deploys the whole stack to the instance over SSH
-(`git reset --hard` to the pushed commit, then `docker compose ... up -d --build`).
+`.github/workflows/deploy-ec2-prod.yml` is the manual production deploy on the
+EC2 self-hosted runner. It refuses a dirty checkout, pauses app writes, makes and
+validates a pre-migration database dump, runs migrations once, then starts the stack
+and checks readiness. A validated dump is **not** a successful restore drill; rehearse
+restoration into an isolated database before the first destructive cutover.
 
 Set these repo secrets (Settings → Secrets and variables → Actions):
 
@@ -117,7 +132,7 @@ This repo already had a Fargate/ECS + S3/CloudFront pipeline:
 `backend-cd.yml` (ECR → **ECS Fargate**) and `frontend-cd.yml` (S3 + **CloudFront**).
 Fargate running 24/7 is the pricey part. Once the EC2 stack is verified healthy:
 
-1. Confirm the domains (`demo/control/api-dineflow`) resolve to the **EC2 tunnel**, not CloudFront/ECS.
+1. Confirm `dineflow.theunknownfish.com` resolves to the **EC2 tunnel**, not CloudFront/ECS.
 2. Disable or delete `.github/workflows/backend-cd.yml` and `frontend-cd.yml`.
 3. In AWS: set the **ECS service** desired count to 0 (or delete the service), then tear down its **ALB/Fargate** resources; delete the **CloudFront** distribution and the frontend-hosting S3 bucket if unused; if you were on **RDS**, snapshot then delete it (the EC2 stack uses a dockerized Postgres instead).
 4. Keep the **avatars S3 bucket** — the EC2 stack still uses it.
@@ -128,8 +143,7 @@ Fargate running 24/7 is the pricey part. Once the EC2 stack is verified healthy:
 
 **Update to latest code**
 ```bash
-git pull
-docker compose -f docker-compose.prod.yml --env-file .env.prod up -d --build
+# Use the manual production deployment workflow; it backs up and migrates before startup.
 ```
 
 **Backup the database** (data lives in the `dineflow_postgres_data` volume)
@@ -148,9 +162,11 @@ docker compose -f docker-compose.prod.yml ps
 docker compose -f docker-compose.prod.yml logs -f <service>
 ```
 
-**Stripe webhooks** — point your Stripe dashboard webhook at
-`https://api-dineflow.theunknownfish.com/api/payments/stripe/webhook`
-and put the signing secret in `STRIPE_WEBHOOK_SECRET`.
+**Stripe webhooks** — configure two **live-mode** destinations at
+`https://dineflow.theunknownfish.com/api/payments/stripe/webhook`: one for platform
+events (`STRIPE_WEBHOOK_SECRET`) and one for connected-account events
+(`STRIPE_CONNECT_WEBHOOK_SECRET`). Keep their signing secrets distinct; see
+`docs/stripe-connect.md` for the event lists.
 
 ---
 

@@ -219,14 +219,14 @@ footer:
 
 ```text
 Compliance__OperatorName=<registered-operator-name>
-Compliance__OperatorAbn=<11-digit-abn>
+Compliance__OperatorAbn=
 Compliance__OperatorAddress=<registered-address>
 Compliance__PrivacyEmail=<privacy-contact-email>
 Compliance__SupportEmail=<support-contact-email>
 ```
 
-`Compliance__OperatorAbn` must be exactly eleven digits and nothing else — no spaces, no `ABN`
-prefix — or startup fails naming that variable.
+`Compliance__OperatorAbn` is optional. When provided, enter exactly eleven digits
+with no spaces or prefix.
 
 Production also refuses to start until external report retention is backed by named operational
 evidence:

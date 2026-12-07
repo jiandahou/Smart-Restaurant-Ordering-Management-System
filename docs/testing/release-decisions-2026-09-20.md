@@ -39,7 +39,7 @@
 
 | 字段 | 谁的 | 必填性 |
 |---|---|---|
-| `Compliance__OperatorAbn` | **平台方自己的** | 生产环境缺失则**拒绝启动** |
+| `Compliance__OperatorAbn` | **平台方自己的** | 后续更新：可留空，填写时须为 11 位数字 |
 | `restaurant.abn` | **餐厅的**，印在收据上 | **本决定：可留空** |
 
 平台方的 ABN **不会**替代餐厅的出现在收据上。收据取的是 `ReceiptSupplier.abn`。
