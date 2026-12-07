@@ -1,0 +1,11 @@
+[Unit]
+Description=DineFlow report retention maintenance
+After=docker.service
+Requires=docker.service
+RequiresMountsFor=/srv/dineflow-report-archive
+
+[Service]
+Type=oneshot
+User=ubuntu
+EnvironmentFile=/home/ubuntu/.dineflow-retention.env
+ExecStart=/bin/bash "/home/ubuntu/Smart Restaurant Ordering System/deploy/run-report-retention.sh"

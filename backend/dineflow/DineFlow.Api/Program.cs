@@ -38,6 +38,8 @@ var isMigrateCommand = args.Contains("--migrate", StringComparer.OrdinalIgnoreCa
 var isRetentionCommand = args.Contains("--retention", StringComparer.OrdinalIgnoreCase);
 var isRetentionDryRun = args.Contains("--dry-run", StringComparer.OrdinalIgnoreCase);
 var isRestoreDrillCommand = args.Contains("--retention-restore-drill", StringComparer.OrdinalIgnoreCase);
+var isReportMaintenanceCommand = isRetentionCommand || isRestoreDrillCommand;
+var isReportVerificationCommand = isRestoreDrillCommand || (isRetentionCommand && isRetentionDryRun);
 string[] maintenanceFlags =
 [
     "--migrate", "--retention", "--dry-run", "--retention-restore-drill",
@@ -52,7 +54,9 @@ if (builder.Environment.IsProduction())
     var operatorAbn = compliance?.OperatorAbn ?? string.Empty;
     var missing = new List<string>();
     if (string.IsNullOrWhiteSpace(compliance?.OperatorName)) missing.Add("Compliance__OperatorName");
-    if (operatorAbn.Length != 11 || !operatorAbn.All(char.IsDigit)) missing.Add("Compliance__OperatorAbn (11 digits)");
+    if (!string.IsNullOrWhiteSpace(operatorAbn)
+        && (operatorAbn.Length != 11 || !operatorAbn.All(char.IsAsciiDigit)))
+        missing.Add("Compliance__OperatorAbn (leave blank or enter 11 digits)");
     if (string.IsNullOrWhiteSpace(compliance?.OperatorAddress)) missing.Add("Compliance__OperatorAddress");
     if (string.IsNullOrWhiteSpace(compliance?.PrivacyEmail)) missing.Add("Compliance__PrivacyEmail");
     if (string.IsNullOrWhiteSpace(compliance?.SupportEmail)) missing.Add("Compliance__SupportEmail");
@@ -62,7 +66,7 @@ if (builder.Environment.IsProduction())
     var reportRetention = builder.Configuration
         .GetSection(ReportRetentionOptions.SectionName)
         .Get<ReportRetentionOptions>() ?? new ReportRetentionOptions();
-    if (!reportRetention.IsOperationallyConfigured(DateTimeOffset.UtcNow))
+    if (!isReportVerificationCommand && !reportRetention.IsOperationallyConfigured(DateTimeOffset.UtcNow))
     {
         throw new InvalidOperationException(
             "Production report retention is not operationally configured. Set ReportRetention__ExternalMaintenanceEnabled, " +
@@ -703,6 +707,31 @@ var app = builder.Build();
         .Value;
     var startupLogger = app.Services.GetRequiredService<ILoggerFactory>().CreateLogger("Stripe.Webhooks");
 
+    if (app.Environment.IsProduction())
+    {
+        var invalid = new List<string>();
+        if (!stripeStartupOptions.SecretKey.StartsWith("sk_live_", StringComparison.Ordinal)
+            || stripeStartupOptions.SecretKey.Length <= "sk_live_REPLACE".Length)
+            invalid.Add("Stripe:SecretKey (live secret key)");
+        if (!stripeStartupOptions.PublishableKey.StartsWith("pk_live_", StringComparison.Ordinal)
+            || stripeStartupOptions.PublishableKey.Length <= "pk_live_REPLACE".Length)
+            invalid.Add("Stripe:PublishableKey (live publishable key)");
+        if (!stripeStartupOptions.WebhookSecret.StartsWith("whsec_", StringComparison.Ordinal)
+            || stripeStartupOptions.WebhookSecret.Length <= "whsec_REPLACE".Length)
+            invalid.Add("Stripe:WebhookSecret (live account destination)");
+        if (!stripeStartupOptions.ConnectWebhookSecret.StartsWith("whsec_", StringComparison.Ordinal)
+            || stripeStartupOptions.ConnectWebhookSecret.Length <= "whsec_REPLACE".Length)
+            invalid.Add("Stripe:ConnectWebhookSecret (live Connect destination)");
+        if (string.Equals(
+            stripeStartupOptions.ConnectWebhookSecret,
+            stripeStartupOptions.WebhookSecret,
+            StringComparison.Ordinal))
+            invalid.Add("Stripe webhook signing secrets must differ");
+        if (invalid.Count > 0)
+            throw new InvalidOperationException(
+                $"Production Stripe configuration is incomplete: {string.Join(", ", invalid)}.");
+    }
+
     if (!string.IsNullOrWhiteSpace(stripeStartupOptions.SecretKey))
     {
         if (string.IsNullOrWhiteSpace(stripeStartupOptions.ConnectWebhookSecret))
@@ -734,19 +763,22 @@ app.UseSwaggerUI();
 app.UseHttpsRedirection();
 app.UseStaticFiles();
 
-var webRootPath = app.Environment.WebRootPath;
-if (string.IsNullOrWhiteSpace(webRootPath))
+if (!isReportMaintenanceCommand)
 {
-    webRootPath = Path.Combine(AppContext.BaseDirectory, "wwwroot");
-}
+    var webRootPath = app.Environment.WebRootPath;
+    if (string.IsNullOrWhiteSpace(webRootPath))
+    {
+        webRootPath = Path.Combine(AppContext.BaseDirectory, "wwwroot");
+    }
 
-var uploadsPath = Path.Combine(webRootPath, "uploads");
-Directory.CreateDirectory(uploadsPath);
-app.UseStaticFiles(new StaticFileOptions
-{
-    FileProvider = new PhysicalFileProvider(uploadsPath),
-    RequestPath = "/uploads"
-});
+    var uploadsPath = Path.Combine(webRootPath, "uploads");
+    Directory.CreateDirectory(uploadsPath);
+    app.UseStaticFiles(new StaticFileOptions
+    {
+        FileProvider = new PhysicalFileProvider(uploadsPath),
+        RequestPath = "/uploads"
+    });
+}
 
 app.UseCors(FrontendCorsPolicy);
 app.UseRateLimiter();
@@ -791,7 +823,7 @@ app.MapHub<OrderHub>("/api/hubs/orders");
 var migrateOnStartup = app.Configuration.GetValue<bool?>("Database:MigrateOnStartup")
     ?? !app.Environment.IsProduction();
 
-if (migrateOnStartup || isMigrateCommand)
+if (!isReportMaintenanceCommand && (migrateOnStartup || isMigrateCommand))
 {
     Console.WriteLine("Applying database migrations...");
     using var migrationScope = app.Services.CreateScope();
@@ -810,8 +842,11 @@ else
 // are idempotent. Demo data is neither, so it is opt-out in development and refused in Production.
 try
 {
-    await IdentitySeeder.SeedRolesAsync(app.Services);
-    await IdentitySeeder.SeedPlatformOwnerAsync(app.Services);
+    if (!isReportMaintenanceCommand)
+    {
+        await IdentitySeeder.SeedRolesAsync(app.Services);
+        await IdentitySeeder.SeedPlatformOwnerAsync(app.Services);
+    }
 }
 catch (Exception exception) when (!migrateOnStartup && !isMigrateCommand)
 {
@@ -831,12 +866,12 @@ if (seedDemoData && app.Environment.IsProduction())
         "Ignoring Seed:DemoData: demo restaurants, orders and shared-password accounts are never "
             + "seeded in Production.");
 }
-else if (seedDemoData)
+else if (seedDemoData && !isReportMaintenanceCommand)
 {
     await IdentitySeeder.SeedDemoDataAsync(app.Services);
 }
 
-if (isRetentionCommand || isRestoreDrillCommand)
+if (isReportMaintenanceCommand)
 {
     var retentionOptions = app.Configuration
         .GetSection(ReportRetentionOptions.SectionName)
@@ -850,6 +885,7 @@ if (isRetentionCommand || isRestoreDrillCommand)
         Console.Error.WriteLine(
             "ReportRetention__ArchiveDestination is not set. Point it at the mounted, encrypted "
                 + "archive directory before running retention.");
+        Environment.ExitCode = 1;
         return;
     }
 
@@ -863,9 +899,9 @@ if (isRetentionCommand || isRestoreDrillCommand)
 
         Console.WriteLine($"Restore drill: {results.Count - failed} verified, {failed} failed.");
 
-        if (failed > 0)
+        if (results.Count == 0 || failed > 0)
         {
-            // A non-zero exit is what makes this a gate rather than a report.
+            // An empty archive cannot serve as recovery evidence.
             Environment.ExitCode = 1;
         }
 

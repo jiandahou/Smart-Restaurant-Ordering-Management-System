@@ -35,7 +35,7 @@ variables.
 Create two Stripe event destinations that point to:
 
 ```text
-https://api.example.com/api/payments/stripe/webhook
+https://dineflow.theunknownfish.com/api/payments/stripe/webhook
 ```
 
 1. **Your account** destination. Store its signing secret in
@@ -120,13 +120,17 @@ identity, tax, bank, or card details for automated testing.
 
 - Apply the latest EF Core migration before starting the new API version.
 - Complete the platform's Stripe Connect profile and live-mode activation.
-- Connect one test restaurant, finish onboarding, then verify that both
+- Connect the real first restaurant in live mode, finish onboarding, then verify that both
   `charges_enabled` and `payouts_enabled` show as enabled in DineFlow.
-- Place and pay a low-value order, then confirm the charge in the restaurant's
-  Stripe Dashboard and any application fee in the platform Dashboard.
-- Test a full refund and a partial refund. DineFlow issues the refund in the
+- In Sandbox, place and pay a low-value order, then confirm the charge in the restaurant's
+  connected account and any application fee in the platform account.
+- In Sandbox, test a full refund and a partial refund. DineFlow issues the refund in the
   restaurant account and asks Stripe to return the corresponding application
   fee.
-- Confirm both webhook destinations return HTTP 200, including replaying the
-  same event to verify idempotency.
-- Repeat the full flow in live mode with a real card before public launch.
+- Confirm both live webhook destinations receive their respective events and return HTTP 2xx;
+  in Sandbox, replay the same event to verify idempotency.
+- Do not create artificial real-card transactions just to test the live integration.
+  Stripe's [testing guidance](https://docs.stripe.com/testing) says to use Sandbox
+  for testing, not real payment details in live mode. During a controlled soft launch,
+  reconcile the first genuine customer purchase and any genuine refund against DineFlow
+  and both Stripe accounts.

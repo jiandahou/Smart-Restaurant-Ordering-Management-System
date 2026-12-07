@@ -94,7 +94,7 @@ services:
 
       # Legal operator identity (required in Production; shown on receipts/emails)
       Compliance__OperatorName: ${COMPLIANCE_OPERATOR_NAME:-DineFlow Demo}
-      Compliance__OperatorAbn: ${COMPLIANCE_OPERATOR_ABN:-12345678901}
+      Compliance__OperatorAbn: ${COMPLIANCE_OPERATOR_ABN:-}
       Compliance__OperatorAddress: ${COMPLIANCE_OPERATOR_ADDRESS:-Adelaide SA 5000, Australia}
       Compliance__PrivacyEmail: ${COMPLIANCE_PRIVACY_EMAIL:-privacy@theunknownfish.com}
       Compliance__SupportEmail: ${COMPLIANCE_SUPPORT_EMAIL:-support@theunknownfish.com}
