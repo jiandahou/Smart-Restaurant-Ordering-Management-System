@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom'
 export function LegalFooter() {
   return (
     <footer className="legal-footer" aria-label="Legal and support">
-      <nav>
+      <nav aria-label="Legal and support">
         <Link to="/terms/customer">Terms</Link>
         <Link to="/terms/restaurant">Restaurant terms</Link>
         <Link to="/privacy">Privacy</Link>

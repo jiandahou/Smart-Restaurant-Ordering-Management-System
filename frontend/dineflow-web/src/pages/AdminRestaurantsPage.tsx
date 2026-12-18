@@ -97,7 +97,7 @@ import {
 } from '../components/ui/alert-dialog'
 import { Badge } from '../components/ui/badge'
 import { Button } from '../components/ui/button'
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '../components/ui/card'
+import { Card, CardContent } from '../components/ui/card'
 import {
   Command,
   CommandEmpty,
@@ -884,7 +884,7 @@ function LocaleCombobox({
           </Button>
         </FormControl>
       </PopoverTrigger>
-      <PopoverContent className="locale-combobox-content" align="start" side="bottom" sideOffset={6}>
+      <PopoverContent aria-label={placeholder} className="locale-combobox-content" align="start" side="bottom" sideOffset={6}>
         <Command className="locale-combobox-command">
           <CommandInput placeholder={searchPlaceholder} />
           <CommandList className="locale-combobox-list">
@@ -948,7 +948,7 @@ function PhoneCountryCombobox({
           <ChevronsUpDown size={15} />
         </Button>
       </PopoverTrigger>
-      <PopoverContent className="phone-country-content" align="start" side="bottom" sideOffset={6}>
+      <PopoverContent aria-label="Phone dialing country" className="phone-country-content" align="start" side="bottom" sideOffset={6}>
         <Command className="locale-combobox-command">
           <CommandInput placeholder="Search country or dial code..." />
           <CommandList className="phone-country-list">
@@ -2173,7 +2173,22 @@ export function AdminRestaurantsPage() {
 
   return (
     <main className="content-grid">
-      <h1 className="sr-only">Restaurant administration</h1>
+      <header className="workspace-heading">
+        <div>
+          <h1>Restaurants</h1>
+          <p>Manage restaurant details, tables and ordering settings.</p>
+        </div>
+        {activeRestaurantTabValue === 'restaurants' && (
+          <div className="workspace-heading-actions">
+
+            {isPlatformOwner && <RestaurantFormDialog onSaved={() => refreshRestaurantData()} />}
+            <Button type="button" variant="outline" onClick={() => void loadRestaurants(true)} disabled={loading}>
+              <RefreshCw size={18} />
+              Refresh
+            </Button>
+          </div>
+        )}
+      </header>
       <Tabs
         value={activeRestaurantTabValue}
         onValueChange={(value) => changeRestaurantSection(value as RestaurantAdminTab)}
@@ -2198,26 +2213,8 @@ export function AdminRestaurantsPage() {
         ) : null}
 
         <TabsContent value="restaurants">
-          <Card id="restaurant-directory">
-        <CardHeader className="section-header">
-          <div className="admin-page-title">
-            <Building2 size={22} />
-            <div>
-              <CardTitle>Restaurant Management</CardTitle>
-              <CardDescription>
-                {isPlatformOwner ? 'Manage restaurant profiles across the platform.' : 'Manage your assigned restaurant profile.'}
-              </CardDescription>
-            </div>
-          </div>
-          <div className="section-actions">
-            {isPlatformOwner && <RestaurantFormDialog onSaved={() => refreshRestaurantData()} />}
-            <Button type="button" variant="secondary" onClick={() => void loadRestaurants(true)} disabled={loading}>
-              <RefreshCw size={18} />
-              Refresh
-            </Button>
-          </div>
-        </CardHeader>
-        <CardContent>
+          <Card className="directory-panel" id="restaurant-directory">
+            <CardContent>
           {error && <p className="form-error">{error}</p>}
           {loading && restaurants.length === 0 ? (
             <div className="restaurant-loading" aria-live="polite">
@@ -2244,7 +2241,8 @@ export function AdminRestaurantsPage() {
                       value={search}
                       onChange={(event) => setSearch(event.target.value)}
                       aria-label="Search restaurants"
-                      placeholder="Filter by name, address, phone, country, timezone, or currency"
+                      placeholder="Search restaurants"
+                      title="Filter by name, address, phone, country, timezone or currency"
                     />
                   </div>
                   <Popover>

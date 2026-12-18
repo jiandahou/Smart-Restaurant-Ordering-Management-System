@@ -4,6 +4,7 @@ import { Link, useLocation } from 'react-router-dom'
 import { toast } from 'sonner'
 import { resendConfirmationEmail } from '../api/auth'
 import { Button } from '../components/ui/button'
+import { AuthLayout } from '../layout/AuthLayout'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '../components/ui/card'
 
 type CheckEmailState = {
@@ -55,10 +56,9 @@ export function CheckEmailPage() {
   }
 
   return (
-    <main className="login-screen">
+    <AuthLayout>
       <Card className="login-card">
         <CardHeader>
-          <p className="eyebrow">DineFlow</p>
           <CardTitle asChild><h1>Confirm your email</h1></CardTitle>
           <CardDescription>
             {arrivedFromSignIn
@@ -100,6 +100,6 @@ export function CheckEmailPage() {
           </Button>
         </CardContent>
       </Card>
-    </main>
+    </AuthLayout>
   )
 }

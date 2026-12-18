@@ -367,10 +367,7 @@ export function DashboardCanvas({
       <div className={`dashboard-workspace${editing ? ' is-customizing' : ''}`}>
         {!editing ? (
           <div className="dashboard-layout-launcher">
-            <div>
-              <strong>Dashboard layout</strong>
-              <span>Arrange, resize, or hide widgets without affecting restaurant data.</span>
-            </div>
+            <h2>Operations</h2>
             <Button type="button" variant="outline" size="sm" onClick={beginEditing}>
               <Pencil />
               Customize
@@ -387,7 +384,7 @@ export function DashboardCanvas({
               <div className="dashboard-customize-title">
                 <LayoutGrid size={17} />
                 <div>
-                  <strong>Customize dashboard</strong>
+                  <h2>Customize dashboard</h2>
                   <span>Drag cards, use the arrow buttons, or choose an exact size.</span>
                 </div>
               </div>

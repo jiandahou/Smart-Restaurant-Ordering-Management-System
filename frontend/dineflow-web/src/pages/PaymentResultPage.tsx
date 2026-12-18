@@ -3,6 +3,7 @@ import { CircleCheck, CircleX, ClipboardList, Clock, Loader2, RefreshCw, Utensil
 import { Link, useSearchParams } from 'react-router-dom'
 import { confirmStripeCheckoutSession } from '../api/auth'
 import { Button } from '../components/ui/button'
+import { AuthLayout } from '../layout/AuthLayout'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '../components/ui/card'
 import {
   confirmationDelaysMs,
@@ -234,10 +235,9 @@ export function PaymentResultPage({ result }: PaymentResultPageProps) {
             : 'Thanks. We are checking the payment directly with Stripe.'
 
   return (
-    <main className="login-screen">
+    <AuthLayout compact>
       <Card className="login-card payment-result-card">
         <CardHeader>
-          <p className="eyebrow">DineFlow</p>
           <CardTitle asChild><h1>{title}</h1></CardTitle>
           <CardDescription>{description}</CardDescription>
         </CardHeader>
@@ -296,6 +296,6 @@ export function PaymentResultPage({ result }: PaymentResultPageProps) {
           ) : null}
         </CardContent>
       </Card>
-    </main>
+    </AuthLayout>
   )
 }

@@ -437,7 +437,7 @@ export function RestaurantTablesPanel({
                   )}
                 </Button>
               </PopoverTrigger>
-              <PopoverContent className="restaurant-filter-popover" align="end">
+              <PopoverContent aria-label="Table filters" className="restaurant-filter-popover" align="end">
                 <div className="restaurant-filter-popover-header">
                   <strong>Filters</strong>
                   <Button type="button" variant="ghost" size="xs" onClick={resetFilters} disabled={!hasActiveFilters}>

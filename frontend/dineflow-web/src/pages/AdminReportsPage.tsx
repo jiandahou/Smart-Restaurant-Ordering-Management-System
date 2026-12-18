@@ -48,7 +48,7 @@ import {
 import { HorizontalTableScroll } from '../components/HorizontalTableScroll'
 import { Badge } from '../components/ui/badge'
 import { Button } from '../components/ui/button'
-import { Card, CardContent, CardDescription, CardHeader } from '../components/ui/card'
+import { Card, CardContent } from '../components/ui/card'
 import {
   Dialog,
   DialogContent,
@@ -545,36 +545,28 @@ export function AdminReportsPage() {
 
   return (
     <main className="content-grid">
-      <Card>
-        <CardHeader>
-          <div className="section-header">
-            <div className="admin-page-title">
-              <BarChart3 size={22} />
-              <div>
-                <h1 className="admin-reports-heading">Reports</h1>
-                <CardDescription>
-                  Understand who did what, follow order and payment outcomes, and retain technical evidence.
-                </CardDescription>
-              </div>
-            </div>
-            <div className="report-header-actions">
-              <Button type="button" variant="outline" onClick={() => void exportReports()} disabled={exporting || loading}>
-                <Download size={18} />
-                {exporting ? 'Exporting' : 'Export CSV'}
-              </Button>
-              <Button
-                type="button"
-                variant="secondary"
-                onClick={() => setRefreshVersion((current) => current + 1)}
-                disabled={loading}
-              >
-                <RefreshCw size={18} />
-                {loading ? 'Refreshing' : 'Refresh'}
-              </Button>
-            </div>
-          </div>
-        </CardHeader>
-
+      <header className="workspace-heading">
+        <div>
+          <h1>Reports</h1>
+          <p>Review activity, order history and payment records.</p>
+        </div>
+        <div className="workspace-heading-actions">
+          <Button type="button" variant="outline" onClick={() => void exportReports()} disabled={exporting || loading}>
+            <Download size={18} />
+            {exporting ? 'Exporting' : 'Export CSV'}
+          </Button>
+          <Button
+            type="button"
+            variant="secondary"
+            onClick={() => setRefreshVersion((current) => current + 1)}
+            disabled={loading}
+          >
+            <RefreshCw size={18} />
+            {loading ? 'Refreshing' : 'Refresh'}
+          </Button>
+        </div>
+      </header>
+      <Card className="directory-panel">
         <CardContent className="directory-stack">
           <Tabs value={tab} onValueChange={setReportTab} className="admin-reports-tabs">
             <TabsList className="admin-reports-tabs-list" aria-label="Report views">
@@ -659,7 +651,8 @@ export function AdminReportsPage() {
                     <Input
                       value={search}
                       onChange={(event) => { setPage(1); setSearch(event.target.value) }}
-                      placeholder={tab === 'activity'
+                      placeholder={tab === 'activity' ? 'Search activity' : 'Search events'}
+                      title={tab === 'activity'
                         ? 'Search people, orders, payments, or actions'
                         : 'Search event, order, actor, provider, or message'}
                       aria-label="Search reports"
@@ -681,7 +674,7 @@ export function AdminReportsPage() {
                         )}
                       </Button>
                     </PopoverTrigger>
-                    <PopoverContent className="restaurant-filter-popover admin-reports-filter-popover" align="end">
+                    <PopoverContent aria-label="Report filters" className="restaurant-filter-popover admin-reports-filter-popover" align="end">
                       <div className="restaurant-filter-popover-header">
                         <strong>Filters</strong>
                         <Button type="button" variant="ghost" size="xs" onClick={resetReportFilters} disabled={!hasActiveFilters}>
@@ -821,7 +814,7 @@ export function AdminReportsPage() {
                   </table>
                 </HorizontalTableScroll>
               </div>
-              <div className="restaurant-mobile-list report-mobile-list" aria-label="Technical audit events">
+              <div className="restaurant-mobile-list report-mobile-list" role="region" aria-label="Technical audit events">
                 {auditLogs.map((log) => (
                   <article key={log.id} className="report-mobile-card">
                     <div className="report-mobile-card-heading"><Badge variant="outline">{log.action}</Badge><time>{formatReportDate(log.createdAt, reportTimeZone)} · {reportTimeZone}</time></div>
@@ -856,7 +849,7 @@ export function AdminReportsPage() {
                   </table>
                 </HorizontalTableScroll>
               </div>
-              <div className="restaurant-mobile-list report-mobile-list" aria-label="Order event timeline">
+              <div className="restaurant-mobile-list report-mobile-list" role="region" aria-label="Order event timeline">
                 {orderLogs.map((log) => (
                   <article key={log.id} className="report-mobile-card">
                     <div className="report-mobile-card-heading"><Badge variant="outline">{log.eventType}</Badge><time>{formatReportDate(log.createdAt, reportTimeZone)} · {reportTimeZone}</time></div>
@@ -893,7 +886,7 @@ export function AdminReportsPage() {
                   </table>
                 </HorizontalTableScroll>
               </div>
-              <div className="restaurant-mobile-list report-mobile-list" aria-label="Payment and refund provider events">
+              <div className="restaurant-mobile-list report-mobile-list" role="region" aria-label="Payment and refund provider events">
                 {paymentLogs.map((log) => (
                   <article key={log.id} className="report-mobile-card">
                     <div className="report-mobile-card-heading"><Badge variant="outline">{log.eventType}</Badge><time>{formatReportDate(log.createdAt, reportTimeZone)} · {reportTimeZone}</time></div>

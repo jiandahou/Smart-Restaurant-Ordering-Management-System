@@ -61,6 +61,7 @@ import {
   type MenuOptionGroup,
   type Restaurant,
 } from '../api/auth'
+import { DishArtwork } from '../components/ordering/MenuArtwork'
 import { resolvePublicAssetUrl } from '../api/publicMenu'
 import {
   getMenuMetrics,
@@ -71,7 +72,8 @@ import {
   type MenuItemStatusFilter,
 } from '../lib/adminMenuManagement'
 import { isWholeCents } from '../lib/money'
-import { useSearchParams } from 'react-router-dom'
+import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
+import { useWorkspaceAnchor } from '@/layout/useWorkspaceAnchor'
 import {
   AlertDialog,
   AlertDialogAction,
@@ -85,7 +87,7 @@ import {
 } from '../components/ui/alert-dialog'
 import { Badge } from '../components/ui/badge'
 import { Button } from '../components/ui/button'
-import { Card, CardContent, CardDescription, CardHeader } from '../components/ui/card'
+import { Card, CardContent } from '../components/ui/card'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '../components/ui/collapsible'
 import {
   Dialog,
@@ -1059,11 +1061,11 @@ function MenuItemOptionSummary({
   const optionCount = groups.reduce((total, group) => total + group.options.length, 0)
 
   return (
-    <div className="menu-option-summary" aria-label={`${item.name} option groups`}>
+    <div className="menu-option-summary" role="group" aria-label={`${item.name} option groups`}>
       <div className="menu-option-summary-header">
         <div className="menu-option-summary-meta">
-          <Badge variant="outline">{groups.length} groups</Badge>
-          <span>{optionCount} options</span>
+          <Badge variant="outline">{groups.length} group{groups.length === 1 ? '' : 's'}</Badge>
+          <span>{optionCount} option{optionCount === 1 ? '' : 's'}</span>
         </div>
         <div className="menu-option-summary-actions">
           <Button
@@ -1405,7 +1407,7 @@ function CategoryFormDialog({
             <Pencil size={16} />
           </Button>
         ) : (
-          <Button type="button"><Plus size={18} />Create category</Button>
+          <Button type="button"><Plus size={18} /><span>Create category</span></Button>
         )}
       </DialogTrigger>
       <DialogContent className="menu-dialog">
@@ -2120,7 +2122,16 @@ function CategoryMenuSection({
         <CollapsibleTrigger asChild>
           <Button type="button" variant="ghost" className="menu-category-trigger">
             <motion.span animate={{ rotate: forceOpen || open ? 180 : 0 }} transition={{ duration: 0.16 }}><ChevronDown size={18} /></motion.span>
-            <span className="menu-category-name"><strong>{category.name}</strong><small>{category.description || 'No description'}</small></span>
+            {orderedItems[0] && (
+              <DishArtwork name={orderedItems[0].name} url={orderedItems[0].imageUrl} className="category-thumbnail" />
+            )}
+            <span className="menu-category-name">
+              <strong>{category.name}</strong>
+              <small>
+                {orderedItems.length} {orderedItems.length === 1 ? 'item' : 'items'}
+                {category.description && ` · ${category.description}`}
+              </small>
+            </span>
           </Button>
         </CollapsibleTrigger>
         <span className="menu-category-order">Order {category.displayOrder}</span>
@@ -2138,7 +2149,7 @@ function CategoryMenuSection({
       </div>
       <CollapsibleContent className="menu-category-content">
         <div className="menu-items-toolbar">
-          <div className="directory-search"><Search size={16} /><Input value={search} onChange={(event) => setSearch(event.target.value)} placeholder={`Search ${category.name}`} /></div>
+          <div className="directory-search"><Search size={16} /><Input value={search} onChange={(event) => setSearch(event.target.value)} placeholder={`Search ${category.name}`} aria-label={`Search ${category.name}`} /></div>
           <ItemFormDialog restaurantId={restaurantId} category={category} onSaved={onMenuChanged} />
           <Button type="button" variant="secondary" size="icon" onClick={() => void onMenuChanged(true)} disabled={loading} title="Refresh full menu" aria-label="Refresh full menu"><RefreshCw size={16} /></Button>
         </div>
@@ -2218,11 +2229,7 @@ function CategoryMenuSection({
                     <td>
                       <div className="menu-item-cell">
                         <div className="menu-item-name">
-                          {resolvePublicAssetUrl(item.imageUrl) ? (
-                            <img src={resolvePublicAssetUrl(item.imageUrl) ?? undefined} alt="" />
-                          ) : (
-                            <span><ImageIcon size={17} /></span>
-                          )}
+                          <DishArtwork name={item.name} url={item.imageUrl} />
                           <div>
                             <strong className="menu-item-name-row">
                               {item.name}
@@ -2237,7 +2244,7 @@ function CategoryMenuSection({
                               >
                                 <Star size={15} />
                               </button>
-                              {item.stockQuantity !== null ? (
+                              {item.stockQuantity != null ? (
                                 <Badge variant="outline">{item.stockQuantity} left</Badge>
                               ) : null}
                             </strong>
@@ -2286,11 +2293,8 @@ function CategoryMenuSection({
               </tbody>
             </table>
           </div>
-          <div className="restaurant-mobile-list menu-item-mobile-list" aria-label={`${category.name} menu items`}>
+          <div className="restaurant-mobile-list menu-item-mobile-list" role="group" aria-label={`${category.name} menu items`}>
             {filteredItems.map((item) => {
-              const imageUrl = resolvePublicAssetUrl(item.imageUrl)
-              const optionGroupCount = item.optionGroups.length
-              const optionCount = item.optionGroups.reduce((total, group) => total + group.options.length, 0)
               const reorderTitle = hasItemFilters
                 ? 'Clear filters to reorder menu items.'
                 : orderedItems.length < 2
@@ -2327,7 +2331,7 @@ function CategoryMenuSection({
                 >
                   <header className="restaurant-mobile-card-header menu-item-mobile-card-header">
                     <span className="menu-item-mobile-image">
-                      {imageUrl ? <img src={imageUrl} alt="" /> : <ImageIcon size={18} />}
+                      <DishArtwork name={item.name} url={item.imageUrl} />
                     </span>
                     <div className="restaurant-mobile-primary">
                       <strong title={item.name}>{item.name}</strong>
@@ -2356,14 +2360,6 @@ function CategoryMenuSection({
                       </div>
                     </div>
                     <div className="restaurant-mobile-meta">
-                      <Layers3 size={15} />
-                      <div>
-                        <span>Options</span>
-                        <strong>{optionGroupCount} group{optionGroupCount === 1 ? '' : 's'}</strong>
-                        <small>{optionCount} option{optionCount === 1 ? '' : 's'}</small>
-                      </div>
-                    </div>
-                    <div className="restaurant-mobile-meta">
                       <Utensils size={15} />
                       <div>
                         <span>Available</span>
@@ -2380,7 +2376,7 @@ function CategoryMenuSection({
                     <div className="restaurant-mobile-meta">
                       <Star size={15} />
                       <div>
-                        <span>Watched{item.stockQuantity !== null ? ` · ${item.stockQuantity} left` : ''}</span>
+                        <span>Watched{item.stockQuantity != null ? ` · ${item.stockQuantity} left` : ''}</span>
                         <Switch checked={item.isWatched} disabled={pendingItemIds.has(item.id)} onCheckedChange={() => void toggleWatch(item)} aria-label={`${item.name} watch status`} />
                       </div>
                     </div>
@@ -2499,9 +2495,9 @@ function MenuPreviewDialog({
   return (
     <Dialog>
       <DialogTrigger asChild>
-        <Button type="button" variant="outline" disabled={!restaurant}>
+        <Button type="button" variant="outline" aria-label="Customer preview" disabled={!restaurant}>
           <Eye size={17} />
-          Customer preview
+          <span><span className="hidden sm:inline">Customer </span>Preview</span>
         </Button>
       </DialogTrigger>
       <DialogContent className="menu-preview-dialog">
@@ -2511,7 +2507,7 @@ function MenuPreviewDialog({
             Active categories and visible items are shown below. Sold-out items remain visible.
           </DialogDescription>
         </DialogHeader>
-        <div className="menu-preview-content">
+        <div className="menu-preview-content" tabIndex={0} role="region" aria-label="Menu preview">
           {visibleCategories.map(({ category, items: categoryItems }) => (
             <section key={category.id} className="menu-preview-category">
               <div>
@@ -2521,11 +2517,7 @@ function MenuPreviewDialog({
               <div className="menu-preview-items">
                 {categoryItems.map((item) => (
                   <article key={item.id} className="menu-preview-item">
-                    {resolvePublicAssetUrl(item.imageUrl) ? (
-                      <img src={resolvePublicAssetUrl(item.imageUrl) ?? undefined} alt="" />
-                    ) : (
-                      <span className="menu-preview-placeholder"><ImageIcon size={20} /></span>
-                    )}
+                    <DishArtwork name={item.name} url={item.imageUrl} />
                     <div>
                       <strong>{item.name}</strong>
                       <p>{item.description || 'No description'}</p>
@@ -2606,7 +2598,9 @@ function conflictsFromError(error: unknown): string[] {
 }
 
 export function AdminMenuPage() {
-  const [searchParams, setSearchParams] = useSearchParams()
+  const [searchParams] = useSearchParams()
+  const { hash } = useLocation()
+  const navigate = useNavigate()
   const initialCategoryStatus = searchParams.get('categoryStatus')
   const initialItemStatus = searchParams.get('itemStatus') as MenuItemStatusFilter | null
   const [restaurants, setRestaurants] = useState<Restaurant[]>([])
@@ -2639,19 +2633,19 @@ export function AdminMenuPage() {
   const selectedRestaurant = restaurants.find((restaurant) => restaurant.id === restaurantId)
 
   useEffect(() => {
-    setSearchParams((current) => {
-      const next = new URLSearchParams(current)
-      const update = (key: string, value: string, defaultValue = '') => {
-        if (!value || value === defaultValue) next.delete(key)
-        else next.set(key, value)
-      }
-      update('restaurant', restaurantId)
-      update('q', search.trim())
-      update('categoryStatus', statusFilter, 'all')
-      update('itemStatus', itemStatusFilter, 'all')
-      return next
-    }, { replace: true })
-  }, [itemStatusFilter, restaurantId, search, setSearchParams, statusFilter])
+    const next = new URLSearchParams(searchParams)
+    const update = (key: string, value: string, defaultValue = '') => {
+      if (!value || value === defaultValue) next.delete(key)
+      else next.set(key, value)
+    }
+    update('restaurant', restaurantId)
+    update('q', search.trim())
+    update('categoryStatus', statusFilter, 'all')
+    update('itemStatus', itemStatusFilter, 'all')
+    if (next.toString() !== searchParams.toString()) {
+      navigate({ search: next.toString(), hash }, { replace: true })
+    }
+  }, [hash, itemStatusFilter, navigate, restaurantId, search, searchParams, statusFilter])
 
   const loadRestaurants = async () => {
     setRestaurantsLoading(true)
@@ -2774,6 +2768,7 @@ export function AdminMenuPage() {
    * saying Loading after they had arrived, and Refresh stayed disabled with no way out.
    */
   const menuLoading = Boolean(restaurantId) && (loadedRestaurantId !== restaurantId || refreshing)
+  useWorkspaceAnchor(restaurantsLoading || menuLoading)
 
   const orderedCategories = useMemo(() => sortMenuCategories(categories), [categories])
   const metrics = useMemo(() => getMenuMetrics(categories, items), [categories, items])
@@ -2909,24 +2904,28 @@ export function AdminMenuPage() {
 
   return (
     <main className="content-grid">
-      <Card id="menu-categories">
-        <CardHeader className="section-header">
-          <div className="admin-page-title">
-            <Utensils size={22} />
-            <div>
-              <h1 className="menu-page-title">Menu Management</h1>
-              <CardDescription>Manage categories, items, customer visibility, options, and service state.</CardDescription>
-            </div>
-          </div>
-          <div className="section-actions">
-            <MenuPreviewDialog restaurant={selectedRestaurant} categories={categories} items={items} />
-            {restaurantId && <CategoryFormDialog restaurantId={restaurantId} onSaved={loadMenu} />}
-            <Button type="button" variant="secondary" onClick={() => void loadMenu(true)} disabled={!restaurantId || menuLoading}>
-              <RefreshCw size={18} />
-              Refresh menu
-            </Button>
-          </div>
-        </CardHeader>
+      <header className="workspace-heading">
+        <div>
+          <h1>Menu</h1>
+          <p>{selectedRestaurant?.name ?? 'Choose a restaurant to manage its menu.'}</p>
+        </div>
+        <div className="workspace-heading-actions menu-heading-actions">
+          <MenuPreviewDialog restaurant={selectedRestaurant} categories={categories} items={items} />
+          {restaurantId && <CategoryFormDialog restaurantId={restaurantId} onSaved={loadMenu} />}
+          <Button
+            type="button"
+            variant="outline"
+            size="icon-lg"
+            aria-label="Refresh menu"
+            title="Refresh menu"
+            onClick={() => void loadMenu(true)}
+            disabled={!restaurantId || menuLoading}
+          >
+            <RefreshCw className={menuLoading ? 'animate-spin' : undefined} />
+          </Button>
+        </div>
+      </header>
+      <Card className="directory-panel" id="menu-categories">
         <CardContent className="menu-management-content">
           {restaurantsError && (
             <div className="menu-inline-error" role="alert">
@@ -2963,7 +2962,7 @@ export function AdminMenuPage() {
                   <Input
                     value={search}
                     onChange={(event) => setSearch(event.target.value)}
-                    placeholder="Search categories, items, allergens, or options"
+                    placeholder="Search menu"
                     aria-label="Search the full menu"
                   />
                 </div>
@@ -3042,8 +3041,6 @@ export function AdminMenuPage() {
               </div>
             )}
           </div>
-
-          {selectedRestaurant && <p className="restaurant-table-scope">Managing menu for <strong>{selectedRestaurant.name}</strong></p>}
 
           {restaurantId && (
             <div className="menu-metrics" aria-label="Menu overview">

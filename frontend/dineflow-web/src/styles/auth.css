@@ -1,0 +1,339 @@
+/* Use the whole spread for sign-in. Responses and error pages stay compact. */
+.login-screen {
+  display: grid;
+  align-items: center;
+  min-width: 0;
+  min-height: calc(100svh - 3.5rem);
+}
+
+.auth-split {
+  grid-template-columns: minmax(0, 1fr) minmax(30rem, 1fr);
+  background: var(--card);
+  padding: clamp(.875rem, 1.6vw, 1.75rem);
+}
+
+.auth-illustration {
+  position: sticky;
+  top: calc(1rem + var(--offline-height, 0px));
+  align-self: start;
+  height: calc(100svh - 3.5rem - clamp(1.75rem, 3.2vw, 3.5rem));
+  min-height: 34rem;
+  overflow: hidden;
+  border-radius: 1.5rem;
+  background: var(--pine) url('../assets/dinner-service.webp') center 42% / cover;
+  color: var(--cream);
+  container-type: size;
+}
+
+.auth-illustration p {
+  position: absolute;
+  inset: 7% auto auto 8%;
+  font: 530 min(10.5cqw, 8.7cqh)/.99 var(--serif);
+  letter-spacing: -.06em;
+}
+
+.auth-illustration em {
+  color: var(--butter);
+  font-weight: 450;
+}
+
+.auth-pane {
+  width: min(100% - 4rem, 26.5rem);
+  min-width: 0;
+  margin: 0 auto;
+  padding-block: 1.5rem;
+}
+
+.auth-bar, .auth-password-label {
+  display: flex;
+  align-items: center;
+  gap: .5rem;
+}
+
+.auth-bar {
+  margin-bottom: clamp(1.25rem, 3.8vh, 2.8rem);
+  color: var(--muted-foreground);
+}
+
+.auth-bar .brand-logo {
+  margin-right: auto;
+}
+
+.auth-password-label {
+  justify-content: space-between;
+}
+
+.login-card {
+  min-width: 0;
+  gap: 1.5rem;
+  padding: 0;
+  border-radius: 0;
+  box-shadow: none;
+  overflow: visible;
+  background: transparent;
+}
+
+.login-card > :is([data-slot='card-header'], [data-slot='card-content']) {
+  padding: 0;
+  min-width: 0;
+}
+
+.login-card [data-slot='card-header'] {
+  gap: .5rem;
+}
+
+.login-card h1 {
+  font: 590 clamp(2rem, 3vw, 2.625rem)/1.12 var(--serif);
+  color: var(--foreground);
+  letter-spacing: -.045em;
+  text-wrap: balance;
+}
+
+.login-card [data-slot='card-description'] {
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+
+.login-card .form-grid, .login-card .auth-tabs {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1rem;
+}
+
+.login-card .auth-tabs {
+  gap: 1.25rem;
+}
+
+.auth-tabs [data-slot='tabs-list'] {
+  height: 2.75rem;
+  padding: 4px;
+  border-radius: .8rem;
+}
+
+.auth-tabs [data-slot='tabs-trigger'] {
+  color: var(--muted-foreground);
+  border-radius: .6rem;
+  font-weight: 600;
+}
+
+.auth-tabs [data-slot='tabs-trigger'][data-state='active'] {
+  color: var(--primary);
+  background: var(--card);
+  box-shadow: 0 1px 4px #142c221c;
+}
+
+.login-card :is([data-slot='button'], input:not([type='checkbox'])) {
+  min-height: 2.8125rem;
+  border-radius: .75rem;
+}
+
+.login-card [data-slot='button'] {
+  white-space: normal;
+  height: auto;
+  padding-block: .6rem;
+  text-align: center;
+}
+
+.login-card [data-slot='form-label'] {
+  font-weight: 620;
+}
+
+.login-card input:not([type='checkbox']) {
+  padding-inline-start: .9rem;
+  background: var(--card);
+}
+
+.login-card input[type='checkbox'] {
+  width: 1rem;
+  height: 1rem;
+  cursor: pointer;
+}
+
+.login-card label:has([type='checkbox']) {
+  cursor: pointer;
+}
+
+.login-card .password-input-toggle {
+  width: 2.25rem;
+  height: 2.25rem;
+}
+
+.auth-password-label a, .auth-switch a {
+  color: var(--primary);
+  font-size: .8375rem;
+  font-weight: 650;
+}
+
+.auth-switch {
+  margin-top: 1.5rem;
+  color: var(--muted-foreground);
+  text-align: center;
+  font-size: .8375rem;
+}
+
+.auth-switch a:hover, .auth-password-label a:hover, .auth-consent a {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.auth-demo {
+  color: var(--muted-foreground);
+  font-size: .8rem;
+}
+
+.auth-alternatives, .mfa-method-tabs {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: .75rem;
+}
+
+.auth-consent {
+  color: var(--muted-foreground);
+  font-size: .79rem;
+  line-height: 1.55;
+}
+
+.auth-consent label {
+  display: flex;
+  align-items: start;
+  gap: .625rem;
+}
+
+.auth-consent input {
+  margin-top: .1rem;
+}
+
+.auth-divider {
+  display: flex;
+  align-items: center;
+  gap: .875rem;
+  font-size: .8125rem;
+  color: var(--muted-foreground);
+}
+
+.auth-divider strong {
+  font-weight: 450;
+}
+
+.auth-divider span {
+  flex: 1;
+  height: 1px;
+  background: var(--border);
+}
+
+.auth-compact {
+  grid-template-columns: minmax(0, 1fr);
+  padding: 2rem 1rem;
+}
+
+.auth-compact .auth-pane {
+  width: min(100%, 32rem);
+  padding: clamp(1.25rem, 4vw, 2.5rem);
+  border-radius: 1.5rem;
+  background: var(--card);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow);
+}
+
+.app-shell .auth-compact {
+  min-height: 65svh;
+  padding-inline: 0;
+}
+
+.auth-compact h1 {
+  font-size: clamp(1.8rem, 4vw, 2.25rem);
+}
+
+.auth-mfa-panel, .confirm-status {
+  display: flex;
+  align-items: flex-start;
+  gap: .75rem;
+  padding: .875rem;
+  color: var(--foreground);
+  border-radius: .75rem;
+  border: 1px solid var(--border);
+  background: var(--muted);
+  overflow-wrap: anywhere;
+  font-weight: 570;
+  line-height: 1.55;
+}
+
+:is(.auth-mfa-panel, .confirm-status) > svg {
+  flex: none;
+}
+
+.auth-mfa-panel, .confirm-status.success {
+  color: var(--secondary-foreground);
+  border-color: color-mix(in srgb, var(--primary) 20%, var(--card));
+  background: var(--secondary);
+}
+
+.auth-mfa-panel span {
+  display: block;
+  margin-top: .125rem;
+  font-weight: 450;
+}
+
+.confirm-status.error {
+  color: var(--danger);
+  border-color: var(--danger-border);
+  background: var(--danger-bg);
+}
+
+@media (max-width: 900px) {
+  .auth-split {
+    grid-template-columns: minmax(0, 1fr);
+    padding: 0;
+    align-content: start;
+  }
+
+  .auth-illustration {
+    position: static;
+    width: 100%;
+    height: clamp(6rem, 16svh, 11rem);
+    min-height: 0;
+    background-position: 50% 46%;
+    border-radius: 0;
+  }
+
+  .auth-illustration p {
+    display: none;
+  }
+
+  .auth-pane {
+    width: min(100% - 3rem, 27rem);
+    padding-block: 1.625rem 2rem;
+  }
+
+  .auth-bar {
+    margin-bottom: 1.375rem;
+  }
+
+  .auth-bar .brand-logo {
+    font-size: 1.35rem;
+  }
+
+  .login-card input {
+    font-size: 1rem;
+  }
+}
+
+@media (max-width: 480px) {
+  .auth-split .auth-illustration {
+    height: 7rem;
+    background-position: 50% 42%;
+  }
+
+  .auth-pane {
+    width: calc(100% - 2.5rem);
+    padding-top: 1.25rem;
+  }
+
+  .login-card {
+    gap: 1.25rem;
+  }
+
+  .auth-bar {
+    margin-bottom: 1rem;
+  }
+}

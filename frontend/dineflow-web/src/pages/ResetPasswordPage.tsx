@@ -6,6 +6,7 @@ import { toast } from 'sonner'
 import { z } from 'zod'
 import { resetPassword } from '../api/auth'
 import { Button } from '../components/ui/button'
+import { AuthLayout } from '../layout/AuthLayout'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '../components/ui/card'
 import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from '../components/ui/form'
 import { PasswordInput } from '../components/auth/PasswordInput'
@@ -65,10 +66,9 @@ export function ResetPasswordPage() {
   }
 
   return (
-    <main className="login-screen">
+    <AuthLayout>
       <Card className="login-card">
         <CardHeader>
-          <p className="eyebrow">DineFlow</p>
           <CardTitle asChild><h1>Set new password</h1></CardTitle>
           <CardDescription>
             {hasLinkData ? 'Choose a new customer account password.' : 'Password reset link is invalid.'}
@@ -129,6 +129,6 @@ export function ResetPasswordPage() {
           )}
         </CardContent>
       </Card>
-    </main>
+    </AuthLayout>
   )
 }

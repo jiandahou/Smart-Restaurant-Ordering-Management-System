@@ -54,7 +54,7 @@ import {
   AlertDialogTitle,
 } from '../components/ui/alert-dialog'
 import { Button } from '../components/ui/button'
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '../components/ui/card'
+import { Card, CardContent } from '../components/ui/card'
 import { Input } from '../components/ui/input'
 import { Popover, PopoverContent, PopoverTrigger } from '../components/ui/popover'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../components/ui/select'
@@ -510,7 +510,22 @@ export function AdminUsersPage() {
 
   return (
     <main className="content-grid">
-      <h1 className="admin-users-page-heading">User management</h1>
+      <header className="workspace-heading">
+        <div>
+          <h1>Users</h1>
+          <p>Manage accounts, roles and restaurant access.</p>
+        </div>
+        {activeSection === 'users' && (
+          <div className="workspace-heading-actions">
+
+            <CreateUserDialog {...createUserProps} />
+            <Button type="button" variant="outline" onClick={() => void loadUsers(true)} disabled={isFetching}>
+              <RefreshCw size={18} className={isFetching ? 'spinner' : undefined} />
+              {isFetching ? 'Refreshing' : 'Refresh'}
+            </Button>
+          </div>
+        )}
+      </header>
       <Tabs value={activeSection} onValueChange={setActiveSection} orientation="horizontal" className="admin-tabs">
         <TabsList className="admin-tabs-list" aria-label="Admin sections">
           <TabsTrigger value="users">
@@ -528,20 +543,7 @@ export function AdminUsersPage() {
         </TabsList>
 
         <TabsContent value="users">
-          <Card>
-            <CardHeader className="section-header">
-              <div>
-                <CardTitle>Admin User Center</CardTitle>
-                <CardDescription>User directory for the permitted scope.</CardDescription>
-              </div>
-              <div className="section-actions">
-                <CreateUserDialog {...createUserProps} />
-                <Button type="button" variant="secondary" onClick={() => void loadUsers(true)} disabled={isFetching}>
-                  <RefreshCw size={18} className={isFetching ? 'spinner' : undefined} />
-                  {isFetching ? 'Refreshing' : 'Refresh'}
-                </Button>
-              </div>
-            </CardHeader>
+          <Card className="directory-panel">
             <CardContent>
               {error && <p className="form-error">{error}</p>}
               {optionsError && (
@@ -612,7 +614,7 @@ export function AdminUsersPage() {
                             )}
                           </Button>
                         </PopoverTrigger>
-                        <PopoverContent className="user-directory-filter-popover" align="end">
+                        <PopoverContent aria-label="User filters" className="user-directory-filter-popover" align="end">
                           <div className="user-directory-filter-popover-header">
                             <strong>Filters</strong>
                             <Button

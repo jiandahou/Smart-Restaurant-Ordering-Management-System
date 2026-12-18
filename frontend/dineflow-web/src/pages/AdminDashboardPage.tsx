@@ -6,14 +6,18 @@ import {
   Copy,
   CreditCard,
   ExternalLink,
-  LayoutDashboard,
+  ArrowUpRight,
+  ChefHat,
+  ShoppingBag,
   QrCode,
   RefreshCw,
-  Store,
   Utensils,
 } from 'lucide-react'
+import { MetricCard } from '../components/dashboard/MetricCard'
+import '../styles/dashboard.css'
 import { QRCodeSVG } from 'qrcode.react'
 import { Link } from 'react-router-dom'
+import { useWorkspaceAnchor } from '@/layout/useWorkspaceAnchor'
 import { toast } from 'sonner'
 import {
   getAdminOrders,
@@ -129,33 +133,19 @@ function PublicMenuCard({
   return (
     <Collapsible open={open} onOpenChange={handleOpenChange} className="dashboard-url-card">
       <div className="dashboard-url-card-main">
-        <CollapsibleTrigger asChild disabled={!canShowTableUrls}>
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon"
-            className="dashboard-url-expand"
-            aria-label={open ? `Collapse ${restaurant.name} table URLs` : `Expand ${restaurant.name} table URLs`}
-            title={canShowTableUrls ? 'Show table URLs' : 'Table URLs are available to admin roles only'}
-          >
-            <ChevronDown size={17} />
-          </Button>
-        </CollapsibleTrigger>
-        <div>
-          <div className="dashboard-url-card-title">
-            <Store size={17} />
-            <strong>{restaurant.name}</strong>
-            <Badge variant={restaurant.isActive ? 'secondary' : 'outline'}>
-              {restaurant.isActive ? 'Active' : 'Inactive'}
-            </Badge>
-            {/* The column keeps whatever the pause wrote; availability is what customers get once
-                the pause window has passed. */}
-            <Badge variant={isAcceptingOrders(restaurant) ? 'outline' : 'destructive'}>
-              {isAcceptingOrders(restaurant) ? 'Accepting' : 'Paused'}
-            </Badge>
-          </div>
-          <code>{url}</code>
+        <div className="dashboard-menu-cover">
+          <QRCodeSVG value={url} size={92} marginSize={4} title={`${restaurant.name} public ordering QR code`} />
         </div>
+        <div className="dashboard-url-card-title">
+          <strong>{restaurant.name}</strong>
+          <Badge variant={restaurant.isActive ? 'secondary' : 'outline'}>
+            {restaurant.isActive ? 'Active' : 'Inactive'}
+          </Badge>
+          <Badge variant={isAcceptingOrders(restaurant) ? 'outline' : 'destructive'}>
+            {isAcceptingOrders(restaurant) ? 'Accepting' : 'Paused'}
+          </Badge>
+        </div>
+        <code title={url}>{url}</code>
         <div className="dashboard-card-actions">
           <Button type="button" variant="outline" size="sm" onClick={() => void copyText(url, 'Public menu URL copied')}>
             <Copy size={15} />
@@ -163,16 +153,28 @@ function PublicMenuCard({
           </Button>
           <QrCodeDialogButton
             title={`${restaurant.name} QR code`}
-            description="Scan to open this restaurant public menu."
+            description="Scan to open the restaurant’s ordering menu."
             url={url}
           />
           <Button type="button" variant="secondary" size="sm" asChild>
             <a href={url} target="_blank" rel="noreferrer">
               <ExternalLink size={15} />
-              Open
+              Open menu
             </a>
           </Button>
         </div>
+        {canShowTableUrls && (
+          <CollapsibleTrigger asChild>
+            <Button
+              type="button"
+              variant="ghost"
+              className="dashboard-url-expand"
+              aria-label={open ? `Collapse ${restaurant.name} table URLs` : `Expand ${restaurant.name} table URLs`}
+            >
+              <Armchair /> Table links <ChevronDown />
+            </Button>
+          </CollapsibleTrigger>
+        )}
       </div>
       {canShowTableUrls && (
         <CollapsibleContent>
@@ -245,34 +247,11 @@ function QrCodeDialogButton({
           <DialogDescription>{description}</DialogDescription>
         </DialogHeader>
         <div className="dashboard-qr-dialog-body">
-          <QRCodeSVG value={url} size={220} />
+          <QRCodeSVG value={url} size={220} title={title} marginSize={4} />
           <code>{url}</code>
         </div>
       </DialogContent>
     </Dialog>
-  )
-}
-
-function MetricCard({
-  label,
-  value,
-  detail,
-  tone,
-  unavailable = false,
-}: {
-  label: string
-  value: string | number
-  detail: string
-  tone: 'orders' | 'kitchen' | 'paid' | 'payment'
-  /** The load failed, so there is no figure — as opposed to a figure that happens to be zero. */
-  unavailable?: boolean
-}) {
-  return (
-    <div className={`dashboard-metric dashboard-metric-${tone}`}>
-      <span className="dashboard-metric-label">{label}</span>
-      <strong>{unavailable ? '—' : value}</strong>
-      <small>{unavailable ? 'Could not be loaded' : detail}</small>
-    </div>
   )
 }
 
@@ -291,6 +270,7 @@ export function AdminDashboardPage() {
   const [restaurants, setRestaurants] = useState<DashboardRestaurant[]>([])
   const [tradingStatus, setTradingStatus] = useState<RestaurantTradingStatus | null>(null)
   const [loading, setLoading] = useState(true)
+  useWorkspaceAnchor(loading)
   const [error, setError] = useState<string | null>(null)
   const loadInFlightRef = useRef(false)
 
@@ -356,20 +336,12 @@ export function AdminDashboardPage() {
   const scopedCurrency = activeRestaurants[0]?.currency || orders[0]?.currency || 'AUD'
   // Zeros after a failed load read as "a quiet day", which is the one thing they do not mean.
   const loadFailed = Boolean(error) && !loading
-  const metricsScopeLabel = isPlatformOwner ? 'Across all restaurants' : 'Visible to this role'
+  const metricsScopeLabel = isPlatformOwner ? 'Across all restaurants' : 'At this restaurant'
   const primaryRestaurant = activeRestaurants[0] ?? null
   // Admin roles get availability off the full entity; staff get it from the read-only endpoint.
   const dashboardAvailability = primaryRestaurant?.availability ?? tradingStatus?.availability ?? null
   const dashboardRestaurantName = primaryRestaurant?.name ?? tradingStatus?.name
   const recentOrders = orders.slice(0, 5)
-  const dashboardRoleLabel = isPlatformOwner
-    ? 'Platform owner'
-    : isStaff
-      ? 'Staff workspace'
-      : hasRole(user, 'RestaurantOwner')
-        ? 'Restaurant owner'
-        : 'Admin workspace'
-
   const updateRestaurantInState = useCallback((restaurant: Restaurant) => {
     setRestaurants((current) =>
       current.map((item) => (item.id === restaurant.id ? restaurant : item)),
@@ -383,7 +355,7 @@ export function AdminDashboardPage() {
     const registry: DashboardWidget[] = [
       {
         id: 'recent-orders',
-        title: isStaff ? 'Staff order panel' : 'Recent orders',
+        title: isStaff ? 'Staff orders' : 'Recent orders',
         allowedSizes: [{ w: 1, h: 1 }, { w: 1, h: 2 }, { w: 2, h: 1 }],
         render: () => (
           <RecentOrdersWidget isStaff={isStaff} recentOrders={recentOrders} loading={loading} />
@@ -391,7 +363,7 @@ export function AdminDashboardPage() {
       },
       {
         id: 'public-urls',
-        title: isPlatformOwner ? 'Public restaurant URLs' : 'Restaurant menu URL',
+        title: isPlatformOwner ? 'Restaurant menus' : 'Menu & QR code',
         allowedSizes: [{ w: 1, h: 1 }, { w: 1, h: 2 }, { w: 2, h: 1 }],
         render: () => (
           <PublicUrlsWidget
@@ -469,77 +441,46 @@ export function AdminDashboardPage() {
 
   return (
     <main className="content-grid dashboard-page">
-      <Card id="dashboard-summary" className="dashboard-hero-card">
-        <CardHeader>
-          <div className="section-header">
-            <div className="admin-page-title dashboard-hero-title">
-              <LayoutDashboard size={22} />
-              <div>
-                <div className="dashboard-title-row">
-                  <CardTitle asChild><h1>Dashboard</h1></CardTitle>
-                  <Badge variant="outline">{dashboardRoleLabel}</Badge>
-                </div>
-                <CardDescription>
-                  {isPlatformOwner
-                    ? 'Platform shortcuts, restaurant access, and live operations.'
-                    : isStaff
-                      ? 'Your order queue, payment context, and reserved staff actions.'
-                      : 'Restaurant shortcuts, order activity, and payment context.'}
-                </CardDescription>
-              </div>
-            </div>
-            <div className="dashboard-hero-actions">
-              <Button
-                type="button"
-                variant="secondary"
-                className="dashboard-refresh-button"
-                onClick={() => void loadDashboard(true)}
-                disabled={loading}
-              >
-                <RefreshCw size={18} />
-                {loading ? 'Refreshing' : 'Refresh'}
-              </Button>
-            </div>
-          </div>
-        </CardHeader>
-        {/*
-          * Trading status and metrics stay pinned here rather than becoming draggable widgets:
-          * they answer "are we open" and "how busy are we", which should never be reordered away
-          * from the top or accidentally hidden.
-          */}
-        <CardContent className="dashboard-stack dashboard-hero-content">
-          {error && <p className="form-error">{error}</p>}
+      <header className="workspace-heading" id="dashboard-summary">
+        <div>
+          <h1>Dashboard</h1>
+          <p>{isPlatformOwner ? 'Order activity across all restaurants' : dashboardRestaurantName || 'Restaurant overview'}</p>
+        </div>
+        <div className="workspace-heading-actions">
+          <Button type="button" variant="outline" onClick={() => void loadDashboard(true)} disabled={loading}>
+            <RefreshCw className={loading ? 'animate-spin' : undefined} />
+            {loading ? 'Refreshing' : 'Refresh'}
+          </Button>
+          <Button asChild>
+            <Link to="/staff/orders"><ChefHat /> Staff orders <ArrowUpRight /></Link>
+          </Button>
+        </div>
+      </header>
+      {error && <p className="form-error">{error}</p>}
 
+      <div className="dashboard-metrics-grid" aria-busy={loading}>
+        <MetricCard loading={loading} unavailable={loadFailed} label="Total orders" value={stats.total} detail={metricsScopeLabel} tone="orders" />
+        <MetricCard loading={loading} unavailable={loadFailed} label="In progress" value={stats.activeKitchen} detail="Pending to ready" tone="kitchen" />
+        <MetricCard loading={loading} unavailable={loadFailed} label="Paid orders" value={stats.paid} detail={describeRevenue(stats.revenue)} tone="paid" />
+        <MetricCard loading={loading} unavailable={loadFailed} label="Awaiting payment" value={stats.pendingPayment} detail={`${stats.payable} payable`} tone="payment" />
+      </div>
+
+      {/* Name the specific venue when the totals above it cover the whole platform. */}
+      {(dashboardAvailability || (primaryRestaurant && canLoadRestaurantDirectory)) && (
+        <div className="dashboard-service-status">
           <RestaurantStatusBanner
             availability={dashboardAvailability}
             name={isPlatformOwner ? dashboardRestaurantName : undefined}
           />
-
-          {primaryRestaurant && canLoadRestaurantDirectory ? (
+          {primaryRestaurant && canLoadRestaurantDirectory && (
             <OrderingPauseControl
               restaurant={primaryRestaurant}
-              // Named because the metrics under it are platform-wide: without it, "Close
-              // restaurant" sitting above "ORDERS 113 across 12 restaurants" reads as closing
-              // the platform.
               showRestaurantName={isPlatformOwner}
               onRestaurantUpdated={updateRestaurantInState}
             />
-          ) : null}
-
-          <div className="dashboard-metrics-grid">
-            <MetricCard unavailable={loadFailed} label="Orders" value={stats.total} detail={metricsScopeLabel} tone="orders" />
-            <MetricCard unavailable={loadFailed} label="Kitchen active" value={stats.activeKitchen} detail="Pending through ready" tone="kitchen" />
-            <MetricCard
-              label="Paid"
-              value={stats.paid}
-              detail={describeRevenue(stats.revenue)}
-              tone="paid"
-              unavailable={loadFailed}
-            />
-            <MetricCard unavailable={loadFailed} label="Awaiting payment" value={stats.pendingPayment} detail={`${stats.payable} payable`} tone="payment" />
-          </div>
-        </CardContent>
-      </Card>
+          )}
+        </div>
+      )}
 
       <DashboardCanvas
         key={user?.id ?? 'anonymous'}
@@ -563,39 +504,39 @@ function PublicUrlsWidget({
   loading: boolean
 }) {
   return (
-    <Card className="dashboard-panel-card">
-          <CardHeader>
-            <div className="admin-page-title">
-              <Utensils size={22} />
-              <div>
-                <CardTitle>{isPlatformOwner ? 'Public restaurant URLs' : 'Restaurant menu URL'}</CardTitle>
-                <CardDescription>
-                  {isPlatformOwner
-                    ? 'Open or copy a few active restaurant menu links for quick checks.'
-                    : 'Open or copy the assigned restaurant public ordering entry.'}
-                </CardDescription>
-              </div>
+    <Card className="dashboard-panel-card" id="dashboard-access">
+      <CardHeader>
+        <div className="admin-page-title">
+          <Utensils size={22} />
+          <div>
+            <CardTitle>{isPlatformOwner ? 'Restaurant menus' : 'Menu & QR code'}</CardTitle>
+            <CardDescription>
+              {isPlatformOwner
+                ? 'Share ordering links for your active restaurants.'
+                : 'Share your ordering link or show the code to a guest.'}
+            </CardDescription>
+          </div>
+        </div>
+      </CardHeader>
+      <CardContent>
+        <div className="dashboard-url-list">
+          {activeRestaurants.map((restaurant) => (
+            <PublicMenuCard
+              key={restaurant.id}
+              restaurant={restaurant}
+              canShowTableUrls={canShowTableUrls}
+            />
+          ))}
+          {!loading && activeRestaurants.length === 0 && (
+            <div className="dashboard-empty-state">
+              {canShowTableUrls
+                ? 'No active restaurant URL is available for this account.'
+                : 'Menu URLs are managed by your restaurant admin. Ask them for the link to share with customers.'}
             </div>
-          </CardHeader>
-          <CardContent>
-            <div className="dashboard-url-list">
-              {activeRestaurants.map((restaurant) => (
-                <PublicMenuCard
-                  key={restaurant.id}
-                  restaurant={restaurant}
-                  canShowTableUrls={canShowTableUrls}
-                />
-              ))}
-              {!loading && activeRestaurants.length === 0 && (
-                <div className="dashboard-empty-state">
-                  {canShowTableUrls
-                    ? 'No active restaurant URL is available for this account.'
-                    : 'Menu URLs are managed by your restaurant admin. Ask them for the link to share with customers.'}
-                </div>
-              )}
-            </div>
-          </CardContent>
-        </Card>
+          )}
+        </div>
+      </CardContent>
+    </Card>
   )
 }
 
@@ -609,63 +550,62 @@ function RecentOrdersWidget({
   loading: boolean
 }) {
   return (
-        <Card className="dashboard-panel-card">
-          <CardHeader>
-            <div className="admin-page-title">
-              <ClipboardList size={22} />
-              <div>
-                <CardTitle>{isStaff ? 'Staff order panel' : 'Recent orders'}</CardTitle>
-                <CardDescription>
-                  {isStaff
-                    ? 'Order processing controls are reserved for the next task.'
-                    : 'A quick read on the newest visible orders.'}
-                </CardDescription>
+    <Card className="dashboard-panel-card" id="dashboard-orders">
+      <CardHeader>
+        <div className="admin-page-title">
+          <ClipboardList size={22} />
+          <div>
+            <CardTitle>{isStaff ? 'Staff orders' : 'Recent orders'}</CardTitle>
+            <CardDescription>
+              {isStaff
+                ? 'Open staff orders to accept and prepare orders.'
+                : 'The latest orders, newest first.'}
+            </CardDescription>
+          </div>
+        </div>
+      </CardHeader>
+      <CardContent>
+        <div className="dashboard-order-list">
+          {recentOrders.map((order) => (
+            <div key={order.id} className="dashboard-order-row">
+              <span className="dashboard-order-icon" aria-hidden="true">
+                {order.orderType === 'DineIn' ? <Utensils size={17} /> : <ShoppingBag size={17} />}
+              </span>
+              <div className="dashboard-order-copy">
+                <strong>{order.orderNumber}</strong>
+                <span>
+                  {order.restaurantName && `${order.restaurantName} · `}
+                  {order.tableNumber ? `Table ${order.tableNumber}` : order.orderType === 'DineIn' ? 'Dine in' : order.orderType}
+                </span>
+              </div>
+              <strong className="dashboard-order-total">{formatMoney(order.totalAmount, order.currency)}</strong>
+              <div className="dashboard-order-state">
+                <OrderStatusBadge status={order.status} paymentStatus={order.paymentStatus} />
+                <PaymentStatusBadge status={order.paymentStatus} />
               </div>
             </div>
-          </CardHeader>
-          <CardContent>
-            <div className="dashboard-order-list">
-              {recentOrders.map((order) => (
-                <div key={order.id} className="dashboard-order-row">
-                  <div className="dashboard-order-copy">
-                    <strong>{order.orderNumber}</strong>
-                    <span>
-                      {order.restaurantName || 'Assigned restaurant'} · {order.tableNumber ? `Table ${order.tableNumber}` : order.orderType}
-                    </span>
-                  </div>
-                  <strong className="dashboard-order-total">{formatMoney(order.totalAmount, order.currency)}</strong>
-                  <div className="dashboard-order-state">
-                    <OrderStatusBadge status={order.status} paymentStatus={order.paymentStatus} />
-                    <PaymentStatusBadge status={order.paymentStatus} />
-                  </div>
-                  {isStaff && (
-                    <Button type="button" variant="outline" size="sm" disabled>
-                      Process soon
-                    </Button>
-                  )}
-                </div>
-              ))}
-              {!loading && recentOrders.length === 0 && (
-                <div className="dashboard-empty-state">No orders are visible yet.</div>
-              )}
-            </div>
-            <div className="dashboard-card-footer">
-              <Button type="button" variant="secondary" asChild>
-                <Link to="/admin/orders">
-                  <ClipboardList size={16} />
-                  Open orders
-                </Link>
-              </Button>
-              {!isStaff && (
-                <Button type="button" variant="outline" asChild>
-                  <Link to="/admin/payments">
-                    <CreditCard size={16} />
-                    Open payments
-                  </Link>
-                </Button>
-              )}
-            </div>
-          </CardContent>
-        </Card>
+          ))}
+          {!loading && recentOrders.length === 0 && (
+            <div className="dashboard-empty-state">No orders are visible yet.</div>
+          )}
+        </div>
+        <div className="dashboard-card-footer">
+          <Button type="button" variant="secondary" asChild>
+            <Link to={isStaff ? '/staff/orders' : '/admin/orders'}>
+              <ClipboardList size={16} />
+              {isStaff ? 'Open staff orders' : 'All orders'}
+            </Link>
+          </Button>
+          {!isStaff && (
+            <Button type="button" variant="outline" asChild>
+              <Link to="/admin/payments">
+                <CreditCard size={16} />
+                Open payments
+              </Link>
+            </Button>
+          )}
+        </div>
+      </CardContent>
+    </Card>
   )
 }

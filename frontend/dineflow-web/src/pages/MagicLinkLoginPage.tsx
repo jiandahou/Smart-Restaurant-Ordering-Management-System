@@ -5,6 +5,7 @@ import { toast } from 'sonner'
 import { magicLinkLogin } from '../auth/authSlice'
 import { Button } from '../components/ui/button'
 import { resolvePostLoginDestination } from '../auth/postLoginDestination'
+import { AuthLayout } from '../layout/AuthLayout'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '../components/ui/card'
 import { useAppDispatch } from '../hooks'
 
@@ -80,10 +81,9 @@ export function MagicLinkLoginPage() {
   }, [dispatch, navigate, token, userId])
 
   return (
-    <main className="login-screen">
+    <AuthLayout>
       <Card className="login-card">
         <CardHeader>
-          <p className="eyebrow">DineFlow</p>
           <CardTitle asChild><h1>Magic link sign-in</h1></CardTitle>
           <CardDescription>{message}</CardDescription>
         </CardHeader>
@@ -97,6 +97,6 @@ export function MagicLinkLoginPage() {
           </Button>
         </CardContent>
       </Card>
-    </main>
+    </AuthLayout>
   )
 }

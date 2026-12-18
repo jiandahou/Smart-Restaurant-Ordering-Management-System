@@ -65,7 +65,8 @@ import {
 } from '../components/ui/alert-dialog'
 import { Badge } from '../components/ui/badge'
 import { Button } from '../components/ui/button'
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '../components/ui/card'
+import { MetricCard } from '../components/dashboard/MetricCard'
+import { Card, CardContent } from '../components/ui/card'
 import { Input } from '../components/ui/input'
 import {
   Dialog,
@@ -880,44 +881,44 @@ export function AdminOrdersPage() {
 
   return (
     <main className="content-grid">
-      <h1 className="admin-orders-page-heading">Order Management</h1>
-      <Card>
-        <CardHeader>
-          <div className="section-header">
-            <div className="admin-page-title">
-              <ClipboardList size={22} />
-              <div>
-                <CardTitle aria-hidden="true">Order Management</CardTitle>
-                <CardDescription>Live orders and payment state from the real order backend.</CardDescription>
-              </div>
-            </div>
-            <div className="admin-orders-header-actions">
-              <div
-                className="admin-orders-live-status"
-                data-state={orderRealtimeState}
-                role="status"
-                aria-live="polite"
-                title={lastUpdatedAt ? `Last updated ${formatDate(lastUpdatedAt.toISOString())}` : undefined}
-              >
-                {orderRealtimeState === 'connected' ? <Wifi size={15} /> : <WifiOff size={15} />}
-                <span>
-                  {orderRealtimeState === 'connected'
-                    ? 'Live'
-                    : orderRealtimeState === 'connecting'
-                      ? 'Connecting'
-                      : orderRealtimeState === 'reconnecting'
-                        ? 'Reconnecting'
-                        : 'Offline'}
-                </span>
-                {isFetching && <small>Updating</small>}
-              </div>
-              <Button type="button" variant="secondary" onClick={() => loadOrders(true)} disabled={isFetching}>
-                <RefreshCw size={18} />
-                {isFetching ? 'Refreshing' : 'Refresh'}
-              </Button>
-            </div>
+      <header className="workspace-heading">
+        <div>
+          <h1>Orders</h1>
+          <p>{lastUpdatedAt ? `Updated ${formatDate(lastUpdatedAt.toISOString())}` : 'Track orders and payments'}</p>
+        </div>
+        <div className="workspace-heading-actions">
+          <div
+            className="admin-orders-live-status"
+            data-state={orderRealtimeState}
+            role="status"
+            aria-live="polite"
+            title={lastUpdatedAt ? `Last updated ${formatDate(lastUpdatedAt.toISOString())}` : undefined}
+          >
+            {orderRealtimeState === 'connected' ? <Wifi size={15} /> : <WifiOff size={15} />}
+            <span>
+              {orderRealtimeState === 'connected'
+                ? 'Live'
+                : orderRealtimeState === 'connecting'
+                  ? 'Connecting'
+                  : orderRealtimeState === 'reconnecting'
+                    ? 'Reconnecting'
+                    : 'Offline'}
+            </span>
+            {isFetching && <small>Updating</small>}
           </div>
-        </CardHeader>
+          <Button type="button" variant="outline" onClick={() => loadOrders(true)} disabled={isFetching}>
+            <RefreshCw size={18} />
+            {isFetching ? 'Refreshing' : 'Refresh'}
+          </Button>
+        </div>
+      </header>
+      <div className="dashboard-metrics-grid" aria-busy={initialLoading}>
+        <MetricCard loading={initialLoading} unavailable={Boolean(error)} label="Matching orders" value={totalItems} tone="orders" />
+        <MetricCard loading={initialLoading} unavailable={Boolean(error)} label="Kitchen active" value={summary.activeKitchen} tone="kitchen" />
+        <MetricCard loading={initialLoading} unavailable={Boolean(error)} label="Paid" value={summary.paid} tone="paid" />
+        <MetricCard loading={initialLoading} unavailable={Boolean(error)} label="Awaiting payment" value={summary.pendingPayment} tone="payment" />
+      </div>
+      <Card className="directory-panel">
         <CardContent className="directory-stack">
           {error && (
             <div className="admin-orders-error" role="alert">
@@ -930,34 +931,6 @@ export function AdminOrdersPage() {
               </Button>
             </div>
           )}
-          <div className="placeholder-grid order-summary-grid">
-            <div className="placeholder-item">
-              <strong>
-                <span className="order-summary-label-full">Matching orders</span>
-                <span className="order-summary-label-short">Orders</span>
-              </strong>
-              <span>{totalItems}</span>
-            </div>
-            <div className="placeholder-item">
-              <strong>
-                <span>Kitchen active</span>
-              </strong>
-              <span>{summary.activeKitchen}</span>
-            </div>
-            <div className="placeholder-item">
-              <strong>
-                <span>Paid</span>
-              </strong>
-              <span>{summary.paid}</span>
-            </div>
-            <div className="placeholder-item">
-              <strong>
-                <span>Awaiting payment</span>
-              </strong>
-              <span>{summary.pendingPayment}</span>
-            </div>
-          </div>
-
           <div className="directory-tools admin-orders-tools restaurant-filter-tools">
             {isPlatformOwner && (
               <div className="admin-orders-restaurant-row restaurant-table-selector-row">
@@ -999,7 +972,8 @@ export function AdminOrdersPage() {
                   <Input
                     value={search}
                     onChange={(event) => setSearch(event.target.value)}
-                    placeholder="Search order, customer, restaurant, table, or item"
+                    placeholder="Search orders"
+                    title="Search by order, customer, restaurant, table or item"
                     aria-label="Search orders"
                   />
                 </div>
@@ -1246,7 +1220,7 @@ export function AdminOrdersPage() {
                         <tr
                           className={`expandable-table-row${
                             rowRefundNotice ? ' admin-order-row-refund-requested' : ''}`}
-                          aria-expanded={isExpanded}
+                          data-expanded={isExpanded}
                           onClick={() => toggleOrderExpansion(order)}
                         >
                           <td>
@@ -1256,6 +1230,7 @@ export function AdminOrdersPage() {
                                 variant="ghost"
                                 size="icon"
                                 className="row-expand-button"
+                                aria-expanded={isExpanded}
                                 aria-label={`${isExpanded ? 'Collapse' : 'Expand'} details for ${order.orderNumber}`}
                                 onClick={(event) => {
                                   event.stopPropagation()

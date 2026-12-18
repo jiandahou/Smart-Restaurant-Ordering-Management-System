@@ -17,6 +17,7 @@ import {
 } from '../ui/command'
 import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from '../ui/form'
 import { Input } from '../ui/input'
+import { Textarea } from '../ui/textarea'
 import { Popover, PopoverContent, PopoverTrigger } from '../ui/popover'
 
 const emailTestSchema = z.object({
@@ -86,12 +87,12 @@ export function EmailTestCard({
   return (
     <Card>
       <CardHeader>
-        <CardTitle>Email</CardTitle>
-        <CardDescription>Send a Resend SMTP test message from the backend.</CardDescription>
+        <CardTitle asChild><h2>Email</h2></CardTitle>
+        <CardDescription>Send a test email to check delivery.</CardDescription>
       </CardHeader>
-      <CardContent>
+      <CardContent className="grid gap-4">
         {!canSendEmail && (
-          <p className="form-error">Only platform owners can send test emails.</p>
+          <p className="rounded-lg bg-muted px-3 py-2.5 text-sm text-muted-foreground">Only platform owners can send test emails.</p>
         )}
         {usersError && (
           <p className="form-error" role="alert">
@@ -124,7 +125,7 @@ export function EmailTestCard({
                           <ChevronsUpDown size={14} />
                         </Button>
                       </PopoverTrigger>
-                      <PopoverContent align="end" className="recipient-picker-content">
+                      <PopoverContent aria-label="Choose email recipients" align="end" className="recipient-picker-content">
                         <Command>
                           <CommandInput placeholder="Search users..." />
                           <CommandList>
@@ -180,7 +181,7 @@ export function EmailTestCard({
                 <FormItem>
                   <FormLabel>Message</FormLabel>
                   <FormControl>
-                    <Input placeholder="Your DineFlow email configuration is working." {...field} />
+                    <Textarea rows={3} placeholder="Your DineFlow email configuration is working." {...field} />
                   </FormControl>
                   <FormMessage />
                 </FormItem>

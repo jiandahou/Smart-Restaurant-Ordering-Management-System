@@ -6,6 +6,7 @@ import { exchangeOAuthCode } from '../auth/authSlice'
 import { Button } from '../components/ui/button'
 import { resolvePostLoginDestination } from '../auth/postLoginDestination'
 import { getSafeMenuReturnPath } from '../lib/customerMenuNavigation'
+import { AuthLayout } from '../layout/AuthLayout'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '../components/ui/card'
 import { useAppDispatch } from '../hooks'
 
@@ -103,10 +104,9 @@ export function OAuthCallbackPage() {
   }, [dispatch, menuReturnPath, navigate, oauthCode, providerLabel])
 
   return (
-    <main className="login-screen">
+    <AuthLayout>
       <Card className="login-card">
         <CardHeader>
-          <p className="eyebrow">DineFlow</p>
           <CardTitle asChild><h1>{providerLabel} sign-in</h1></CardTitle>
           <CardDescription>{message}</CardDescription>
         </CardHeader>
@@ -122,6 +122,6 @@ export function OAuthCallbackPage() {
           </Button>
         </CardContent>
       </Card>
-    </main>
+    </AuthLayout>
   )
 }

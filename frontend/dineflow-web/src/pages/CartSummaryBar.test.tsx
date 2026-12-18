@@ -87,6 +87,12 @@ afterEach(() => {
   vi.clearAllMocks()
 })
 
+it('names the cart dialog and starts keyboard focus on its heading', () => {
+  renderBar()
+  expect(screen.getByRole('dialog', { name: 'Cart' })).toHaveAccessibleDescription('1 item in this order')
+  expect(screen.getByRole('heading', { name: 'Cart' })).toHaveFocus()
+})
+
 /**
  * Clearing a cart is one tap away from destroying everything in it, so the confirmation is the only
  * thing between the two. A trigger that silently fails to open its dialog looks identical to a

@@ -656,7 +656,7 @@ export function OrderingPauseControl({
                 <ChevronDown size={15} />
               </Button>
             </PopoverTrigger>
-            <PopoverContent className="restaurant-pause-menu" align="end">
+            <PopoverContent aria-label="Close restaurant options" className="restaurant-pause-menu" align="end">
               {pauseDurationOptions.map((option) => (
                 <button
                   key={option.minutes}
@@ -1100,7 +1100,7 @@ export function RestaurantOpeningHoursPanel({
         <div className="admin-page-title">
           <CalendarClock size={22} />
           <div>
-            <CardTitle>Opening Hours</CardTitle>
+            <CardTitle asChild><h2>Opening Hours</h2></CardTitle>
             <CardDescription>Set weekly service windows and quickly pause incoming orders.</CardDescription>
           </div>
         </div>
@@ -1459,7 +1459,7 @@ export function RestaurantSpecialCalendarPanel({
         <div className="admin-page-title">
           <CalendarDays size={22} />
           <div>
-            <CardTitle>Special Calendar</CardTitle>
+            <CardTitle asChild><h2>Special Calendar</h2></CardTitle>
             <CardDescription>Close holidays or open one-off service windows for specific dates.</CardDescription>
           </div>
         </div>
@@ -1595,7 +1595,7 @@ export function RestaurantSpecialCalendarPanel({
               ) : null}
             </section>
 
-            <aside className="restaurant-calendar-detail">
+            <aside className="restaurant-calendar-detail" aria-label="Selected date">
               <div className="restaurant-calendar-detail-header">
                 <div>
                   <span>{formatCalendarDate(selectedDateKey)}</span>

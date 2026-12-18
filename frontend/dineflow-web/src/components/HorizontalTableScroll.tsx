@@ -77,8 +77,8 @@ export const HorizontalTableScroll = forwardRef<HTMLDivElement, HorizontalTableS
         <div
           ref={topScrollRef}
           className="table-scroll-top"
-          aria-label={topScrollLabel}
-          tabIndex={hasHorizontalOverflow ? 0 : -1}
+          aria-hidden="true"
+          tabIndex={-1}
           onScroll={() => syncScroll(topScrollRef.current, viewportRef.current)}
         >
           <div className="table-scroll-spacer" style={{ width: contentWidth }} />
@@ -86,6 +86,9 @@ export const HorizontalTableScroll = forwardRef<HTMLDivElement, HorizontalTableS
         <div
           ref={viewportRef}
           className="table-wrap"
+          role={hasHorizontalOverflow ? 'region' : undefined}
+          aria-label={hasHorizontalOverflow ? topScrollLabel : undefined}
+          tabIndex={hasHorizontalOverflow ? 0 : undefined}
           onScroll={() => syncScroll(viewportRef.current, topScrollRef.current)}
         >
           {children}

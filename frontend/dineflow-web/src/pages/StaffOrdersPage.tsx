@@ -541,11 +541,6 @@ export function StaffOrdersPage() {
   const restaurantName = isPlatformOwner
     ? selectedRestaurant?.name ?? 'All restaurants'
     : activeOrders[0]?.restaurantName ?? orders[0]?.restaurantName ?? 'Your restaurant'
-  const queueScopeDescription = isPlatformOwner
-    ? restaurantFilter === 'all'
-      ? 'Platform-wide live order queue.'
-      : `Filtered to ${restaurantName}.`
-    : 'Restaurant-scoped live order queue.'
 
   const replaceOrder = (updatedOrder: AdminOrder) => {
     setOrders((current) => current.map((order) => order.id === updatedOrder.id ? updatedOrder : order))
@@ -618,7 +613,7 @@ export function StaffOrdersPage() {
   }, [printOrder])
 
   return (
-    <main className="content-grid">
+    <main className="content-grid staff-orders-page">
       <RefundRequestReviewDialog
         order={refundReview.order}
         submitting={refundReview.submitting}
@@ -629,31 +624,19 @@ export function StaffOrdersPage() {
         onClose={refundReview.close}
         onDecide={(decision, note, approvedCents) => void refundReview.decide(decision, note, approvedCents)}
       />
-      <Card>
-        <CardHeader className="section-header">
-          <div className="admin-page-title">
-            <Utensils size={22} />
-            <div>
-              <h1 className="font-heading text-base font-medium">Staff Orders</h1>
-              <CardDescription>
-                {restaurantName} · {queueScopeDescription}
-              </CardDescription>
-            </div>
-          </div>
-          <div className="flex items-center gap-3">
-            {lastUpdated ? (
-              <span className="text-xs text-muted-foreground">
-                Updated {lastUpdated.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
-              </span>
-            ) : null}
-            <Button type="button" variant="secondary" disabled={refreshing} onClick={() => void loadOrders(true)}>
-              <RefreshCw className={refreshing ? 'animate-spin' : ''} size={17} />
-              Refresh
-            </Button>
-          </div>
-        </CardHeader>
+      <header className="workspace-heading">
+        <div>
+          <h1>Staff orders</h1>
+          <p>{restaurantName}{lastUpdated && ` · Updated ${lastUpdated.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`}</p>
+        </div>
+        <Button type="button" variant="outline" disabled={refreshing} onClick={() => void loadOrders(true)}>
+          <RefreshCw className={refreshing ? 'animate-spin' : ''} size={17} />
+          Refresh
+        </Button>
+      </header>
+      <div className="staff-order-workspace">
         {isPlatformOwner && !printing.activeRestaurantId ? (
-          <div className="mx-6 mb-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-300 bg-amber-50 p-3 text-amber-900 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-100">
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-300 bg-amber-50 p-3 text-amber-900 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-100">
             <span className="flex items-center gap-2 text-sm">
               <AlertCircle className="size-4 shrink-0" />
               Automatic printing is paused because this print station is not assigned to a restaurant.
@@ -669,7 +652,7 @@ export function StaffOrdersPage() {
             only obvious if someone says so. */}
         {isPlatformOwner && printing.activeRestaurantId && restaurantFilter !== 'all'
           && restaurantFilter !== printing.activeRestaurantId ? (
-          <div className="mx-6 mb-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-muted/35 p-3 text-muted-foreground">
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-muted/35 p-3 text-muted-foreground">
             <span className="flex items-center gap-2 text-sm">
               <AlertCircle className="size-4 shrink-0" />
               You are viewing {selectedRestaurant?.name ?? 'another restaurant'}. This print station still prints for {printStationRestaurantName}.
@@ -680,7 +663,7 @@ export function StaffOrdersPage() {
           </div>
         ) : null}
         {printJobs.failedCount + printJobs.deadLetterCount > 0 ? (
-          <div className="mx-6 mb-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-destructive">
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-destructive">
             <span className="flex items-center gap-2 text-sm">
               <AlertCircle className="size-4 shrink-0" />
               {printJobs.failedCount + printJobs.deadLetterCount} print job
@@ -692,28 +675,12 @@ export function StaffOrdersPage() {
           </div>
         ) : null}
         {printStationLeaseHeld ? (
-          <div className="mx-6 mb-3 flex items-center gap-2 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-100">
+          <div className="mb-3 flex items-center gap-2 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-100">
             <AlertCircle className="size-4 shrink-0" />
             Another tab or computer currently owns this print station. This page is standing by to prevent duplicate tickets.
           </div>
         ) : null}
-        <CardContent className="space-y-5">
-          <Tabs value={viewMode} onValueChange={(value) => setViewMode(value as StaffOrdersViewMode)} className="staff-orders-view-tabs">
-            <TabsList aria-label="Staff order display mode">
-              <TabsTrigger value="orders">
-                <ListChecks size={16} />
-                Orders
-              </TabsTrigger>
-              <TabsTrigger value="kitchen">
-                <ChefHat size={16} />
-                Kitchen
-                <Badge variant="secondary" className="ml-1 h-5 min-w-5 justify-center px-1.5 leading-none">
-                  {kitchenOrderCount}
-                </Badge>
-              </TabsTrigger>
-            </TabsList>
-          </Tabs>
-
+        <div className="staff-service-board">
           <div className="staff-orders-priority-strip" aria-label="Staff order priority summary">
             <Button type="button" variant="outline" className="staff-orders-priority-pill is-action" aria-pressed={queue === 'active'} onClick={() => { setViewMode('orders'); setQueue('active') }}>
               <strong>{priorityCounts.needsAction}</strong>
@@ -734,9 +701,24 @@ export function StaffOrdersPage() {
           </div>
 
           <div className="staff-orders-toolbar">
+            <Tabs value={viewMode} onValueChange={(value) => setViewMode(value as StaffOrdersViewMode)} className="staff-orders-view-tabs">
+              <TabsList aria-label="Staff order display mode">
+                <TabsTrigger value="orders" id="staff-view-orders" aria-controls="staff-results">
+                  <ListChecks size={16} />
+                  Orders
+                </TabsTrigger>
+                <TabsTrigger value="kitchen" id="staff-view-kitchen" aria-controls="staff-results">
+                  <ChefHat size={16} />
+                  Kitchen
+                  <Badge variant="secondary" className="ml-1 h-5 min-w-5 justify-center px-1.5 leading-none">
+                    {kitchenOrderCount}
+                  </Badge>
+                </TabsTrigger>
+              </TabsList>
+            </Tabs>
+
             {isPlatformOwner ? (
-              <div className="staff-orders-filter space-y-1.5">
-                <span className="text-sm font-medium">Restaurant</span>
+              <div className="staff-orders-filter">
                 {/* Filters the list and nothing else. It used to reassign this print station at the
                     same time, so looking at another restaurant's orders quietly moved where tickets
                     printed — a change nobody asked for and nothing announced. The print station is
@@ -758,14 +740,13 @@ export function StaffOrdersPage() {
               </div>
             ) : null}
 
-            <div className="staff-orders-search space-y-1.5">
-              <span className="text-sm font-medium">Search orders</span>
+            <div className="staff-orders-search">
               <div className="relative">
                 <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
                 <Input
                   value={search}
                   className="h-10 pl-9 pr-9"
-                  placeholder="Order, pickup, customer, table, or item"
+                  placeholder="Order, pickup, customer"
                   aria-label="Search staff orders"
                   onChange={(event) => setSearch(event.target.value)}
                 />
@@ -780,7 +761,7 @@ export function StaffOrdersPage() {
                     variant="ghost"
                     size="icon-sm"
                     aria-label="Clear order search"
-                    className="absolute right-1.5 top-1/2 -translate-y-1/2"
+                    className="absolute right-1.5 top-1.5"
                     onClick={() => setSearch('')}
                   >
                     <X className="size-3.5" />
@@ -789,10 +770,9 @@ export function StaffOrdersPage() {
               </div>
             </div>
 
-            <div className="staff-orders-sort space-y-1.5">
-              <span className="text-sm font-medium">{viewMode === 'kitchen' ? 'Kitchen priority' : 'Sort orders'}</span>
+            <div className="staff-orders-sort">
               {viewMode === 'kitchen' ? (
-                <div className="flex h-10 items-center rounded-md border bg-muted/35 px-3 text-sm text-muted-foreground">
+                <div className="flex min-h-10 items-center rounded-md border bg-card px-3 text-sm text-muted-foreground">
                   Oldest actionable first
                 </div>
               ) : (
@@ -815,11 +795,13 @@ export function StaffOrdersPage() {
 
           {viewMode === 'orders' ? (
             <Tabs value={queue} onValueChange={(value) => setQueue(value as Queue)}>
-              <TabsList className="staff-orders-queue-tabs w-full">
+              <TabsList className="staff-orders-queue-tabs w-full" aria-label="Order queue">
                 {(Object.keys(queueLabels) as Queue[]).map((value) => (
                   <TabsTrigger
                     key={value}
                     value={value}
+                    id={`staff-queue-${value}`}
+                    aria-controls="staff-results"
                     className="h-full min-w-max gap-1 px-2 py-1 sm:gap-2 sm:px-3"
                   >
                     {queueLabels[value]}
@@ -838,9 +820,9 @@ export function StaffOrdersPage() {
               onValueChange={(value) => setMobileKitchenLane(value as KitchenLane)}
               className="staff-kitchen-mobile-tabs"
             >
-              <TabsList className="grid h-11 w-full grid-cols-3">
+              <TabsList className="grid h-11 w-full grid-cols-3" aria-label="Kitchen stage">
                 {kitchenLanes.map(({ lane, orders: laneOrders }) => (
-                  <TabsTrigger key={lane} value={lane} className="gap-1">
+                  <TabsTrigger key={lane} value={lane} aria-controls="staff-results" className="gap-1">
                     {kitchenLaneLabels[lane]}
                     <Badge variant="secondary" className="h-5 min-w-5 justify-center px-1.5 leading-none">
                       {laneOrders.length}
@@ -869,426 +851,428 @@ export function StaffOrdersPage() {
             </div>
           ) : null}
 
-          {loading && orders.length === 0 ? (
-            <div className="dashboard-empty-state">Loading restaurant orders...</div>
-          ) : viewMode === 'orders' && visibleOrders.length === 0 ? (
-            <div className="dashboard-empty-state">
-              {debouncedSearch ? `No orders match "${debouncedSearch}" in this queue.` : 'No orders in this queue.'}
-            </div>
-          ) : viewMode === 'kitchen' && kitchenOrderCount === 0 ? (
-            <div className="dashboard-empty-state">
-              {debouncedSearch ? `No kitchen orders match "${debouncedSearch}".` : 'No active kitchen orders.'}
-            </div>
-          ) : viewMode === 'kitchen' ? (
-            <div className="staff-kitchen-board" aria-label="Kitchen order board">
-              {kitchenLanes.map(({ lane, orders: laneOrders }) => (
-                <section key={lane} className={cn('staff-kitchen-lane', `is-${lane}`, lane !== mobileKitchenLane && 'is-mobile-hidden')}>
-                  <header className="staff-kitchen-lane-header">
-                    <div>
-                      <h3>{kitchenLaneLabels[lane]}</h3>
-                      <span>{kitchenLaneDescriptions[lane]}</span>
-                    </div>
-                    <Badge variant="secondary">{laneOrders.length}</Badge>
-                  </header>
+          <div
+            id="staff-results"
+            role="tabpanel"
+            aria-labelledby={viewMode === 'orders' ? `staff-view-orders staff-queue-${queue}` : 'staff-view-kitchen'}
+            tabIndex={0}
+          >
+            {loading && orders.length === 0 ? (
+              <div className="dashboard-empty-state">Loading restaurant orders...</div>
+            ) : viewMode === 'orders' && visibleOrders.length === 0 ? (
+              <div className="dashboard-empty-state">
+                {debouncedSearch ? `No orders match "${debouncedSearch}" in this queue.` : 'No orders in this queue.'}
+              </div>
+            ) : viewMode === 'kitchen' && kitchenOrderCount === 0 ? (
+              <div className="dashboard-empty-state">
+                {debouncedSearch ? `No kitchen orders match "${debouncedSearch}".` : 'No active kitchen orders.'}
+              </div>
+            ) : viewMode === 'kitchen' ? (
+              <div className="staff-kitchen-board" aria-label="Kitchen order board">
+                {kitchenLanes.map(({ lane, orders: laneOrders }) => (
+                  <section key={lane} className={cn('staff-kitchen-lane', `is-${lane}`, lane !== mobileKitchenLane && 'is-mobile-hidden')}>
+                    <header className="staff-kitchen-lane-header">
+                      <div>
+                        <h2>{kitchenLaneLabels[lane]}</h2>
+                        <span>{kitchenLaneDescriptions[lane]}</span>
+                      </div>
+                      <Badge variant="secondary">{laneOrders.length}</Badge>
+                    </header>
 
-                  {laneOrders.length === 0 ? (
-                    <div className="staff-kitchen-empty">Clear</div>
-                  ) : (
-                    <div className="staff-kitchen-card-list">
-                      {laneOrders.map((order) => {
-                        const now = lastUpdated ?? new Date()
-                        const signal = getOrderSignal(order, now)
-                        const counterPaymentNeeded = needsCounterPayment(order)
-                        const isBusy = busyOrderId === order.id
-                        const itemCount = order.items.reduce((total, item) => total + item.quantity, 0)
-                        const primaryAction = getStaffPrimaryAction(order)
-                        const destructiveActions = getStaffDestructiveActions(order)
-                        const safetyNote = hasSafetyNote(order)
+                    {laneOrders.length === 0 ? (
+                      <div className="staff-kitchen-empty">Clear</div>
+                    ) : (
+                      <div className="staff-kitchen-card-list">
+                        {laneOrders.map((order) => {
+                          const now = lastUpdated ?? new Date()
+                          const signal = getOrderSignal(order, now)
+                          const counterPaymentNeeded = needsCounterPayment(order)
+                          const isBusy = busyOrderId === order.id
+                          const itemCount = order.items.reduce((total, item) => total + item.quantity, 0)
+                          const primaryAction = getStaffPrimaryAction(order)
+                          const destructiveActions = getStaffDestructiveActions(order)
+                          const safetyNote = hasSafetyNote(order)
 
-                        return (
-                          <article
-                            key={order.id}
-                            aria-labelledby={`staff-kitchen-order-${order.id}`}
-                            className={cn('staff-kitchen-card', `staff-kitchen-card-${signal.tone}`, signal.isLate && 'is-late')}
-                          >
-                            <div className="staff-kitchen-card-header">
-                              <div className="staff-kitchen-card-title">
-                                <span className="staff-kitchen-order-number">{getOrderTypeLabel(order.orderType)}</span>
-                                <strong id={`staff-kitchen-order-${order.id}`}>{formatServiceCode(order)}</strong>
-                              </div>
-                              <div className="staff-kitchen-card-tools">
-                                <span className={cn('staff-kitchen-timer', signal.isLate && 'is-late')}>
-                                  <Clock3 size={15} />
-                                  {formatElapsedTime(order, now)}
-                                </span>
-                                <PrintTicketButton
-                                  disabled={printingOrderId === order.id}
-                                  modeLabel={printerModeLabels[printerSettings.mode]}
-                                  onClick={() => void printOrQueueOrder(order)}
-                                />
-                              </div>
-                            </div>
-
-                            <div className="staff-kitchen-meta">
-                              <Badge variant="outline">{itemCount} item{itemCount === 1 ? '' : 's'}</Badge>
-                              <OrderStatusBadge status={order.status} paymentStatus={order.paymentStatus} />
-                              <AcceptanceWaitBadge order={order} />
-                              <PaymentStatusBadge status={order.paymentStatus} />
-                              {counterPaymentNeeded ? <Badge variant="outline" className="staff-order-counter-badge">Counter due</Badge> : null}
-                              {order.customerName ? <Badge variant="outline"><UserRound className="size-3" />{order.customerName}</Badge> : null}
-                              {order.scheduledTime ? <Badge variant="outline"><CalendarClock className="size-3" />{formatDateTime(order.scheduledTime)}</Badge> : null}
-                            </div>
-
-                            {order.customerNote ? (
-                              <div className={cn('staff-kitchen-note is-order-note', safetyNote && 'is-safety-note')}>
-                                {safetyNote ? <ShieldAlert className="size-4 shrink-0" /> : null}
-                                <div>
-                                  <strong>{safetyNote ? 'Kitchen safety note' : 'Order note'}</strong>
-                                  <span>{order.customerNote}</span>
+                          return (
+                            <article
+                              key={order.id}
+                              aria-labelledby={`staff-kitchen-order-${order.id}`}
+                              className={cn('staff-kitchen-card', `staff-kitchen-card-${signal.tone}`, signal.isLate && 'is-late')}
+                            >
+                              <div className="staff-kitchen-card-header">
+                                <div className="staff-kitchen-card-title">
+                                  <span className="staff-kitchen-order-number">{getOrderTypeLabel(order.orderType)}</span>
+                                  <strong id={`staff-kitchen-order-${order.id}`}>{formatServiceCode(order)}</strong>
+                                </div>
+                                <div className="staff-kitchen-card-tools">
+                                  <span className={cn('staff-kitchen-timer', signal.isLate && 'is-late')}>
+                                    <Clock3 size={15} />
+                                    {formatElapsedTime(order, now)}
+                                  </span>
+                                  <PrintTicketButton
+                                    disabled={printingOrderId === order.id}
+                                    modeLabel={printerModeLabels[printerSettings.mode]}
+                                    onClick={() => void printOrQueueOrder(order)}
+                                  />
                                 </div>
                               </div>
-                            ) : null}
 
-                            <div className="staff-kitchen-items">
-                              {order.items.map((item) => {
-                                const optionGroups = groupSelectedOptions(item)
-                                const itemName = item.itemNameSnapshot?.trim() || 'Unnamed item'
-                                // The number here is what the kitchen acts on, so it is what is
-                                // left to make. A line refunded in full is struck through rather
-                                // than removed: staff who remember ordering it need to see why it
-                                // is not being made.
-                                const refund = describeRefundedItem(item)
+                              <div className="staff-kitchen-meta">
+                                <Badge variant="outline">{itemCount} item{itemCount === 1 ? '' : 's'}</Badge>
+                                <OrderStatusBadge status={order.status} paymentStatus={order.paymentStatus} />
+                                <AcceptanceWaitBadge order={order} />
+                                <PaymentStatusBadge status={order.paymentStatus} />
+                                {counterPaymentNeeded ? <Badge variant="outline" className="staff-order-counter-badge">Counter due</Badge> : null}
+                                {order.customerName ? <Badge variant="outline"><UserRound className="size-3" />{order.customerName}</Badge> : null}
+                                {order.scheduledTime ? <Badge variant="outline"><CalendarClock className="size-3" />{formatDateTime(order.scheduledTime)}</Badge> : null}
+                              </div>
 
-                                return (
-                                  <div
-                                    key={item.id}
-                                    className={`staff-kitchen-item${refund.isFullyRefunded ? ' is-refunded-line' : ''}`}
+                              {order.customerNote ? (
+                                <div className={cn('staff-kitchen-note is-order-note', safetyNote && 'is-safety-note')}>
+                                  {safetyNote ? <ShieldAlert className="size-4 shrink-0" /> : null}
+                                  <div>
+                                    <strong>{safetyNote ? 'Kitchen safety note' : 'Order note'}</strong>
+                                    <span>{order.customerNote}</span>
+                                  </div>
+                                </div>
+                              ) : null}
+
+                              <div className="staff-kitchen-items">
+                                {order.items.map((item) => {
+                                  const optionGroups = groupSelectedOptions(item)
+                                  const itemName = item.itemNameSnapshot?.trim() || 'Unnamed item'
+                                  // The number here is what the kitchen acts on, so it is what is
+                                  // left to make. A line refunded in full is struck through rather
+                                  // than removed: staff who remember ordering it need to see why it
+                                  // is not being made.
+                                  const refund = describeRefundedItem(item)
+
+                                  return (
+                                    <div
+                                      key={item.id}
+                                      className={`staff-kitchen-item${refund.isFullyRefunded ? ' is-refunded-line' : ''}`}
+                                    >
+                                      <div className="staff-kitchen-item-main">
+                                        <span>{refund.remainingQuantity || item.quantity}x</span>
+                                        <strong>{itemName}</strong>
+                                        {refund.refundLabel ? (
+                                          <span className="staff-kitchen-item-refund">{refund.refundLabel}</span>
+                                        ) : null}
+                                      </div>
+                                      {optionGroups.length > 0 ? (
+                                        <div className="staff-kitchen-options">
+                                          {optionGroups.map((group) => (
+                                            <div key={group.groupName}>
+                                              <span>{group.groupName}</span>
+                                              <p>{group.options.map((option) => `${option.optionNameSnapshot}${(option.quantity ?? 1) > 1 ? ` x${option.quantity ?? 1}` : ''}`).join(', ')}</p>
+                                            </div>
+                                          ))}
+                                        </div>
+                                      ) : null}
+                                      {item.note ? (
+                                        <div className={cn('staff-kitchen-note', isSafetyNoteText(item.note) && 'is-safety-note')}>
+                                          {isSafetyNoteText(item.note) ? <ShieldAlert className="size-4 shrink-0" /> : null}
+                                          <div>
+                                          <strong>{isSafetyNoteText(item.note) ? 'Item safety note' : 'Item note'}</strong>
+                                          <span>{item.note}</span>
+                                          </div>
+                                        </div>
+                                      ) : null}
+                                    </div>
+                                  )
+                                })}
+                              </div>
+
+                              <div className="staff-kitchen-actions">
+                                {canSettleAtCounter(order) ? (
+                                  <Button type="button" variant="outline" size="sm" disabled={isBusy} onClick={() => void markCounterPayment(order)}>
+                                    Mark paid
+                                  </Button>
+                                ) : null}
+                                {primaryAction ? (
+                                  <Button
+                                    key={`${order.id}-${order.status}-${primaryAction}`}
+                                    type="button"
+                                    size="sm"
+                                    className="staff-order-primary-action"
+                                    disabled={isBusy}
+                                    onClick={() => beginTransition(order, primaryAction)}
                                   >
-                                    <div className="staff-kitchen-item-main">
-                                      <span>{refund.remainingQuantity || item.quantity}x</span>
-                                      <strong>{itemName}</strong>
+                                    {isBusy ? 'Updating' : actionLabels[primaryAction]}
+                                  </Button>
+                                ) : null}
+                                {destructiveActions.map((action) => (
+                                    <Button
+                                      key={action}
+                                      type="button"
+                                      size="sm"
+                                      variant="destructive"
+                                      disabled={isBusy}
+                                      onClick={() => beginTransition(order, action)}
+                                    >
+                                      {actionLabels[action]}
+                                    </Button>
+                                  ))}
+                                {!primaryAction && destructiveActions.length === 0 ? (
+                                  <span>No kitchen action available.</span>
+                                ) : null}
+                              </div>
+                            </article>
+                          )
+                        })}
+                      </div>
+                    )}
+                  </section>
+                ))}
+              </div>
+            ) : (
+              <div className="staff-orders-grid">
+                {visibleOrders.map((order, index) => {
+                  const now = lastUpdated ?? new Date()
+                  const signal = getOrderSignal(order, now)
+                  const paymentHold = isStaffPaymentHold(order)
+                  const paymentMessage = getStaffPaymentMessage(order)
+                  const counterPaymentNeeded = needsCounterPayment(order)
+                  const isBusy = busyOrderId === order.id
+                  const primaryAction = getStaffPrimaryAction(order)
+                  const destructiveActions = getStaffDestructiveActions(order)
+                  const recoveryAction = getStaffRecoveryAction(order)
+                  const safetyNote = hasSafetyNote(order)
+
+                  return (
+                    <motion.article
+                      key={order.id}
+                      aria-labelledby={`staff-order-${order.id}`}
+                      initial={{ opacity: 0, y: 8 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      transition={{ duration: 0.18, delay: Math.min(index * 0.025, 0.15) }}
+                    >
+                      <Card className={cn(
+                        'staff-order-card',
+                        `staff-order-card-${signal.tone}`,
+                        signal.isLate && 'staff-order-card-late',
+                      )}>
+                        <CardHeader className="space-y-2 pb-0">
+                          <div className="staff-order-signal-row">
+                            <Badge
+                              variant="outline"
+                              className={cn('staff-order-signal-badge', `is-${signal.tone}`)}
+                            >
+                              {signal.label}
+                            </Badge>
+                            <div className="staff-order-card-tools">
+                              <span className={cn('staff-order-wait-time', signal.isLate && 'is-late')}>
+                                <Clock3 size={13} />
+                                Waiting {formatElapsedTime(order, now)}
+                              </span>
+                              <PrintTicketButton
+                                disabled={printingOrderId === order.id || paymentHold}
+                                modeLabel={printerModeLabels[printerSettings.mode]}
+                                onClick={() => void printOrQueueOrder(order)}
+                              />
+                            </div>
+                          </div>
+                          <div className="flex items-start justify-between gap-3">
+                            <div>
+                              <h2 id={`staff-order-${order.id}`} className="staff-order-service-code">{formatServiceCode(order)}</h2>
+                              <CardDescription className="mt-1 flex flex-wrap items-center gap-1.5">
+                                {order.orderType === 'DineIn' ? <Utensils size={14} /> : <ShoppingBag size={14} />}
+                                {getOrderScope(order)}
+                                <span>·</span>
+                                <Clock3 size={14} />
+                                {formatTime(order.createdAt)}
+                              </CardDescription>
+                            </div>
+                            <strong>{formatMoney(order.totalAmount, order.currency)}</strong>
+                          </div>
+                          <div className="flex flex-wrap gap-2">
+                            <OrderStatusBadge status={order.status} paymentStatus={order.paymentStatus} />
+                            <AcceptanceWaitBadge order={order} />
+                            <PaymentStatusBadge status={order.paymentStatus} />
+                            {isPlatformOwner && restaurantFilter === 'all' && (
+                              <Badge variant="secondary">{order.restaurantName ?? 'Assigned restaurant'}</Badge>
+                            )}
+                            {counterPaymentNeeded ? (
+                              <Badge variant="outline" className="staff-order-counter-badge">
+                                Counter payment due
+                              </Badge>
+                            ) : null}
+                            {order.customerName ? (
+                              <Badge variant="outline">
+                                <UserRound className="size-3" />
+                                {order.customerName}
+                              </Badge>
+                            ) : null}
+                            {order.scheduledTime ? (
+                              <Badge variant="outline">
+                                <CalendarClock className="size-3" />
+                                {formatDateTime(order.scheduledTime)}
+                              </Badge>
+                            ) : null}
+                            <Badge variant="outline">
+                              <CreditCard size={12} />
+                              {order.paymentMethod === 'PayAtCounter' ? 'Counter' : 'Online'}
+                            </Badge>
+                          </div>
+                        </CardHeader>
+                        <CardContent className="space-y-4">
+                          {order.customerNote ? (
+                            <div className={cn('staff-order-priority-note', safetyNote && 'is-safety-note')}>
+                              {safetyNote ? <ShieldAlert className="mt-0.5 size-4 shrink-0" /> : null}
+                              <div>
+                                <strong>{safetyNote ? 'Kitchen safety note' : 'Order note'}</strong>
+                                <p>{order.customerNote}</p>
+                              </div>
+                            </div>
+                          ) : null}
+
+                          <div className="space-y-2">
+                            {order.items.map((item) => {
+                              const optionGroups = groupSelectedOptions(item)
+                              const itemName = item.itemNameSnapshot?.trim() || 'Unnamed item'
+                              const refund = describeRefundedItem(item)
+
+                              return (
+                                <div
+                                  key={item.id}
+                                  className={`rounded-lg border bg-muted/20 p-3${
+                                    refund.isFullyRefunded ? ' is-refunded-line' : ''}`}
+                                >
+                                  <div className="flex justify-between gap-3 text-sm">
+                                    <span className="font-medium text-foreground">
+                                      <strong>{refund.remainingQuantity || item.quantity}x</strong> {itemName}
                                       {refund.refundLabel ? (
                                         <span className="staff-kitchen-item-refund">{refund.refundLabel}</span>
                                       ) : null}
-                                    </div>
-                                    {optionGroups.length > 0 ? (
-                                      <div className="staff-kitchen-options">
-                                        {optionGroups.map((group) => (
-                                          <div key={group.groupName}>
-                                            <span>{group.groupName}</span>
-                                            <p>{group.options.map((option) => `${option.optionNameSnapshot}${(option.quantity ?? 1) > 1 ? ` x${option.quantity ?? 1}` : ''}`).join(', ')}</p>
-                                          </div>
-                                        ))}
-                                      </div>
-                                    ) : null}
-                                    {item.note ? (
-                                      <div className={cn('staff-kitchen-note', isSafetyNoteText(item.note) && 'is-safety-note')}>
-                                        {isSafetyNoteText(item.note) ? <ShieldAlert className="size-4 shrink-0" /> : null}
-                                        <div>
-                                        <strong>{isSafetyNoteText(item.note) ? 'Item safety note' : 'Item note'}</strong>
-                                        <span>{item.note}</span>
+                                    </span>
+                                    <span className="font-medium">{formatMoney(item.totalPrice, order.currency)}</span>
+                                  </div>
+
+                                  {optionGroups.length > 0 ? (
+                                    <div className="mt-2 space-y-1.5 border-l pl-3">
+                                      {optionGroups.map((group) => (
+                                        <div key={group.groupName} className="flex flex-wrap items-center gap-1.5 text-xs">
+                                          <span className="font-semibold text-muted-foreground">{group.groupName}</span>
+                                          {group.options.map((option) => (
+                                            <Badge key={option.id} variant="outline" className="h-auto rounded-md px-2 py-0.5 text-[11px] font-medium">
+                                              {option.optionNameSnapshot}
+                                              {(option.quantity ?? 1) > 1 ? ` ×${option.quantity ?? 1}` : ''}
+                                              {option.priceAdjustmentSnapshot !== 0 ? (
+                                                <span className="ml-1 text-muted-foreground">
+                                                  {formatOptionAdjustment(option.priceAdjustmentSnapshot * (option.quantity ?? 1), order.currency)}
+                                                </span>
+                                              ) : null}
+                                            </Badge>
+                                          ))}
                                         </div>
-                                      </div>
-                                    ) : null}
-                                  </div>
-                                )
-                              })}
-                            </div>
+                                      ))}
+                                    </div>
+                                  ) : null}
 
-                            <div className="staff-kitchen-actions">
-                              {canSettleAtCounter(order) ? (
-                                <Button type="button" variant="outline" size="sm" disabled={isBusy} onClick={() => void markCounterPayment(order)}>
-                                  Mark paid
-                                </Button>
-                              ) : null}
-                              {primaryAction ? (
-                                <Button
-                                  key={`${order.id}-${order.status}-${primaryAction}`}
-                                  type="button"
-                                  size="sm"
-                                  className="staff-order-primary-action"
-                                  disabled={isBusy}
-                                  onClick={() => beginTransition(order, primaryAction)}
-                                >
-                                  {isBusy ? 'Updating' : actionLabels[primaryAction]}
-                                </Button>
-                              ) : null}
-                              {destructiveActions.map((action) => (
-                                  <Button
-                                    key={action}
-                                    type="button"
-                                    size="sm"
-                                    variant="destructive"
-                                    disabled={isBusy}
-                                    onClick={() => beginTransition(order, action)}
-                                  >
-                                    {actionLabels[action]}
-                                  </Button>
-                                ))}
-                              {!primaryAction && destructiveActions.length === 0 ? (
-                                <span>No kitchen action available.</span>
-                              ) : null}
-                            </div>
-                          </article>
-                        )
-                      })}
-                    </div>
-                  )}
-                </section>
-              ))}
-            </div>
-          ) : (
-            <div className="staff-orders-grid">
-              {visibleOrders.map((order, index) => {
-                const now = lastUpdated ?? new Date()
-                const signal = getOrderSignal(order, now)
-                const paymentHold = isStaffPaymentHold(order)
-                const paymentMessage = getStaffPaymentMessage(order)
-                const counterPaymentNeeded = needsCounterPayment(order)
-                const isBusy = busyOrderId === order.id
-                const primaryAction = getStaffPrimaryAction(order)
-                const destructiveActions = getStaffDestructiveActions(order)
-                const recoveryAction = getStaffRecoveryAction(order)
-                const safetyNote = hasSafetyNote(order)
-
-                return (
-                  <motion.article
-                    key={order.id}
-                    aria-labelledby={`staff-order-${order.id}`}
-                    initial={{ opacity: 0, y: 8 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    transition={{ duration: 0.18, delay: Math.min(index * 0.025, 0.15) }}
-                  >
-                    <Card className={cn(
-                      'staff-order-card',
-                      `staff-order-card-${signal.tone}`,
-                      signal.isLate && 'staff-order-card-late',
-                    )}>
-                      <CardHeader className="space-y-3 pb-3">
-                        <div className="staff-order-signal-row">
-                          <Badge
-                            variant="outline"
-                            className={cn('staff-order-signal-badge', `is-${signal.tone}`)}
-                          >
-                            {signal.label}
-                          </Badge>
-                          <div className="staff-order-card-tools">
-                            <span className={cn('staff-order-wait-time', signal.isLate && 'is-late')}>
-                              <Clock3 size={13} />
-                              Waiting {formatElapsedTime(order, now)}
-                            </span>
-                            <PrintTicketButton
-                              disabled={printingOrderId === order.id || paymentHold}
-                              modeLabel={printerModeLabels[printerSettings.mode]}
-                              onClick={() => void printOrQueueOrder(order)}
-                            />
-                          </div>
-                        </div>
-                        <div className="flex items-start justify-between gap-3">
-                          <div>
-                            <h2 id={`staff-order-${order.id}`} className="staff-order-service-code">{formatServiceCode(order)}</h2>
-                            <CardDescription className="mt-1 flex items-center gap-1.5">
-                              {order.orderType === 'DineIn' ? <Utensils size={14} /> : <ShoppingBag size={14} />}
-                              {getOrderScope(order)}
-                              <span>·</span>
-                              <Clock3 size={14} />
-                              {formatTime(order.createdAt)}
-                            </CardDescription>
-                          </div>
-                          <strong>{formatMoney(order.totalAmount, order.currency)}</strong>
-                        </div>
-                        <div className="flex flex-wrap gap-2">
-                          <Badge variant="outline" className="staff-order-type-badge">
-                            {order.orderType === 'DineIn' ? <Utensils size={12} /> : <ShoppingBag size={12} />}
-                            {getOrderTypeLabel(order.orderType)}
-                          </Badge>
-                          {order.tableNumber ? (
-                            <Badge variant="secondary">Table {order.tableNumber}</Badge>
-                          ) : null}
-                          <OrderStatusBadge status={order.status} paymentStatus={order.paymentStatus} />
-                              <AcceptanceWaitBadge order={order} />
-                          <PaymentStatusBadge status={order.paymentStatus} />
-                          <Badge variant="secondary">{order.restaurantName ?? 'Assigned restaurant'}</Badge>
-                          {counterPaymentNeeded ? (
-                            <Badge variant="outline" className="staff-order-counter-badge">
-                              Counter payment due
-                            </Badge>
-                          ) : null}
-                          {order.customerName ? (
-                            <Badge variant="outline">
-                              <UserRound className="size-3" />
-                              {order.customerName}
-                            </Badge>
-                          ) : null}
-                          {order.scheduledTime ? (
-                            <Badge variant="outline">
-                              <CalendarClock className="size-3" />
-                              {formatDateTime(order.scheduledTime)}
-                            </Badge>
-                          ) : null}
-                          <Badge variant="outline">
-                            <CreditCard size={12} />
-                            {order.paymentMethod === 'PayAtCounter' ? 'Counter' : 'Online'}
-                          </Badge>
-                        </div>
-                      </CardHeader>
-                      <CardContent className="space-y-4">
-                        {order.customerNote ? (
-                          <div className={cn('staff-order-priority-note', safetyNote && 'is-safety-note')}>
-                            {safetyNote ? <ShieldAlert className="mt-0.5 size-4 shrink-0" /> : null}
-                            <div>
-                              <strong>{safetyNote ? 'Kitchen safety note' : 'Order note'}</strong>
-                              <p>{order.customerNote}</p>
-                            </div>
-                          </div>
-                        ) : null}
-
-                        <div className="space-y-2">
-                          {order.items.map((item) => {
-                            const optionGroups = groupSelectedOptions(item)
-                            const itemName = item.itemNameSnapshot?.trim() || 'Unnamed item'
-                            const refund = describeRefundedItem(item)
-
-                            return (
-                              <div
-                                key={item.id}
-                                className={`rounded-lg border bg-muted/20 p-3${
-                                  refund.isFullyRefunded ? ' is-refunded-line' : ''}`}
-                              >
-                                <div className="flex justify-between gap-3 text-sm">
-                                  <span className="font-medium text-foreground">
-                                    <strong>{refund.remainingQuantity || item.quantity}x</strong> {itemName}
-                                    {refund.refundLabel ? (
-                                      <span className="staff-kitchen-item-refund">{refund.refundLabel}</span>
-                                    ) : null}
-                                  </span>
-                                  <span className="font-medium">{formatMoney(item.totalPrice, order.currency)}</span>
+                                  {item.note ? (
+                                    <div className={cn(
+                                      'staff-order-item-note',
+                                      isSafetyNoteText(item.note) && 'is-safety-note',
+                                    )}>
+                                      {isSafetyNoteText(item.note) ? <ShieldAlert className="size-3.5 shrink-0" /> : null}
+                                      <span><strong>{isSafetyNoteText(item.note) ? 'Item safety note: ' : 'Item note: '}</strong>{item.note}</span>
+                                    </div>
+                                  ) : null}
                                 </div>
-
-                                {optionGroups.length > 0 ? (
-                                  <div className="mt-2 space-y-1.5 border-l pl-3">
-                                    {optionGroups.map((group) => (
-                                      <div key={group.groupName} className="flex flex-wrap items-center gap-1.5 text-xs">
-                                        <span className="font-semibold text-muted-foreground">{group.groupName}</span>
-                                        {group.options.map((option) => (
-                                          <Badge key={option.id} variant="outline" className="h-auto rounded-md px-2 py-0.5 text-[11px] font-medium">
-                                            {option.optionNameSnapshot}
-                                            {(option.quantity ?? 1) > 1 ? ` ×${option.quantity ?? 1}` : ''}
-                                            {option.priceAdjustmentSnapshot !== 0 ? (
-                                              <span className="ml-1 text-muted-foreground">
-                                                {formatOptionAdjustment(option.priceAdjustmentSnapshot * (option.quantity ?? 1), order.currency)}
-                                              </span>
-                                            ) : null}
-                                          </Badge>
-                                        ))}
-                                      </div>
-                                    ))}
-                                  </div>
-                                ) : null}
-
-                                {item.note ? (
-                                  <div className={cn(
-                                    'staff-order-item-note',
-                                    isSafetyNoteText(item.note) && 'is-safety-note',
-                                  )}>
-                                    {isSafetyNoteText(item.note) ? <ShieldAlert className="size-3.5 shrink-0" /> : null}
-                                    <span><strong>{isSafetyNoteText(item.note) ? 'Item safety note: ' : 'Item note: '}</strong>{item.note}</span>
-                                  </div>
-                                ) : null}
-                              </div>
-                            )
-                          })}
-                        </div>
-
-                        {/* One line, and only when it exists — the kitchen screen earns its keep by
-                            being scannable. It is a button because the person who sees the request
-                            is the person who should be able to answer it, without leaving the
-                            screen they are working. */}
-                        {order.pendingRefundRequest ? (
-                          <button
-                            type="button"
-                            className="staff-order-payment-message is-refunded staff-order-refund-request"
-                            onClick={() => refundReview.open(order)}
-                          >
-                            <Undo2 className="mt-0.5 size-4 shrink-0" />
-                            <span className="text-sm">Customer has asked for a refund</span>
-                            <span className="staff-order-refund-cta">Review</span>
-                          </button>
-                        ) : null}
-                        {paymentMessage ? (
-                          <div className={cn(
-                            'staff-order-payment-message',
-                            // Money that has moved, or is owed, reads louder than money that has
-                            // yet to arrive.
-                            (getStaffPaymentState(order) === 'refunded'
-                              || getStaffPaymentState(order) === 'unsettledClosure') && 'is-refunded',
-                          )}>
-                            {getStaffPaymentState(order) === 'refunded'
-                              || getStaffPaymentState(order) === 'unsettledClosure'
-                              ? <ShieldAlert className="mt-0.5 size-4 shrink-0" />
-                              : <AlertCircle className="mt-0.5 size-4 shrink-0" />}
-                            <span className="text-sm">{paymentMessage}</span>
+                              )
+                            })}
                           </div>
-                        ) : null}
 
-                        <div className="staff-order-action-row">
-                          {canSettleAtCounter(order) ? (
-                            <Button type="button" variant="outline" size="sm" disabled={isBusy} onClick={() => void markCounterPayment(order)}>
-                              Mark paid
-                            </Button>
-                          ) : null}
-                          {primaryAction && !paymentHold ? (
-                            <Button
-                              key={`${order.id}-${order.status}-${primaryAction}`}
+                          {/* One line, and only when it exists — the kitchen screen earns its keep by
+                              being scannable. It is a button because the person who sees the request
+                              is the person who should be able to answer it, without leaving the
+                              screen they are working. */}
+                          {order.pendingRefundRequest ? (
+                            <button
                               type="button"
-                              size="sm"
-                              className="staff-order-primary-action"
-                              disabled={isBusy}
-                              onClick={() => beginTransition(order, primaryAction)}
+                              className="staff-order-payment-message is-refunded staff-order-refund-request"
+                              onClick={() => refundReview.open(order)}
                             >
-                              {isBusy ? 'Updating' : actionLabels[primaryAction]}
-                            </Button>
+                              <Undo2 className="mt-0.5 size-4 shrink-0" />
+                              <span className="text-sm">Customer has asked for a refund</span>
+                              <span className="staff-order-refund-cta">Review</span>
+                            </button>
                           ) : null}
-                          {destructiveActions.map((action) => (
-                            <Button
-                              key={action}
-                              type="button"
-                              size="sm"
-                              variant="destructive"
-                              disabled={isBusy}
-                              onClick={() => beginTransition(order, action)}
-                            >
-                              {actionLabels[action]}
-                            </Button>
-                          ))}
-                          {/* Outline rather than the primary style: putting an order back into
-                              service is a correction, and a page of finished orders should not read
-                              as an invitation to undo them. It asks for a reason like the other
-                              corrections do. */}
-                          {recoveryAction ? (
-                            <Button
-                              type="button"
-                              size="sm"
-                              variant="outline"
-                              disabled={isBusy}
-                              onClick={() => beginTransition(order, recoveryAction)}
-                            >
-                              {actionLabels[recoveryAction]}
-                            </Button>
+                          {paymentMessage ? (
+                            <div className={cn(
+                              'staff-order-payment-message',
+                              // Money that has moved, or is owed, reads louder than money that has
+                              // yet to arrive.
+                              (getStaffPaymentState(order) === 'refunded'
+                                || getStaffPaymentState(order) === 'unsettledClosure') && 'is-refunded',
+                            )}>
+                              {getStaffPaymentState(order) === 'refunded'
+                                || getStaffPaymentState(order) === 'unsettledClosure'
+                                ? <ShieldAlert className="mt-0.5 size-4 shrink-0" />
+                                : <AlertCircle className="mt-0.5 size-4 shrink-0" />}
+                              <span className="text-sm">{paymentMessage}</span>
+                            </div>
                           ) : null}
-                          {!primaryAction && !recoveryAction && destructiveActions.length === 0 && !counterPaymentNeeded ? (
-                            <span className="text-sm text-muted-foreground">No action available.</span>
-                          ) : null}
-                        </div>
-                      </CardContent>
-                    </Card>
-                  </motion.article>
-                )
-              })}
-            </div>
-          )}
-        </CardContent>
-      </Card>
+
+                          <div className="staff-order-action-row">
+                            {canSettleAtCounter(order) ? (
+                              <Button type="button" variant="outline" size="sm" disabled={isBusy} onClick={() => void markCounterPayment(order)}>
+                                Mark paid
+                              </Button>
+                            ) : null}
+                            {primaryAction && !paymentHold ? (
+                              <Button
+                                key={`${order.id}-${order.status}-${primaryAction}`}
+                                type="button"
+                                size="sm"
+                                className="staff-order-primary-action"
+                                disabled={isBusy}
+                                onClick={() => beginTransition(order, primaryAction)}
+                              >
+                                {isBusy ? 'Updating' : actionLabels[primaryAction]}
+                              </Button>
+                            ) : null}
+                            {destructiveActions.map((action) => (
+                              <Button
+                                key={action}
+                                type="button"
+                                size="sm"
+                                variant="destructive"
+                                disabled={isBusy}
+                                onClick={() => beginTransition(order, action)}
+                              >
+                                {actionLabels[action]}
+                              </Button>
+                            ))}
+                            {/* Outline rather than the primary style: putting an order back into
+                                service is a correction, and a page of finished orders should not read
+                                as an invitation to undo them. It asks for a reason like the other
+                                corrections do. */}
+                            {recoveryAction ? (
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="outline"
+                                disabled={isBusy}
+                                onClick={() => beginTransition(order, recoveryAction)}
+                              >
+                                {actionLabels[recoveryAction]}
+                              </Button>
+                            ) : null}
+                            {!primaryAction && !recoveryAction && destructiveActions.length === 0 && !counterPaymentNeeded ? (
+                              <span className="text-sm text-muted-foreground">No action available.</span>
+                            ) : null}
+                          </div>
+                        </CardContent>
+                      </Card>
+                    </motion.article>
+                  )
+                })}
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
 
       {printTicket ? (
         <OrderPrintTicket
@@ -2068,9 +2052,9 @@ export function PrinterSettingsDialog({
             // other tab is not a statement about this printer.
             onValueChange={(value) => setPrinterArea(value as 'kitchen' | 'front-counter')}
           >
-            <TabsList className="grid w-full grid-cols-2">
-              <TabsTrigger value="kitchen">Kitchen</TabsTrigger>
-              <TabsTrigger value="front-counter">Front counter</TabsTrigger>
+            <TabsList className="grid w-full grid-cols-2" aria-label="Print station">
+              <TabsTrigger id="print-kitchen" value="kitchen" aria-controls="printer-options">Kitchen</TabsTrigger>
+              <TabsTrigger id="print-front-counter" value="front-counter" aria-controls="printer-options">Front counter</TabsTrigger>
             </TabsList>
           </Tabs>
 
@@ -2103,7 +2087,7 @@ export function PrinterSettingsDialog({
             </div>
           ) : null}
 
-          <div className="staff-printer-grid">
+          <div className="staff-printer-grid" id="printer-options" role="tabpanel" aria-labelledby={`print-${printerArea}`}>
             <div className="staff-printer-field">
               <span>Route</span>
               <Select

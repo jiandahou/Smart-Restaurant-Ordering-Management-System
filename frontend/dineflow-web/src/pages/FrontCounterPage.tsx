@@ -9,7 +9,6 @@ import {
   ClipboardCheck,
   Clock3,
   CreditCard,
-  DoorOpen,
   Hash,
   History,
   Loader2,
@@ -49,7 +48,7 @@ import { OrderStatusBadge } from '@/components/orders/OrderStatusBadge'
 import { PaymentStatusBadge } from '@/components/orders/PaymentStatusBadge'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { Card, CardContent, CardDescription, CardHeader } from '@/components/ui/card'
+import { Card, CardContent } from '@/components/ui/card'
 import {
   Dialog,
   DialogContent,
@@ -992,115 +991,90 @@ export function FrontCounterPage() {
 
   return (
     <main className="front-counter-page">
-      <Card className="front-counter-hero">
-        <CardHeader className="front-counter-hero-header">
-          <div className="front-counter-title-row">
-            <div className="front-counter-title-icon">
-              <DoorOpen size={24} />
-            </div>
-            <div>
-              <h1 className="font-heading text-xl font-medium">Front Counter</h1>
-              <CardDescription className="front-counter-description">
-                <span>Takeaway pickup, counter payment, and table settlement.</span>
-                {lastUpdated && <span>Updated {formatDateTime(lastUpdated.toISOString())}</span>}
-              </CardDescription>
-            </div>
-          </div>
-          <div className="front-counter-toolbar">
-            {isPlatformOwner && (
-              <Select
-                value={restaurantFilter}
-                onValueChange={(value) => {
-                  setRestaurantFilter(value)
-                  setOrderLimit(100)
-                }}
-              >
-                <SelectTrigger className="front-counter-restaurant-select" aria-label="Restaurant">
-                  <SelectValue placeholder="Select restaurant" />
-                </SelectTrigger>
-                <SelectContent position="popper">
-                  {restaurants.map((restaurant) => (
-                    <SelectItem key={restaurant.id} value={restaurant.id}>
-                      {restaurant.name}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            )}
-            <div className="front-counter-search">
-              {refreshing && search.trim()
-                ? <Loader2 size={17} className="animate-spin" />
-                : <Search size={17} />}
-              <Input
-                value={search}
-                onChange={(event) => setSearch(event.target.value)}
-                placeholder="Order, pickup, customer, table, or item"
-                aria-label="Search front counter"
-              />
-              {search.trim() ? (
-                <Button type="button" variant="ghost" size="icon-sm" aria-label="Clear counter search" onClick={() => setSearch('')}>
-                  <X size={14} />
-                </Button>
-              ) : null}
-            </div>
-            <Button
-              type="button"
-              variant="outline"
-              className="front-counter-refresh"
-              onClick={() => void loadFrontCounter(true)}
-              disabled={refreshing || needsRestaurantSelection}
-            >
-              <RefreshCw size={16} className={cn(refreshing && 'animate-spin')} />
-              Refresh
-            </Button>
-            <Button
-              type="button"
-              variant="outline"
-              disabled={needsRestaurantSelection}
-              onClick={() => {
-                setRecentPaymentsOpen(true)
-                setRecentPaymentsSearch('')
-                void loadRecentPayments('')
+      <header className="workspace-heading">
+        <div>
+          <h1>Front counter</h1>
+          <p>{lastUpdated ? `Updated ${formatDateTime(lastUpdated.toISOString())}` : 'Pickup, payments and table bills'}</p>
+        </div>
+        <div className="workspace-heading-actions">
+          {isPlatformOwner && (
+            <Select
+              value={restaurantFilter}
+              onValueChange={(value) => {
+                setRestaurantFilter(value)
+                setOrderLimit(100)
               }}
             >
-              <History size={16} />
-              Recent payments
-            </Button>
-            {lastReceiptTarget ? (
-              <ReceiptPrintButton
-                label="Reprint last receipt"
-                onClick={() => queueReceiptPrint(lastReceiptTarget)}
-              />
-            ) : null}
-          </div>
-        </CardHeader>
-        <CardContent className="front-counter-summary-strip">
-          <div>
-            <span>Pickup orders</span>
-            <strong>{counterOrders.length}</strong>
-          </div>
-          <div>
-            <span>Dine in</span>
-            <strong>{dineInOrders.length}</strong>
-          </div>
-          <div title="Unpaid pay-at-counter takeaway orders.">
-            <span>Takeaway due</span>
-            <strong>{formatMoney(takeawayDue, currencyCode)}</strong>
-          </div>
-          <div title="Unpaid pay-at-counter dine-in orders. Orders without a table remain in Pickup queue.">
-            <span>Dine-in due</span>
-            <strong>{formatMoney(dineInDue, currencyCode)}</strong>
-          </div>
-          <div>
-            <span>Open tables</span>
-            <strong>{openTableCount}</strong>
-          </div>
-          <div>
-            <span>Table orders</span>
-            <strong>{activeTableTotal}</strong>
-          </div>
-        </CardContent>
-      </Card>
+              <SelectTrigger className="front-counter-restaurant-select" aria-label="Restaurant">
+                <SelectValue placeholder="Select restaurant" />
+              </SelectTrigger>
+              <SelectContent position="popper">
+                {restaurants.map((restaurant) => (
+                  <SelectItem key={restaurant.id} value={restaurant.id}>
+                    {restaurant.name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          )}
+          <Button
+            type="button"
+            variant="outline"
+            className="front-counter-refresh"
+            onClick={() => void loadFrontCounter(true)}
+            disabled={refreshing || needsRestaurantSelection}
+          >
+            <RefreshCw size={16} className={cn(refreshing && 'animate-spin')} />
+            Refresh
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            disabled={needsRestaurantSelection}
+            onClick={() => {
+              setRecentPaymentsOpen(true)
+              setRecentPaymentsSearch('')
+              void loadRecentPayments('')
+            }}
+          >
+            <History size={16} />
+            Recent payments
+          </Button>
+          {lastReceiptTarget ? (
+            <ReceiptPrintButton
+              label="Reprint last receipt"
+              onClick={() => queueReceiptPrint(lastReceiptTarget)}
+            />
+          ) : null}
+        </div>
+      </header>
+
+      <div className="front-counter-summary-strip">
+        <div>
+          <span>Pickup orders</span>
+          <strong>{counterOrders.length}</strong>
+        </div>
+        <div>
+          <span>Dine in</span>
+          <strong>{dineInOrders.length}</strong>
+        </div>
+        <div title="Unpaid pay-at-counter takeaway orders.">
+          <span>Takeaway due</span>
+          <strong>{formatMoney(takeawayDue, currencyCode)}</strong>
+        </div>
+        <div title="Unpaid pay-at-counter dine-in orders. Orders without a table remain in Pickup queue.">
+          <span>Dine-in due</span>
+          <strong>{formatMoney(dineInDue, currencyCode)}</strong>
+        </div>
+        <div>
+          <span>Open tables</span>
+          <strong>{openTableCount}</strong>
+        </div>
+        <div>
+          <span>Table orders</span>
+          <strong>{activeTableTotal}</strong>
+        </div>
+      </div>
 
       {error && (
         <Card className="front-counter-error">
@@ -1131,16 +1105,34 @@ export function FrontCounterPage() {
       ) : null}
 
       <Tabs value={activeTab} onValueChange={(value) => setActiveTab(value as FrontCounterTab)} className="front-counter-tabs">
-        <TabsList className="front-counter-tabs-list">
-          <TabsTrigger value="takeaway">
-            <ShoppingBag size={16} />
-            Pickup queue
-          </TabsTrigger>
-          <TabsTrigger value="tables">
-            <Table2 size={16} />
-            Tables
-          </TabsTrigger>
-        </TabsList>
+        <div className="front-counter-toolbar">
+          <TabsList className="front-counter-tabs-list" aria-label="Front counter view">
+            <TabsTrigger value="takeaway">
+              <ShoppingBag size={16} />
+              Pickup queue
+            </TabsTrigger>
+            <TabsTrigger value="tables">
+              <Table2 size={16} />
+              Tables
+            </TabsTrigger>
+          </TabsList>
+          <div className="front-counter-search">
+            {refreshing && search.trim()
+              ? <Loader2 size={17} className="animate-spin" />
+              : <Search size={17} />}
+            <Input
+              value={search}
+              onChange={(event) => setSearch(event.target.value)}
+              placeholder="Search orders or tables"
+              aria-label="Search front counter"
+            />
+            {search.trim() ? (
+              <Button type="button" variant="ghost" size="icon-sm" aria-label="Clear counter search" onClick={() => setSearch('')}>
+                <X size={14} />
+              </Button>
+            ) : null}
+          </div>
+        </div>
 
         <TabsContent value="takeaway" className="front-counter-tab-panel">
           <div className="front-counter-type-filter" role="group" aria-label="Filter by order type">
@@ -1196,7 +1188,7 @@ export function FrontCounterPage() {
                       group.kind !== 'today' && 'is-off-day',
                     )}
                   >
-                    <h3>{group.heading}</h3>
+                    <h2>{group.heading}</h2>
                     {group.dayLabel && group.dayLabel !== group.heading && <span>{group.dayLabel}</span>}
                     <Badge variant="outline">
                       {group.orders.length} {group.orders.length === 1 ? 'order' : 'orders'}
@@ -1245,6 +1237,7 @@ export function FrontCounterPage() {
                     <Fragment key={table.tableId}>
                     <button
                       type="button"
+                      aria-expanded={isSelected}
                       className={cn('front-counter-table-card', isSelected && 'is-selected', table.activeOrderCount === 0 && 'is-idle')}
                       onClick={() => void openTable(table.tableId)}
                     >
@@ -1320,125 +1313,6 @@ export function FrontCounterPage() {
                   )
                 })}
               </div>
-
-              <aside className="front-counter-selected-table">
-                {detailLoading ? (
-                  <FrontCounterLoading compact />
-                ) : !selectedTable ? (
-                  <FrontCounterEmpty
-                    icon={<Table2 size={22} />}
-                    title="Select a table"
-                    description="Choose a table to review active orders and recent history."
-                  />
-                ) : (
-                  <div className="front-counter-selected-table-panel">
-                    <div className="front-counter-selected-table-header">
-                      <div>
-                        <span className="front-counter-label">Selected table</span>
-                        <strong>Table {selectedTable.tableNumber}</strong>
-                      </div>
-                      <div className="front-counter-selected-table-actions">
-                        <Badge variant={selectedTable.activeOrderCount > 0 ? 'default' : 'outline'}>
-                          {selectedTable.activeOrderCount > 0 ? `${selectedTable.activeOrderCount} active` : 'Idle'}
-                        </Badge>
-                        {selectedTableReceiptTarget ? (
-                          <ReceiptPrintButton
-                            label={selectedTableReceiptTarget.kind === 'table' ? 'Print table receipt' : 'Print latest table order receipt'}
-                            onClick={() => queueReceiptPrint(selectedTableReceiptTarget)}
-                          />
-                        ) : null}
-                      </div>
-                    </div>
-
-                    <div className="front-counter-table-detail-grid">
-                      <section className="front-counter-merged-items">
-                        <div className="front-counter-section-heading">
-                          <Hash size={16} />
-                          <span>Current bill</span>
-                        </div>
-                        {selectedTable.mergedItems.length === 0 ? (
-                          <div className="front-counter-muted-box">No active items remain for this table.</div>
-                        ) : (
-                          selectedTable.mergedItems.map((item) => (
-                            <div key={item.orderItemIds.join('-')} className="front-counter-merged-row">
-                              <div>
-                                <strong>
-                                  {item.quantity}x {item.itemName}
-                                </strong>
-                                {item.note && <span>{item.note}</span>}
-                                <OrderItemOptionBadges item={item} options={item.selectedOptions} currency={selectedTable.currency} />
-                              </div>
-                              <span>{formatMoney(item.totalPrice, selectedTable.currency)}</span>
-                            </div>
-                          ))
-                        )}
-                      </section>
-
-                      <aside className="front-counter-table-side">
-                        <div className="front-counter-total-card">
-                          <span>Amount due</span>
-                          <strong>{formatMoney(selectedTable.amountDue, selectedTable.currency)}</strong>
-                          <small>Total active bill: {formatMoney(selectedTable.totalAmount, selectedTable.currency)}</small>
-                        </div>
-                        <Button
-                          type="button"
-                          className="front-counter-settle-button"
-                          disabled={Boolean(getTableSettlementBlockReason(selectedTable)) || busySessionId === selectedTable.activeSessionId}
-                          onClick={() => requestTableSettlement(selectedTable)}
-                        >
-                          {busySessionId && selectedTable.activeSessionId === busySessionId ? <Loader2 size={16} className="animate-spin" /> : <ClipboardCheck size={16} />}
-                          Settle table
-                        </Button>
-                      </aside>
-                    </div>
-
-                    <div className="front-counter-table-order-sections">
-                      <section className="front-counter-session-orders">
-                        <div className="front-counter-section-heading">
-                          <ClipboardCheck size={16} />
-                          <span>Active orders</span>
-                        </div>
-                        {selectedTable.activeOrders.length === 0 ? (
-                          <div className="front-counter-muted-box">No active orders for this table.</div>
-                        ) : (
-                          selectedTable.activeOrders.map((order) => (
-                            <div key={order.id} className="front-counter-session-order">
-                              <div>
-                                <strong>{getOrderDisplayCode(order)}</strong>
-                                <span>{formatMoney(order.totalAmount, order.currency)}</span>
-                              </div>
-                              <div className="front-counter-session-order-badges">
-                                <OrderStatusBadge status={order.status} />
-                                <PaymentStatusBadge status={order.paymentStatus} />
-                              </div>
-                            </div>
-                          ))
-                        )}
-                      </section>
-
-                      <section className="front-counter-session-orders">
-                        <div className="front-counter-section-heading">
-                          <History size={16} />
-                          <span>History</span>
-                        </div>
-                        {selectedTable.historyOrders.length === 0 ? (
-                          <div className="front-counter-muted-box">No recent history for this table.</div>
-                        ) : (
-                          selectedTable.historyOrders.map((order) => (
-                            <div key={order.id} className="front-counter-session-order is-history">
-                              <div>
-                                <strong>{getOrderDisplayCode(order)}</strong>
-                                <span>{formatDateTime(order.createdAt)} · {formatMoney(order.totalAmount, order.currency)}</span>
-                              </div>
-                              <OrderStatusBadge status={order.status} />
-                            </div>
-                          ))
-                        )}
-                      </section>
-                    </div>
-                  </div>
-                )}
-              </aside>
             </div>
           )}
         </TabsContent>
@@ -1463,7 +1337,7 @@ export function FrontCounterPage() {
                 setRecentPaymentsSearch(event.target.value)
                 void loadRecentPayments(event.target.value)
               }}
-              placeholder="Order, pickup, customer, table, or item"
+              placeholder="Search orders or tables"
               aria-label="Search recent counter payments"
             />
           </div>

@@ -62,7 +62,7 @@ import { PaymentSettlementPanel } from '../components/orders/PaymentSettlementPa
 import { PaymentStatusBadge, getPaymentStatusLabel, paymentStatusOptions } from '../components/orders/PaymentStatusBadge'
 import { Button } from '../components/ui/button'
 import { Badge } from '../components/ui/badge'
-import { Card, CardContent, CardDescription, CardHeader } from '../components/ui/card'
+import { Card, CardContent } from '../components/ui/card'
 import {
   Dialog,
   DialogContent,
@@ -1166,63 +1166,56 @@ export function AdminPaymentsPage() {
 
   return (
     <main className="content-grid">
-      <Card id="payment-orders">
-        <CardHeader>
-          <div className="section-header">
-            <div className="admin-page-title">
-              <CreditCard size={22} />
-              <div>
-                <div className="payment-title-line">
-                  <h1 className="admin-payment-page-heading">Payments</h1>
-                  <Badge
-                    variant={paymentEnvironment?.mode === 'Live' ? 'destructive' : 'outline'}
-                    className={paymentEnvironment?.mode === 'Test' ? 'payment-environment-test' : undefined}
-                  >
-                    Stripe {paymentEnvironment?.mode ?? 'Checking'}
-                  </Badge>
-                </div>
-                <CardDescription>
-                  Review real order payment state and open Stripe Checkout only for eligible orders.
-                </CardDescription>
-              </div>
-            </div>
-            <div className="payment-header-actions">
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => void exportCurrentView()}
-                disabled={exporting || (activeTab === 'orders' ? loading : activeTab === 'requests' ? refundRequestsLoading : refundsLoading)}
-              >
-                <Download size={17} />
-                {exporting ? 'Exporting' : 'Export CSV'}
-              </Button>
-              <Button
-                type="button"
-                variant="secondary"
-                onClick={() => {
-                  if (activeTab === 'orders') {
-                    void loadOrders(true)
-                  } else if (activeTab === 'requests') {
-                    void loadRefundRequests(true)
-                  } else {
-                    void loadRefundHistory(true)
-                  }
-                }}
-                disabled={
-                  (activeTab === 'orders' ? loading : activeTab === 'requests' ? refundRequestsLoading : refundsLoading)
-                  || submittingOrderId !== null
-                  || refundingOrderId !== null
-                  || reviewingRefundRequestId !== null
-                }
-              >
-                <RefreshCw size={18} />
-                {(activeTab === 'orders' ? loading : activeTab === 'requests' ? refundRequestsLoading : refundsLoading)
-                  ? 'Refreshing'
-                  : 'Refresh'}
-              </Button>
-            </div>
+      <header className="workspace-heading">
+        <div>
+          <div className="payment-title-line">
+            <h1>Payments</h1>
+            <Badge
+              variant={paymentEnvironment?.mode === 'Live' ? 'destructive' : 'outline'}
+              className={paymentEnvironment?.mode === 'Test' ? 'payment-environment-test' : undefined}
+            >
+              Stripe {paymentEnvironment?.mode ?? 'Checking'}
+            </Badge>
           </div>
-        </CardHeader>
+          <p>Track transactions and review refund requests.</p>
+        </div>
+        <div className="workspace-heading-actions">
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => void exportCurrentView()}
+            disabled={exporting || (activeTab === 'orders' ? loading : activeTab === 'requests' ? refundRequestsLoading : refundsLoading)}
+          >
+            <Download size={17} />
+            {exporting ? 'Exporting' : 'Export CSV'}
+          </Button>
+          <Button
+            type="button"
+            variant="secondary"
+            onClick={() => {
+              if (activeTab === 'orders') {
+                void loadOrders(true)
+              } else if (activeTab === 'requests') {
+                void loadRefundRequests(true)
+              } else {
+                void loadRefundHistory(true)
+              }
+            }}
+            disabled={
+              (activeTab === 'orders' ? loading : activeTab === 'requests' ? refundRequestsLoading : refundsLoading)
+              || submittingOrderId !== null
+              || refundingOrderId !== null
+              || reviewingRefundRequestId !== null
+            }
+          >
+            <RefreshCw size={18} />
+            {(activeTab === 'orders' ? loading : activeTab === 'requests' ? refundRequestsLoading : refundsLoading)
+              ? 'Refreshing'
+              : 'Refresh'}
+          </Button>
+        </div>
+      </header>
+      <Card className="directory-panel" id="payment-orders">
         <CardContent className="directory-stack">
           <Tabs
             value={activeTab}
@@ -1314,7 +1307,9 @@ export function AdminPaymentsPage() {
                     value={search}
                     maxLength={paymentSearchMaxLength}
                     onChange={(event) => { setPage(1); setRefundPage(1); setRefundRequestPage(1); setSearch(normalizePaymentSearch(event.target.value)) }}
-                    placeholder="Search order, customer, restaurant, table, or payment ids"
+                    placeholder="Search payments"
+                    aria-label="Search payments"
+                    title="Search by order, customer, restaurant, table or payment ID"
                   />
                 </div>
                 <Popover>
@@ -1332,7 +1327,7 @@ export function AdminPaymentsPage() {
                       )}
                     </Button>
                   </PopoverTrigger>
-                  <PopoverContent className="restaurant-filter-popover admin-payments-filter-popover" align="end">
+                  <PopoverContent aria-label="Payment filters" className="restaurant-filter-popover admin-payments-filter-popover" align="end">
                     <div className="restaurant-filter-popover-header">
                       <strong>Filters</strong>
                       <Button type="button" variant="ghost" size="xs" onClick={resetFilters} disabled={!hasActiveFilters}>
@@ -1610,7 +1605,7 @@ export function AdminPaymentsPage() {
                     <Fragment key={order.id}>
                       <tr
                         className="expandable-table-row"
-                        aria-expanded={isExpanded}
+                        data-expanded={isExpanded}
                         onClick={() => toggleOrderExpansion(order.id)}
                       >
                         <td>
@@ -1620,6 +1615,7 @@ export function AdminPaymentsPage() {
                               variant="ghost"
                               size="icon"
                               className="row-expand-button"
+                              aria-expanded={isExpanded}
                               aria-label={isExpanded ? 'Collapse order payment details' : 'Expand order payment details'}
                               onClick={(event) => {
                                 event.stopPropagation()
@@ -1844,7 +1840,7 @@ export function AdminPaymentsPage() {
                   <div className="admin-page-title">
                     <Undo2 size={22} />
                     <div>
-                      <h3>Refund requests</h3>
+                      <h2>Refund requests</h2>
                       <p>Customer-submitted requests waiting for an admin decision.</p>
                     </div>
                   </div>
@@ -2059,7 +2055,7 @@ export function AdminPaymentsPage() {
                   <div className="admin-page-title">
                     <Undo2 size={22} />
                     <div>
-                      <h3>Refund records</h3>
+                      <h2>Refund records</h2>
                       <p>Refunds from the refund table, linked back to orders and Stripe refund ids.</p>
                     </div>
                   </div>

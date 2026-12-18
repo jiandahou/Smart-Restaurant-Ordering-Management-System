@@ -1,6 +1,8 @@
 import type { ReactNode } from 'react'
-import { ArrowLeft } from 'lucide-react'
+import { ArrowLeft, CalendarDays } from 'lucide-react'
 import { Link, useNavigate } from 'react-router-dom'
+import { BrandLogo } from '@/components/BrandLogo'
+import { ThemePicker } from '@/components/ThemePicker'
 import { Button } from '@/components/ui/button'
 import { LEGAL_VERSIONS, legalOperator, operatorDisplayName } from '@/legal/legalConfig'
 
@@ -30,14 +32,22 @@ function LegalPage({ title, updated, children }: { title: string; updated: strin
 
   return (
     <main className="legal-page">
-      <article>
-        <Button type="button" variant="outline" className="legal-back-button" onClick={handleBack}>
+      <div className="legal-toolbar">
+        <BrandLogo />
+        <Button type="button" variant="ghost" onClick={handleBack}>
           <ArrowLeft aria-hidden="true" />
           Back
         </Button>
-        <p className="eyebrow">DineFlow legal</p>
-        <h1>{title}</h1>
-        <p className="legal-updated">Effective and last updated: {updated}</p>
+        <ThemePicker />
+      </div>
+      <article>
+        <header>
+          <h1>{title}</h1>
+          <p className="legal-updated">
+            <CalendarDays aria-hidden="true" size={16} />
+            <span>Effective and last updated: <time dateTime={updated}>{updated}</time></span>
+          </p>
+        </header>
         {children}
       </article>
     </main>

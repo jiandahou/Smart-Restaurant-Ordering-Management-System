@@ -55,6 +55,35 @@ afterEach(() => {
  * kept saying "Loading menu items" and Refresh stayed disabled with no way out.
  */
 describe('opening the menu page from a deep link', () => {
+  it('follows the items shortcut after loading and leaves the scroll position alone on refresh', async () => {
+    const items = deferred<never[]>()
+    getRestaurants.mockResolvedValue([restaurant])
+    getAdminMenuItems.mockReturnValueOnce(items.promise)
+    const scrollIntoView = vi.fn()
+    const original = Element.prototype.scrollIntoView
+    Element.prototype.scrollIntoView = scrollIntoView
+    vi.stubGlobal('matchMedia', () => ({ matches: true }))
+
+    try {
+      renderPage('/admin/menu#menu-items')
+      await waitFor(() => expect(getAdminMenuItems).toHaveBeenCalled())
+      expect(scrollIntoView).not.toHaveBeenCalled()
+      items.resolve([])
+
+      await waitFor(() => expect(scrollIntoView).toHaveBeenCalledOnce())
+      expect(scrollIntoView.mock.contexts[0]).toBe(document.getElementById('menu-items'))
+      expect(scrollIntoView).toHaveBeenCalledWith({ behavior: 'instant', block: 'start' })
+
+      await userEvent.click(refreshButton())
+      await waitFor(() => expect(refreshButton()).toBeEnabled())
+      await new Promise(requestAnimationFrame)
+      expect(scrollIntoView).toHaveBeenCalledOnce()
+    } finally {
+      Element.prototype.scrollIntoView = original
+      vi.unstubAllGlobals()
+    }
+  })
+
   it('stops loading even when the restaurant list resolves after the menu', async () => {
     const restaurants = deferred<typeof restaurant[]>()
     getRestaurants.mockReturnValue(restaurants.promise)

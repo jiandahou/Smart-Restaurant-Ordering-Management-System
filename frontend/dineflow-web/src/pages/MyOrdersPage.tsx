@@ -12,7 +12,7 @@ import {
   type CustomerOrder,
   type CustomerOrderItem,
 } from '../api/auth'
-import { resolvePublicAssetUrl } from '../api/publicMenu'
+import { DishArtwork } from '../components/ordering/MenuArtwork'
 import { useAuth } from '../auth/AuthContext'
 import { OrderItemOptionBadges } from '../components/orders/OrderItemOptionBadges'
 import { OrderProgressStepper } from '../components/orders/OrderProgressStepper'
@@ -53,7 +53,7 @@ import {
   AlertDialogMedia,
   AlertDialogTitle,
 } from '../components/ui/alert-dialog'
-import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from '../components/ui/card'
+import cloche from '../assets/cloche.webp'
 import {
   Dialog,
   DialogContent,
@@ -318,12 +318,12 @@ export function MyOrdersPage() {
 
   const sourceDescription = useMemo(() => {
     if (token) {
-      return 'Showing orders linked to your signed-in account.'
+      return 'Track and manage orders linked to your account.'
     }
 
     return guestOrderCount > 0
       ? `Showing ${guestOrderCount} order${guestOrderCount === 1 ? '' : 's'} saved on this browser.`
-      : 'Orders placed from this browser will appear here after checkout.'
+      : 'Guest orders are saved in this browser.'
   }, [guestOrderCount, token])
 
   const loadOrders = useCallback(async (showToast = false) => {
@@ -619,273 +619,232 @@ export function MyOrdersPage() {
   const canSubmitRefundRequest = isValidRefundSelection(refundSelection) && !exceedsRefundable
 
   return (
-    <main className="content-grid">
-      <Card>
-        <CardHeader className="my-orders-header">
-          <div className="admin-page-title">
-            {/* Only when the customer arrived from a menu. Reaching this page from the account menu
-                and finding a "back to menu" button that guesses at a restaurant would be worse than
-                no button at all. */}
-            {menuReturnPath ? (
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon"
-                className="shrink-0"
-                aria-label="Back to menu"
-                asChild
-              >
-                <Link to={menuReturnPath}><ArrowLeft size={18} /></Link>
-              </Button>
-            ) : (
-              <ClipboardList size={22} />
-            )}
-            <div>
-              <CardTitle asChild><h1>My Orders</h1></CardTitle>
-              <CardDescription>{sourceDescription}</CardDescription>
-            </div>
-          </div>
-          <CardAction className="my-orders-header-action">
-            {isGuestView ? (
-              <Button type="button" variant="outline" asChild>
-                <Link to="/login">Log in to sync</Link>
-              </Button>
-            ) : null}
-            <Button type="button" variant="secondary" onClick={() => void loadOrders(true)} disabled={loading || authLoading}>
-              <RefreshCw size={18} />
-              Refresh
+    <main className="content-grid my-orders-page">
+      <header className="workspace-heading">
+        <div>
+          <h1>My orders</h1>
+          <p>{sourceDescription}</p>
+        </div>
+        <div className="workspace-heading-actions">
+          {menuReturnPath && (
+            <Button asChild variant="outline">
+              <Link to={menuReturnPath}><ArrowLeft /> Back to menu</Link>
             </Button>
-          </CardAction>
-        </CardHeader>
-        <CardContent className="directory-stack">
-          {isGuestView ? (
-            <div className="payment-test-note">
-              <ClipboardList size={20} />
-              <div>
-                <strong>Guest order tracking is browser-based.</strong>
-                <span>
-                  If you switch devices, clear cookies, or use private browsing, these local order links will not follow you.
-                </span>
-              </div>
-            </div>
-          ) : null}
-
-          {loading && orders.length === 0 ? (
-            <div className="flex items-center justify-center py-10">
-              <Loader2 className="size-6 animate-spin text-muted-foreground" />
-            </div>
-          ) : orders.length === 0 ? (
-            <div className="dashboard-empty-state">
-              <div className="flex flex-col items-center gap-3 py-4 text-center">
-                <ClipboardList className="size-8 opacity-40" />
-                <div className="space-y-1">
-                  <p className="text-sm font-medium">
-                    {isGuestView ? 'No saved orders' : 'No orders yet'}
-                  </p>
-                  <p className="text-sm">
-                    {isGuestView
-                      ? 'Your order history will appear here after placing an order.'
-                      : 'When you place orders, they will appear here.'}
-                  </p>
-                </div>
-              </div>
-            </div>
-          ) : (
-            <div className="my-orders-list">
-              {orders.map((order) => {
-                const isDineIn = order.orderType === 0
-                const OrderIcon = isDineIn ? Utensils : ShoppingBag
-                const itemCount = getItemCount(order)
-                const showContinuePayment = canContinuePayment(order)
-                const showRequestRefund = canRequestRefund(order)
-                const showCancelOrder = canCustomerCancelOrder(order)
-                // A paid order the restaurant never accepted: the customer can take their money
-                // back rather than keep waiting on a kitchen that may not be watching.
-                const showCancelForRefund = canCustomerCancelForRefund(order)
-                const awaitingAcceptance = order.status === 0
-                  && (order.paymentStatus === 'Paid' || order.paymentStatus === 'PartiallyRefunded')
-                const canReorder = getOrderMenuPath(order) !== null && order.orderItems.length > 0
-                // Navigating to checkout is instant, so there is no in-flight state to show.
-                const isPaying = false
-                const isRequestingRefund = requestingRefundOrderId === order.id
-                const isReordering = reorderingOrderId === order.id
-                const isCancelling = cancellingOrderId === order.id
-                const closureNotice = buildOrderClosureNotice(order.closureReason)
-
-                return (
-                  <article key={order.id} className="my-order-card">
-                    <div className="my-order-card-header">
-                      <div className="my-order-title">
-                        <span className="my-order-icon">
-                          <OrderIcon size={18} />
-                        </span>
-                        <div>
-                          <span className="my-order-kicker">{getOrderScope(order)}</span>
-                          <strong>{order.orderNumber}</strong>
-                          <span className="my-order-date">
-                            <Clock3 size={13} />
-                            {formatDate(order.createdAt)}
-                          </span>
-                        </div>
-                      </div>
-                      <div className="my-order-amount">
-                        <span>Total</span>
-                        <strong>{formatMoney(order.totalAmount, order.currency)}</strong>
-                      </div>
-                    </div>
-
-                    <div className="my-order-status-row">
-                      <div className="my-order-status">
-                        <OrderStatusBadge status={order.status} paymentStatus={order.paymentStatus} className="my-order-status-badge" />
-                        <PaymentStatusBadge status={order.paymentStatus} className="my-order-status-badge" />
-                      </div>
-                      <div className="my-order-payment-actions">
-                        <Badge variant="outline" className="my-order-method-badge">
-                          <CreditCard size={12} />
-                          {order.paymentMethod === 'PayAtCounter' ? 'Pay at counter' : 'Online'}
-                        </Badge>
-                      </div>
-                    </div>
-
-                    <OrderProgressStepper status={order.status} className="my-order-progress" />
-
-                    {/* The reason staff chose when they turned this order away. It was recorded in
-                        the order's history and shown to nobody, so the customer saw only that it had
-                        been rejected — with no way to tell whether reordering would work. */}
-                    {closureNotice ? (
-                      <div className="my-order-closure">
-                        <Ban size={16} className="my-order-closure-icon" />
-                        <div>
-                          <strong>{closureNotice.heading}</strong>
-                          <p>{closureNotice.reason ?? closureNotice.fallback}</p>
-                        </div>
-                      </div>
-                    ) : null}
-
-                    <OrderRefundHistory
-                      requests={order.refundRequests}
-                      refundedTotalCents={order.refundBalance?.alreadyRefundedAmountCents ?? 0}
-                      currency={order.currency}
-                    />
-
-                    <div className="my-order-item-list">
-                      {order.orderItems.map((item) => (
-                        <div key={item.id} className="my-order-item">
-                          <div className="order-item-line-copy">
-                            <strong>{item.itemNameSnapshot || 'Menu item'}</strong>
-                            {/* The dish's own price, so the badges below read as what each extra
-                                added rather than as already-counted decoration. */}
-                            <span className="my-order-item-meta">
-                              {item.quantity} x {formatMoney(getDisplayedUnitPrice(item), order.currency)}
-                            </span>
-                            <OrderItemOptionBadges item={item} options={item.selectedOptions} currency={order.currency} />
-                            {item.note ? <small className="my-order-item-note">Item note: {item.note}</small> : null}
-                          </div>
-                          <strong>{formatMoney(item.totalPrice, order.currency)}</strong>
-                        </div>
-                      ))}
-                    </div>
-
-                    {order.customerNote ? (
-                      <div className="order-note">
-                        <strong>Order note</strong>
-                        <span>{order.customerNote}</span>
-                      </div>
-                    ) : null}
-
-                    {awaitingAcceptance ? (
-                      <p className="rounded-md border border-amber-300/60 bg-amber-50 px-3 py-2 text-sm text-amber-950 dark:border-amber-500/25 dark:bg-amber-400/10 dark:text-amber-100">
-                        {showCancelForRefund
-                          ? 'Your payment went through, but the restaurant has not accepted this order yet. You can cancel it now and be refunded in full.'
-                          : 'Your payment went through. The restaurant has not accepted the order yet — if it stays this way you will be able to cancel it for a full refund.'}
-                      </p>
-                    ) : null}
-
-                    <div className="my-order-total">
-                      <span>
-                        <ReceiptText size={14} />
-                        {itemCount} item{itemCount === 1 ? '' : 's'}
-                      </span>
-                      <strong>{formatMoney(order.totalAmount, order.currency)}</strong>
-                    </div>
-
-                    <div className="my-order-action-bar">
-                        <Button
-                          type="button"
-                          variant="outline"
-                          onClick={() => {
-                            setReceiptRenderedAt(new Date())
-                            setReceiptPrinted(false)
-                            setReceiptOrder(order)
-                          }}
-                        >
-                          <ReceiptText />
-                          Receipt
-                        </Button>
-                        {showContinuePayment ? (
-                          <Button
-                            type="button"
-                            className="my-order-continue-payment"
-                            disabled={isPaying}
-                            onClick={() => void handleContinuePayment(order)}
-                          >
-                            {isPaying ? <Loader2 className="animate-spin" /> : <CreditCard />}
-                            {isPaying ? 'Opening checkout...' : getContinuePaymentLabel(order)}
-                          </Button>
-                        ) : null}
-                        {showRequestRefund ? (
-                          <Button
-                            type="button"
-                            variant="outline"
-                            className="my-order-refund-button"
-                            disabled={isRequestingRefund}
-                            onClick={() => {
-                              setRefundReason('')
-                              setRefundSelection(buildFullRefundSelection(order))
-                              setRefundOrder(order)
-                            }}
-                          >
-                            {isRequestingRefund ? <Loader2 className="animate-spin" /> : <Undo2 />}
-                            Request refund
-                          </Button>
-                        ) : null}
-                        {showCancelOrder || showCancelForRefund ? (
-                          <Button
-                            type="button"
-                            variant="outline"
-                            className="border-destructive/30 text-destructive hover:bg-destructive/10 hover:text-destructive"
-                            disabled={isCancelling}
-                            onClick={() => {
-                              setCancelReason('')
-                              setCancelOrder(order)
-                            }}
-                          >
-                            {isCancelling ? <Loader2 className="animate-spin" /> : <CircleX />}
-                            {isCancelling
-                              ? 'Cancelling...'
-                              : showCancelForRefund ? 'Cancel and refund' : 'Cancel order'}
-                          </Button>
-                        ) : null}
-                        {canReorder ? (
-                          <Button
-                            type="button"
-                            variant="outline"
-                            className="my-order-reorder-button"
-                            disabled={isReordering}
-                            onClick={() => void handleReorder(order)}
-                          >
-                            {isReordering ? <Loader2 className="animate-spin" /> : <RotateCcw />}
-                            Order again
-                          </Button>
-                        ) : null}
-                    </div>
-                  </article>
-                )
-              })}
-            </div>
           )}
-        </CardContent>
-      </Card>
+          {isGuestView && (
+            <Button asChild>
+              <Link to="/login">Log in to sync</Link>
+            </Button>
+          )}
+          <Button type="button" variant="outline" onClick={() => void loadOrders(true)} disabled={loading || authLoading}>
+            <RefreshCw className={loading ? 'animate-spin' : undefined} />
+            Refresh
+          </Button>
+        </div>
+      </header>
+      {isGuestView && (
+        <div className="guest-order-note">
+          <ClipboardList />
+          <p>Keep using this browser to track guest orders. Clearing cookies, switching devices or closing a private window can remove these links.</p>
+        </div>
+      )}
+
+      {loading && orders.length === 0 ? (
+        <div className="flex items-center justify-center py-10">
+          <Loader2 className="size-6 animate-spin text-muted-foreground" />
+        </div>
+      ) : orders.length === 0 ? (
+        <div className="my-orders-empty">
+          <img src={cloche} alt="" />
+          <h2>{isGuestView ? 'No saved orders' : 'No orders yet'}</h2>
+          <p>After checkout, you can follow your order here and view your receipt.</p>
+          {menuReturnPath && <Button asChild><Link to={menuReturnPath}>Browse menu</Link></Button>}
+        </div>
+      ) : (
+        <div className="my-orders-list">
+          {orders.map((order) => {
+            const isDineIn = order.orderType === 0
+            const OrderIcon = isDineIn ? Utensils : ShoppingBag
+            const itemCount = getItemCount(order)
+            const showContinuePayment = canContinuePayment(order)
+            const showRequestRefund = canRequestRefund(order)
+            const showCancelOrder = canCustomerCancelOrder(order)
+            // A paid order the restaurant never accepted: the customer can take their money
+            // back rather than keep waiting on a kitchen that may not be watching.
+            const showCancelForRefund = canCustomerCancelForRefund(order)
+            const awaitingAcceptance = order.status === 0
+              && (order.paymentStatus === 'Paid' || order.paymentStatus === 'PartiallyRefunded')
+            const canReorder = getOrderMenuPath(order) !== null && order.orderItems.length > 0
+            const isRequestingRefund = requestingRefundOrderId === order.id
+            const isReordering = reorderingOrderId === order.id
+            const isCancelling = cancellingOrderId === order.id
+            const closureNotice = buildOrderClosureNotice(order.closureReason)
+
+            return (
+              <article key={order.id} className="my-order-card" aria-labelledby={`order-${order.id}`}>
+                <div className="my-order-card-header">
+                  <div className="my-order-title">
+                    <span className="my-order-icon">
+                      <OrderIcon size={18} />
+                    </span>
+                    <div>
+                      <span className="my-order-kicker">{getOrderScope(order)} · {itemCount} item{itemCount === 1 ? '' : 's'}</span>
+                      <h2 id={`order-${order.id}`}>{order.orderNumber}</h2>
+                      {order.restaurantName && <span className="my-order-venue">{order.restaurantName}</span>}
+                      <span className="my-order-date">
+                        <Clock3 size={13} />
+                        {formatDate(order.createdAt)}
+                      </span>
+                    </div>
+                  </div>
+                  <div className="my-order-amount">
+                    <span>Total</span>
+                    <strong>{formatMoney(order.totalAmount, order.currency)}</strong>
+                  </div>
+                </div>
+
+                <div className="my-order-status-row">
+                  <div className="my-order-status">
+                    <OrderStatusBadge status={order.status} paymentStatus={order.paymentStatus} className="my-order-status-badge" />
+                    <PaymentStatusBadge status={order.paymentStatus} className="my-order-status-badge" />
+                  </div>
+                  <div className="my-order-payment-actions">
+                    <Badge variant="outline" className="my-order-method-badge">
+                      <CreditCard size={12} />
+                      {order.paymentMethod === 'PayAtCounter' ? 'Pay at counter' : 'Online'}
+                    </Badge>
+                  </div>
+                </div>
+
+                <OrderProgressStepper status={order.status} className="my-order-progress" />
+
+                {/* The reason staff chose when they turned this order away. It was recorded in
+                    the order's history and shown to nobody, so the customer saw only that it had
+                    been rejected — with no way to tell whether reordering would work. */}
+                {closureNotice ? (
+                  <div className="my-order-closure">
+                    <Ban size={16} className="my-order-closure-icon" />
+                    <div>
+                      <strong>{closureNotice.heading}</strong>
+                      <p>{closureNotice.reason ?? closureNotice.fallback}</p>
+                    </div>
+                  </div>
+                ) : null}
+
+                <OrderRefundHistory
+                  requests={order.refundRequests}
+                  refundedTotalCents={order.refundBalance?.alreadyRefundedAmountCents ?? 0}
+                  currency={order.currency}
+                />
+
+                <div className="my-order-item-list">
+                  {order.orderItems.map((item) => (
+                    <div key={item.id} className="my-order-item">
+                      <DishArtwork name={item.itemNameSnapshot || 'Menu item'} url={item.imageUrl} />
+                      <div className="order-item-line-copy">
+                        <strong>{item.itemNameSnapshot || 'Menu item'}</strong>
+                        {/* The dish's own price, so the badges below read as what each extra
+                            added rather than as already-counted decoration. */}
+                        <span className="my-order-item-meta">
+                          {item.quantity} x {formatMoney(getDisplayedUnitPrice(item), order.currency)}
+                        </span>
+                        <OrderItemOptionBadges item={item} options={item.selectedOptions} currency={order.currency} />
+                        {item.note ? <small className="my-order-item-note">Item note: {item.note}</small> : null}
+                      </div>
+                      <strong>{formatMoney(item.totalPrice, order.currency)}</strong>
+                    </div>
+                  ))}
+                </div>
+
+                {order.customerNote ? (
+                  <div className="order-note">
+                    <strong>Order note</strong>
+                    <span>{order.customerNote}</span>
+                  </div>
+                ) : null}
+
+                {awaitingAcceptance ? (
+                  <p className="rounded-md border border-amber-300/60 bg-amber-50 px-3 py-2 text-sm text-amber-950 dark:border-amber-500/25 dark:bg-amber-400/10 dark:text-amber-100">
+                    {showCancelForRefund
+                      ? 'Your payment went through, but the restaurant has not accepted this order yet. You can cancel it now and be refunded in full.'
+                      : 'Your payment went through. The restaurant has not accepted the order yet — if it stays this way you will be able to cancel it for a full refund.'}
+                  </p>
+                ) : null}
+
+                <div className="my-order-action-bar">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => {
+                      setReceiptRenderedAt(new Date())
+                      setReceiptPrinted(false)
+                      setReceiptOrder(order)
+                    }}
+                  >
+                    <ReceiptText />
+                    Receipt
+                  </Button>
+                  {showContinuePayment ? (
+                    <Button
+                      type="button"
+                      className="my-order-continue-payment"
+                      onClick={() => void handleContinuePayment(order)}
+                    >
+                      <CreditCard />
+                      {getContinuePaymentLabel(order)}
+                    </Button>
+                  ) : null}
+                  {showRequestRefund ? (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      className="my-order-refund-button"
+                      disabled={isRequestingRefund}
+                      onClick={() => {
+                        setRefundReason('')
+                        setRefundSelection(buildFullRefundSelection(order))
+                        setRefundOrder(order)
+                      }}
+                    >
+                      {isRequestingRefund ? <Loader2 className="animate-spin" /> : <Undo2 />}
+                      Request refund
+                    </Button>
+                  ) : null}
+                  {showCancelOrder || showCancelForRefund ? (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      className="border-destructive/30 text-destructive hover:bg-destructive/10 hover:text-destructive"
+                      disabled={isCancelling}
+                      onClick={() => {
+                        setCancelReason('')
+                        setCancelOrder(order)
+                      }}
+                    >
+                      {isCancelling ? <Loader2 className="animate-spin" /> : <CircleX />}
+                      {isCancelling
+                        ? 'Cancelling...'
+                        : showCancelForRefund ? 'Cancel and refund' : 'Cancel order'}
+                    </Button>
+                  ) : null}
+                  {canReorder ? (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      className="my-order-reorder-button"
+                      disabled={isReordering}
+                      onClick={() => void handleReorder(order)}
+                    >
+                      {isReordering ? <Loader2 className="animate-spin" /> : <RotateCcw />}
+                      Order again
+                    </Button>
+                  ) : null}
+                </div>
+              </article>
+            )
+          })}
+        </div>
+      )}
 
       <Dialog
         open={receiptOrder !== null}
@@ -1112,7 +1071,6 @@ export function MyOrdersPage() {
                   const refundableExtras = canSelectExtras(item.refundGranularity)
                     ? item.selectedOptions.filter((option) => option.refundIneligibilityReason === null)
                     : []
-                  const imageUrl = resolvePublicAssetUrl(item.imageUrl)
                   const name = item.itemNameSnapshot || 'Menu item'
                   return (
                     <li key={item.id} data-refunded={isFullyRefunded ? 'true' : 'false'}>
@@ -1133,11 +1091,7 @@ export function MyOrdersPage() {
                           ))}
                         />
                         <span className="refund-picker-thumb" aria-hidden="true">
-                          {imageUrl ? (
-                            <img src={imageUrl} alt="" decoding="async" />
-                          ) : (
-                            <Utensils size={18} />
-                          )}
+                          <DishArtwork name={name} url={item.imageUrl} />
                         </span>
                         <span className="refund-picker-copy">
                           <strong>{name}</strong>

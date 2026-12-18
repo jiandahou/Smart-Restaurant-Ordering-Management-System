@@ -1,6 +1,7 @@
 import { Link, useLocation } from 'react-router-dom'
 import { Compass, Home } from 'lucide-react'
 import { Button } from '../components/ui/button'
+import { AuthLayout } from '../layout/AuthLayout'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '../components/ui/card'
 
 /**
@@ -12,10 +13,9 @@ export function NotFoundPage() {
   const location = useLocation()
 
   return (
-    <main className="login-screen">
+    <AuthLayout compact>
       <Card className="login-card">
         <CardHeader>
-          <p className="eyebrow">DineFlow</p>
           <CardTitle asChild><h1>Page not found</h1></CardTitle>
           <CardDescription>
             This address does not match anything in DineFlow. Check the link, or start again from
@@ -38,6 +38,6 @@ export function NotFoundPage() {
           </Button>
         </CardContent>
       </Card>
-    </main>
+    </AuthLayout>
   )
 }

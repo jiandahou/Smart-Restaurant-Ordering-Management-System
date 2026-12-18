@@ -217,8 +217,13 @@ export function AdminBillingPage() {
     && (billing.standing === 'PastDue' || billing.standing === 'Suspended')
 
   return (
-    <div className="admin-billing">
-      <h1 className="admin-billing-title">Platform billing</h1>
+    <main className="content-grid admin-billing">
+      <header className="workspace-heading">
+        <div>
+          <h1>Platform billing</h1>
+          <p>Fees, payment status and billing details</p>
+        </div>
+      </header>
 
       {loading ? (
         <div className="admin-billing-loading">
@@ -235,15 +240,15 @@ export function AdminBillingPage() {
           </CardHeader>
         </Card>
       ) : (
-      <Card>
+      <Card className="billing-overview">
         <CardHeader>
           <div className="admin-billing-heading">
             <div>
               <CardTitle>
-                What {operations?.name ?? 'this restaurant'} pays DineFlow
+                {operations?.name ?? 'Your restaurant'}
               </CardTitle>
               <CardDescription>
-                Separate from Stripe's own processing fees, and from what your customers pay you.
+                DineFlow fees exclude Stripe processing fees and customer payments.
               </CardDescription>
             </div>
             <StandingBadge billing={billing} />
@@ -368,6 +373,6 @@ export function AdminBillingPage() {
         </CardContent>
       </Card>
       )}
-    </div>
+    </main>
   )
 }

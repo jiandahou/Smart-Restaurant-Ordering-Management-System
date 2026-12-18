@@ -62,7 +62,7 @@ export function RestaurantCombobox({
           {loading ? <Loader2 size={16} className="spinner" /> : <ChevronsUpDown size={16} />}
         </Button>
       </PopoverTrigger>
-      <PopoverContent className="restaurant-combobox-content" align="start">
+      <PopoverContent aria-label="Choose a restaurant" className="restaurant-combobox-content" align="start">
         <Command>
           <CommandInput placeholder="Search restaurants..." />
           <CommandList>

@@ -1,5 +1,5 @@
 import { zodResolver } from '@hookform/resolvers/zod'
-import { ArrowLeft, Check, UserPlus, X } from 'lucide-react'
+import { Check, UserPlus, X } from 'lucide-react'
 import { useForm, useWatch } from 'react-hook-form'
 import { Link, Navigate, useNavigate } from 'react-router-dom'
 import { toast } from 'sonner'
@@ -11,6 +11,7 @@ import { useAuth } from '../auth/AuthContext'
 import { fullNameSchema } from '../lib/nameFields'
 import { evaluatePassword, passwordSchema } from '../lib/passwordPolicy'
 import { Button } from '../components/ui/button'
+import { AuthLayout } from '../layout/AuthLayout'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '../components/ui/card'
 import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from '../components/ui/form'
 import { Input } from '../components/ui/input'
@@ -107,16 +108,11 @@ export function RegisterCustomerPage() {
   }
 
   return (
-    <main className="login-screen registration-screen">
-      <Button type="button" variant="outline" className="registration-back-button" onClick={handleBack}>
-        <ArrowLeft aria-hidden="true" />
-        Back
-      </Button>
+    <AuthLayout onBack={handleBack}>
       <Card className="login-card">
         <CardHeader>
-          <p className="eyebrow">DineFlow</p>
-          <CardTitle asChild><h1>Create customer account</h1></CardTitle>
-          <CardDescription>Confirm your email before signing in.</CardDescription>
+          <CardTitle asChild><h1>Create your account</h1></CardTitle>
+          <CardDescription>Register as a customer and confirm your email to start ordering.</CardDescription>
         </CardHeader>
         <CardContent>
           <Form {...form}>
@@ -215,15 +211,15 @@ export function RegisterCustomerPage() {
                   </FormItem>
                 )}
               />
-              <div className="border-t pt-4">
+              <div className="auth-consent">
                 <FormField
                   control={form.control}
                   name="acceptLegal"
                   render={({ field }) => (
                     <FormItem>
-                      <div className="flex items-start gap-3 rounded-lg border p-3">
+                      <div className="flex items-start gap-2">
                         <FormControl><input type="checkbox" checked={field.value} onChange={(event) => field.onChange(event.target.checked)} aria-label="Accept legal terms" className="mt-1 size-4" /></FormControl>
-                        <div className="text-sm leading-5">
+                        <div className="leading-5">
                           I accept the <Link className="underline" to="/terms/customer" target="_blank">Customer Terms</Link> and acknowledge the <Link className="underline" to="/privacy" target="_blank">Privacy Policy</Link>.
                         </div>
                       </div>
@@ -241,25 +237,26 @@ export function RegisterCustomerPage() {
                 <strong>or</strong>
                 <span />
               </div>
-              <Button
-                type="button"
-                variant="outline"
-                className="google-login-button"
-                disabled={!acceptLegal}
-                onClick={() => handleSocialRegistration('google')}
-              >
-                <img aria-hidden="true" className="google-mark" src={googleLogo} alt="" />
-                Continue with Google
-              </Button>
-              <Button
-                type="button"
-                variant="outline"
-                disabled={!acceptLegal}
-                onClick={() => handleSocialRegistration('facebook')}
-              >
-                <img aria-hidden="true" src={facebookLogo} alt="" width={18} height={18} />
-                Continue with Facebook
-              </Button>
+              <div className="auth-alternatives">
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={!acceptLegal}
+                  onClick={() => handleSocialRegistration('google')}
+                >
+                  <img aria-hidden="true" width={18} height={18} src={googleLogo} alt="" />
+                  <span><span className="sr-only">Continue with </span>Google</span>
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={!acceptLegal}
+                  onClick={() => handleSocialRegistration('facebook')}
+                >
+                  <img aria-hidden="true" src={facebookLogo} alt="" width={18} height={18} />
+                  <span><span className="sr-only">Continue with </span>Facebook</span>
+                </Button>
+              </div>
             </form>
           </Form>
           <p className="auth-switch">
@@ -267,6 +264,6 @@ export function RegisterCustomerPage() {
           </p>
         </CardContent>
       </Card>
-    </main>
+    </AuthLayout>
   )
 }

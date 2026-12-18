@@ -1,4 +1,4 @@
-import { useSyncExternalStore } from 'react'
+import { useLayoutEffect, useRef, useSyncExternalStore } from 'react'
 import { WifiOff } from 'lucide-react'
 
 function subscribe(onChange: () => void) {
@@ -46,19 +46,33 @@ const isOfflineOnServer = () => false
 export function OfflineNotice() {
   const offline = useSyncExternalStore(subscribe, isOffline, isOfflineOnServer)
 
+  const notice = useRef<HTMLElement>(null)
+
+  // Leave the navigation and ordering controls usable as the notice wraps or disappears.
+  useLayoutEffect(() => {
+    const element = notice.current
+    const root = element?.parentElement
+    if (!element || !root) return
+    const measure = () => root.style.setProperty('--offline-height', element.offsetHeight + 'px')
+    measure()
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measure)
+    observer?.observe(element)
+    return () => {
+      observer?.disconnect()
+      root.style.removeProperty('--offline-height')
+    }
+  }, [offline])
+
   if (!offline) {
     return null
   }
 
   return (
-    <section className="offline-notice" role="status" aria-live="polite">
+    <section ref={notice} className="offline-notice" role="status" aria-live="polite">
       <span className="offline-notice-icon"><WifiOff size={16} aria-hidden="true" /></span>
       <div>
         <strong>You are offline</strong>
-        <span>
-          Nothing is being sent while the connection is down, so nothing has been half-ordered.
-          Reconnect and try again.
-        </span>
+        <span>Nothing is being sent. Reconnect and try again.</span>
       </div>
     </section>
   )
