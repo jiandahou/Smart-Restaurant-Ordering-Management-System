@@ -1,5 +1,6 @@
 import '../styles/menu.css'
 import '../styles/dish.css'
+import { DishStock } from '@/components/ordering/DishStock'
 import { DishArtwork, RestaurantCover } from '@/components/ordering/MenuArtwork'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
@@ -110,13 +111,7 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from '@/components/ui/popover'
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select'
+import { OrderTypeChoices, OrderTypePicker } from '@/components/ordering/OrderTypePicker'
 import { Separator } from '@/components/ui/separator'
 import { Textarea } from '@/components/ui/textarea'
 import {
@@ -476,7 +471,6 @@ export function CustomerMenuPage() {
   const [savingCartNote, setSavingCartNote] = useState(false)
   const [checkingOut, setCheckingOut] = useState(false)
   const [selectingOrderType, setSelectingOrderType] = useState(false)
-  const [pendingOrderType, setPendingOrderType] = useState<'DineIn' | 'Takeaway' | null>(null)
   const [selectedItem, setSelectedItem] = useState<PublicMenuItem | null>(null)
   const [selectedItemQuantity, setSelectedItemQuantity] = useState(1)
   const [selectedItemNote, setSelectedItemNote] = useState('')
@@ -1027,19 +1021,6 @@ export function CustomerMenuPage() {
     }
   }
 
-  const requestOrderTypeSwitch = (orderType: 'DineIn' | 'Takeaway') => {
-    if (state.status !== 'ready' || state.cart.orderType === orderType) {
-      return
-    }
-
-    if (state.cart.items.length > 0) {
-      setPendingOrderType(orderType)
-      return
-    }
-
-    void switchOrderType(orderType)
-  }
-
   if (state.status === 'loading') {
     return <CustomerMenuLoading />
   }
@@ -1586,33 +1567,13 @@ export function CustomerMenuPage() {
                 Table {context.table.tableNumber}
               </Badge>
             ) : (
-              <Select
+              <OrderTypePicker
                 value={cart.orderType}
-                disabled={selectingOrderType}
-                onValueChange={(value) => {
-                  if (value === 'DineIn' || value === 'Takeaway') {
-                    requestOrderTypeSwitch(value)
-                  }
-                }}
-              >
-                <SelectTrigger size="sm" aria-label="Order type" className="venue-order-type">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent position="popper" align="start">
-                  {context.availableOrderTypes.includes('DineIn') ? (
-                    <SelectItem value="DineIn">
-                      <Utensils className="size-3.5" />
-                      Dine in
-                    </SelectItem>
-                  ) : null}
-                  {context.availableOrderTypes.includes('Takeaway') ? (
-                    <SelectItem value="Takeaway">
-                      <ShoppingBag className="size-3.5" />
-                      Takeaway
-                    </SelectItem>
-                  ) : null}
-                </SelectContent>
-              </Select>
+                available={context.availableOrderTypes}
+                loading={selectingOrderType}
+                hasItems={cart.items.length > 0}
+                onChange={switchOrderType}
+              />
             )}
             <RestaurantOperatingStatusButton restaurant={context.restaurant} />
           </div>
@@ -1775,37 +1736,6 @@ export function CustomerMenuPage() {
         onOptionQuantityChange={changeSelectedOptionQuantity}
         onAddToCart={addSelectedItem}
       />
-
-      <AlertDialog
-        open={pendingOrderType !== null}
-        onOpenChange={(open) => {
-          if (!open) setPendingOrderType(null)
-        }}
-      >
-        <AlertDialogContent size="sm">
-          <AlertDialogHeader>
-            <AlertDialogTitle>
-              Switch to {pendingOrderType === 'DineIn' ? 'dine in' : 'takeaway'}?
-            </AlertDialogTitle>
-            <AlertDialogDescription>
-              Your current {cart.orderType === 'DineIn' ? 'dine-in' : 'takeaway'} cart will be kept
-              separately. Switching opens the other cart and does not move these items.
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>Keep current cart</AlertDialogCancel>
-            <AlertDialogAction
-              onClick={() => {
-                const nextOrderType = pendingOrderType
-                setPendingOrderType(null)
-                if (nextOrderType) void switchOrderType(nextOrderType)
-              }}
-            >
-              Switch cart
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
     </main>
   )
 }
@@ -2400,44 +2330,48 @@ function MenuCategorySection({
       {category.description && <p>{category.description}</p>}
       <div className="dish-grid">
         {category.items.map((item) => {
-          const disabled = item.isSoldOut || !item.isAvailable
+          const unavailable = getMenuItemUnavailableLabel(item)
+          const stock = unavailable ? null : describeStock(item.remainingStock, item.isSoldOut, quantityInCartFor(item.id))
+          const detailsOnly = Boolean(unavailable) || stock?.tone === 'held'
+          const stockId = `menu-stock-${item.id}`
           return (
             <article key={item.id} className="dish-card" aria-labelledby={`menu-item-${item.id}`}>
               <div className="dish-thumbnail">
-                <DishArtwork url={item.imageUrl} name={item.name} className={disabled ? 'grayscale' : ''} />
-                {item.isSoldOut ? (
-                  <SoldOutImageBadge compact className="dish-stock" />
-                ) : (
-                  <StockBadge
-                    compact
-                    remainingStock={item.remainingStock}
-                    isSoldOut={item.isSoldOut}
-                    alreadyInCart={quantityInCartFor(item.id)}
-                    className="dish-stock"
-                  />
-                )}
+                <DishArtwork url={item.imageUrl} name={item.name} />
+                {unavailable && <span id={stockId} className="dish-stamp" data-sold-out={item.isSoldOut}>{unavailable}</span>}
               </div>
               <div className="dish-details">
-                <h3 id={`menu-item-${item.id}`}>
-                  <button type="button" onClick={() => onOpenItem(item)} aria-label={`View details for ${item.name}`}>
-                    {item.name}
-                  </button>
-                </h3>
+                <div className="dish-name-row">
+                  <h3 id={`menu-item-${item.id}`}>
+                    <button
+                      type="button"
+                      onClick={() => onOpenItem(item)}
+                      aria-label={`View details for ${item.name}`}
+                      aria-describedby={unavailable || stock ? stockId : undefined}
+                    >
+                      {item.name}
+                    </button>
+                  </h3>
+                  <DishStock id={stockId} stock={stock} />
+                </div>
                 {item.description && <p className="line-clamp-2">{item.description}</p>}
                 <MenuItemTags item={item} compact />
                 <div className="dish-price">
                   <PriceText value={item.price} currencyFormatter={currencyFormatter} variant="menu" />
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant={disabled ? 'secondary' : 'default'}
-                    disabled={disabled}
-                    aria-label={disabled ? undefined : `Add ${item.name}`}
-                    onClick={() => onOpenItem(item)}
-                  >
-                    {disabled ? <MinusCircle /> : <Plus />}
-                    <span>{getMenuItemUnavailableLabel(item) ?? 'Add'}</span>
-                  </Button>
+                  {detailsOnly ? (
+                    <span className="dish-view" aria-hidden="true">Details <ArrowRight /></span>
+                  ) : (
+                    <Button
+                      type="button"
+                      size="sm"
+                      aria-label={`Add ${item.name}`}
+                      aria-describedby={stock ? stockId : undefined}
+                      onClick={() => onOpenItem(item)}
+                    >
+                      <Plus />
+                      <span>Add</span>
+                    </Button>
+                  )}
                 </div>
               </div>
             </article>
@@ -2569,16 +2503,17 @@ function ItemDetailContent({
           </Close>
           <div className="dish-photo">
             <DishArtwork url={item.imageUrl} name={item.name} className={cn(disabled && 'grayscale')} />
-            {!disabled && alreadyInCart === 0 && (
-              <StockBadge compact remainingStock={item.remainingStock} isSoldOut={item.isSoldOut} className="dish-stock" />
-            )}
           </div>
           <div className="dish-heading">
             {categoryName && <p className="dish-course">{categoryName}</p>}
             <Title className="dish-title">{item.name}</Title>
             <div className="dish-base">
               <PriceText value={item.price} currencyFormatter={currencyFormatter} variant="detail" />
-              {unavailableLabel && <span>{unavailableLabel}</span>}
+              {unavailableLabel ? (
+                <span className="dish-closed">{unavailableLabel}</span>
+              ) : alreadyInCart === 0 ? (
+                <DishStock stock={describeStock(item.remainingStock, item.isSoldOut)} />
+              ) : null}
             </div>
           </div>
           {(item.description || item.servingSize || item.calories != null || getMenuItemTags(item).length > 0) && (
@@ -3668,19 +3603,7 @@ function CartSummaryLine({
             <p className="min-w-0 font-semibold leading-tight">
               <span className="wrap-anywhere">{item.name}</span>
             </p>
-            {unavailableLabel ? (
-              <Badge
-                variant="outline"
-                className={cn(
-                  'shrink-0 rounded-full px-2.5 py-0.5 text-xs font-semibold',
-                  item.isSoldOut
-                    ? 'border-amber-200 bg-amber-50 text-amber-900 shadow-sm shadow-amber-900/5'
-                    : 'border-muted-foreground/20 bg-muted/70 text-muted-foreground',
-                )}
-              >
-                {unavailableLabel}
-              </Badge>
-            ) : null}
+            {unavailableLabel && <span className="dish-closed">{unavailableLabel}</span>}
           </div>
           <p className="text-sm font-medium text-muted-foreground">
             {item.quantity} x {currencyFormatter.format(basePrice)}
@@ -3921,28 +3844,11 @@ function PublicOrderTypeChooser({
           </Card>
         ) : null}
 
-        <div className="order-choices">
-          {context.availableOrderTypes.includes('DineIn') && (
-            <button type="button" disabled={loading || orderingUnavailable} onClick={() => onSelect('DineIn')}>
-              <Utensils />
-              <span>
-                <strong>Dine in</strong>
-                Eat here, with or without a table QR code.
-              </span>
-              <ArrowRight />
-            </button>
-          )}
-          {context.availableOrderTypes.includes('Takeaway') && (
-            <button type="button" disabled={loading || orderingUnavailable} onClick={() => onSelect('Takeaway')}>
-              <ShoppingBag />
-              <span>
-                <strong>Takeaway</strong>
-                Order ahead and pick up at the restaurant.
-              </span>
-              <ArrowRight />
-            </button>
-          )}
-        </div>
+        <OrderTypeChoices
+          available={context.availableOrderTypes}
+          disabled={loading || orderingUnavailable}
+          onSelect={onSelect}
+        />
         {loading ? <div className="flex items-center justify-center gap-2 text-sm text-muted-foreground"><Loader2 className="size-4 animate-spin" />Starting your order...</div> : null}
       </div>
     </main>
@@ -4037,88 +3943,6 @@ function getMenuItemUnavailableLabel(item: MenuAvailabilityState) {
   }
 
   return null
-}
-
-function SoldOutImageBadge({ className, compact = false }: { className?: string; compact?: boolean }) {
-  return (
-    <div
-      className={cn(
-        'pointer-events-none flex items-center justify-center gap-1.5 rounded-full border border-amber-200/80 bg-amber-50/95 px-3 py-1.5 text-xs font-semibold uppercase tracking-wide text-amber-950 shadow-lg shadow-amber-950/10 backdrop-blur',
-        compact && 'w-fit px-2.5 py-1 text-[10px] leading-none tracking-[0.14em] shadow-md',
-        className,
-      )}
-    >
-      <span className={cn('rounded-full bg-amber-500 shadow-[0_0_0_3px_rgba(245,158,11,0.18)]', compact ? 'size-1' : 'size-1.5')} />
-      Sold out
-    </div>
-  )
-}
-
-/**
- * How many portions of a limited dish are left.
- *
- * <p>
- * Shaped like the sold-out badge so the two read as the same kind of fact, but never shown beside
- * it: a sold-out dish has nothing to count. Amber belongs to sold out, so a dish running low takes
- * rose — the more urgent colour for the more urgent news — and a comfortable count stays neutral,
- * present but not shouting.
- * </p>
- */
-function StockBadge({
-  remainingStock,
-  isSoldOut,
-  alreadyInCart = 0,
-  className,
-  compact = false,
-}: {
-  remainingStock: number | null | undefined
-  isSoldOut: boolean
-  /** Portions this cart already holds, so the count reads as what is still takeable. */
-  alreadyInCart?: number
-  className?: string
-  compact?: boolean
-}) {
-  const stock = describeStock(remainingStock, isSoldOut, alreadyInCart)
-
-  if (!stock) {
-    return null
-  }
-
-  const low = stock.tone === 'low'
-  // Nothing left to take because the customer took it. Their own doing, not a shortage, so it
-  // wears the brand colour rather than the warning one.
-  const held = stock.tone === 'held'
-
-  return (
-    <div
-      className={cn(
-        'pointer-events-none flex w-fit items-center justify-center gap-1.5 whitespace-nowrap rounded-full border px-3 py-1.5 text-xs font-semibold uppercase tracking-wide shadow-lg backdrop-blur',
-        low && 'border-rose-200/80 bg-rose-50/95 text-rose-950 shadow-rose-950/10',
-        held && 'border-primary/25 bg-emerald-50/95 text-primary shadow-primary/10',
-        !low && !held && 'border-border/70 bg-background/90 text-foreground/80 shadow-foreground/5',
-        compact && 'px-2.5 py-1 text-[10px] leading-none tracking-[0.14em] shadow-md',
-        className,
-      )}
-    >
-      {stock.inCart > 0 ? (
-        <ShoppingBag className={cn('shrink-0', compact ? 'size-2.5' : 'size-3')} />
-      ) : (
-        <span
-          className={cn(
-            'rounded-full',
-            low ? 'bg-rose-500 shadow-[0_0_0_3px_rgba(244,63,94,0.18)]' : 'bg-muted-foreground/50',
-            compact ? 'size-1' : 'size-1.5',
-          )}
-        />
-      )}
-      <span aria-hidden="true">
-        {compact ? stock.shortLabel : stock.label}
-        {/* On a thumbnail there is no room for "· 1 in cart", so the bag icon carries it. */}
-        {compact && stock.inCart > 0 ? ` · ${stock.inCart}` : ''}
-      </span>
-      <span className="sr-only">{stock.srLabel}</span>
-    </div>
-  )
 }
 
 function getCartItemBasePrice(item: CartItem) {

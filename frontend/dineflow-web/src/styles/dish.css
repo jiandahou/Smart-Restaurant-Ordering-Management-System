@@ -33,7 +33,6 @@
   background: var(--cream);
 }
 .dish-photo img { width: 100%; height: 100%; object-fit: cover; }
-.dish-photo .dish-stock { position: absolute; inset: auto .5rem .5rem; max-width: calc(100% - 1rem); white-space: normal; letter-spacing: .035em; }
 .dish-heading { padding-right: 2.5rem; }
 .dish-course { display: flex; gap: .5rem; align-items: center; margin-bottom: .625rem; font: 800 .6875rem/1.4 var(--display); color: var(--primary); text-transform: uppercase; letter-spacing: .12em; }
 .dish-course::before { content: ''; width: 1.5rem; height: .1875rem; background: var(--butter); }
