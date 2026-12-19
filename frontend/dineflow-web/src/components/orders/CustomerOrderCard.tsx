@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { Banknote, CalendarClock, Clock3, CreditCard, MessageSquareText, ReceiptText } from 'lucide-react'
+import { Banknote, CalendarClock, Clock3, CreditCard, MessageSquareText, ReceiptText, Timer } from 'lucide-react'
 import type { CustomerOrder, CustomerOrderItem } from '@/api/auth'
 import dineInArt from '@/assets/order-dine-in.svg'
 import takeawayArt from '@/assets/order-takeaway.svg'
@@ -7,6 +7,7 @@ import { DishArtwork } from '@/components/ordering/MenuArtwork'
 import { formatMoney } from '@/lib/formatMoney'
 import { buildOrderClosureNotice } from '@/lib/orderClosureNotice'
 import { buildReceiptLinePricing } from '@/lib/receipt'
+import { isAwaitingPayment } from '@/lib/unpaidOrderPrompt'
 import { canCustomerCancelForRefund } from './customerOrderCancellation'
 import { OrderItemDetails } from './OrderItemOptionBadges'
 import { OrderProgressStepper } from './OrderProgressStepper'
@@ -92,6 +93,9 @@ export function CustomerOrderCard({ order, scope, children }: {
 }) {
   const counter = order.paymentMethod === 'PayAtCounter'
   const closure = buildOrderClosureNotice(order.closureReason)
+  const paymentDeadline = isAwaitingPayment(order) && order.unpaidExpiresAt
+    ? Date.parse(order.unpaidExpiresAt)
+    : NaN
   const awaitingAcceptance = order.status === 0
     && (order.paymentStatus === 'Paid' || order.paymentStatus === 'PartiallyRefunded')
 
@@ -113,6 +117,12 @@ export function CustomerOrderCard({ order, scope, children }: {
           </div>
           <p className="my-order-total"><span>Total</span> <strong>{formatMoney(order.totalAmount, order.currency)}</strong></p>
         </div>
+        {Number.isFinite(paymentDeadline) && (
+          <p className="my-order-deadline">
+            <Timer aria-hidden="true" />
+            <span>Payment deadline <time dateTime={new Date(paymentDeadline).toISOString()}>{dateTime.format(paymentDeadline)}</time></span>
+          </p>
+        )}
         {awaitingAcceptance && (
           <p className="my-order-wait">
             {canCustomerCancelForRefund(order)

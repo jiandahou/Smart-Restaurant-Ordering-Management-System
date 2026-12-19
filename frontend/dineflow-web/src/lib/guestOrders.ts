@@ -1,5 +1,6 @@
 const guestOrderCookieName = 'dineflow.guestOrderIds'
-const guestOrderCookieMaxAgeSeconds = 60 * 60 * 24 * 90
+export const guestOrderRetentionDays = 90
+const guestOrderCookieMaxAgeSeconds = 60 * 60 * 24 * guestOrderRetentionDays
 const maximumStoredGuestOrders = 50
 
 /**
@@ -12,55 +13,57 @@ export type StoredGuestOrder = {
   guestAccessToken: string | null
 }
 
-function canUseDocumentCookie() {
-  return typeof document !== 'undefined' && typeof document.cookie === 'string'
+type GuestOrderAccess = {
+  orders: StoredGuestOrder[]
+  /** Expiry of this browser's saved links, separate from individual payment deadlines. */
+  expiresAt: number | null
 }
 
 function readCookie(name: string) {
-  if (!canUseDocumentCookie()) {
+  try {
+    const prefix = `${name}=`
+    const cookie = document.cookie.split(';').map((entry) => entry.trim())
+      .find((entry) => entry.startsWith(prefix))
+    return cookie ? cookie.slice(prefix.length) : null
+  } catch {
     return null
   }
-
-  const prefix = `${name}=`
-  const cookie = document.cookie
-    .split(';')
-    .map((entry) => entry.trim())
-    .find((entry) => entry.startsWith(prefix))
-
-  return cookie ? cookie.slice(prefix.length) : null
 }
 
 function writeCookie(name: string, value: string) {
-  if (!canUseDocumentCookie()) {
-    return
+  try {
+    document.cookie = [
+      `${name}=${value}`,
+      'Path=/',
+      `Max-Age=${guestOrderCookieMaxAgeSeconds}`,
+      'SameSite=Lax',
+    ].join('; ')
+  } catch {
+    // A browser blocking cookies must not interrupt an already successful checkout.
   }
+}
 
-  document.cookie = [
-    `${name}=${value}`,
-    'Path=/',
-    `Max-Age=${guestOrderCookieMaxAgeSeconds}`,
-    'SameSite=Lax',
-  ].join('; ')
+function expiryTime(value: unknown): number | null {
+  return typeof value === 'number' && value > 0 && Number.isFinite(new Date(value).getTime())
+    ? value
+    : null
 }
 
 /**
  * Reads both the current shape and the original id-only array, so orders saved before tokens
  * existed are not silently dropped from a customer's order list.
  */
-export function getStoredGuestOrders(): StoredGuestOrder[] {
-  const rawValue = readCookie(guestOrderCookieName)
-
-  if (!rawValue) {
-    return []
-  }
+function parseGuestOrderAccess(rawValue?: string | null, browserExpiry?: unknown): GuestOrderAccess {
+  const empty = { orders: [], expiresAt: null }
+  if (!rawValue) return empty
 
   try {
     const parsed = JSON.parse(decodeURIComponent(rawValue))
     if (!Array.isArray(parsed)) {
-      return []
+      return empty
     }
 
-    return parsed
+    const orders = parsed
       .map((entry): StoredGuestOrder | null => {
         if (typeof entry === 'string' && entry.length > 0) {
           return { orderId: entry, guestAccessToken: null }
@@ -77,9 +80,30 @@ export function getStoredGuestOrders(): StoredGuestOrder[] {
       })
       .filter((entry): entry is StoredGuestOrder => entry !== null)
       .slice(0, maximumStoredGuestOrders)
+    if (!orders.length) return empty
+
+    // A new checkout rewrites the entire cookie. Prefer the browser's actual
+    // deadline where available, including for links saved by older versions.
+    return { orders, expiresAt: expiryTime(browserExpiry) ?? expiryTime(parsed[0]?.expiresAt) }
   } catch {
-    return []
+    return empty
   }
+}
+
+export function getStoredGuestOrders(): StoredGuestOrder[] {
+  return parseGuestOrderAccess(readCookie(guestOrderCookieName)).orders
+}
+
+export async function getGuestOrderAccess(): Promise<GuestOrderAccess> {
+  try {
+    const cookie = await globalThis.cookieStore?.get(guestOrderCookieName)
+    if (cookie?.value) {
+      return parseGuestOrderAccess(cookie.value, 'expires' in cookie ? cookie.expires : null)
+    }
+  } catch {
+    // The Cookie Store API may be unavailable even when document.cookie works.
+  }
+  return parseGuestOrderAccess(readCookie(guestOrderCookieName))
 }
 
 export function getGuestOrderIds() {
@@ -99,8 +123,11 @@ export function rememberGuestOrder(
   // know the id must not wipe the only copy the customer has.
   const previousToken = existing.find((entry) => entry.orderId === orderId)?.guestAccessToken ?? null
 
-  const nextOrders: StoredGuestOrder[] = [
-    { orderId, guestAccessToken: guestAccessToken ?? previousToken },
+  // Keep the array readable by older clients. Only the first entry carries
+  // the shared deadline, which the parser strips from every API request.
+  const expiresAt = Date.now() + guestOrderCookieMaxAgeSeconds * 1000
+  const nextOrders = [
+    { orderId, guestAccessToken: guestAccessToken ?? previousToken, expiresAt },
     ...existing.filter((entry) => entry.orderId !== orderId),
   ].slice(0, maximumStoredGuestOrders)
 

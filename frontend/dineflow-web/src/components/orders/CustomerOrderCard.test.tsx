@@ -42,6 +42,31 @@ describe('CustomerOrderCard', () => {
     expect(line).toHaveTextContent('A$22.00')
   })
 
+  it('distinguishes explicit Add and Extra names without changing quantities, prices or disclosures', () => {
+    const [option] = item.selectedOptions
+    const options = [
+      { ...option, optionNameSnapshot: 'Add mozzarella', priceAdjustmentSnapshot: 1 },
+      { ...option, id: 'butter', optionNameSnapshot: 'EXTRA garlic butter', quantity: 1, priceAdjustmentSnapshot: 0.5 },
+    ]
+    const line = show({ orderItems: [{ ...item, selectedOptions: options }] }).getByRole('list', { name: 'Order items' })
+    expect(within(line).getByText('Add')).toHaveAttribute('data-kind', 'add')
+    expect(within(line).getByText('EXTRA')).toHaveAttribute('data-kind', 'extra')
+    expect(line).toHaveTextContent('Add mozzarella × 2+A$2.00')
+    expect(line).toHaveTextContent('EXTRA garlic butter+A$0.50')
+    expect(line).toHaveTextContent('Milk (Add mozzarella)')
+    expect(line).toHaveTextContent('A$22.00')
+  })
+
+  it('leaves other option names intact regardless of price', () => {
+    const options = ['Additional sauce', 'Extraordinary', 'Extra', 'No extra salt'].map((name) => ({
+      ...item.selectedOptions[0], id: name, optionNameSnapshot: name, quantity: 1,
+    }))
+    const line = show({ orderItems: [{ ...item, selectedOptions: options }] }).getByRole('list', { name: 'Order items' })
+    for (const option of options) {
+      expect(within(line).getByText(option.optionNameSnapshot)).not.toHaveAttribute('data-kind')
+    }
+  })
+
   it('keeps options with replacement pricing without showing a misleading surcharge', () => {
     const card = show({ orderItems: [{ ...item, basePriceSnapshot: 6 }] })
     expect(card.getByText('2 × A$11.00')).toBeInTheDocument()
@@ -58,6 +83,20 @@ describe('CustomerOrderCard', () => {
     expect(line).toHaveTextContent(/Item note\s*No onion/)
     expect(line).not.toHaveTextContent('Leave at reception')
     expect(card.getByText('Order note').parentElement).toHaveTextContent('Leave at reception')
+  })
+
+  const awaitingPayment = { status: 0, paymentMethod: 'Online', unpaidExpiresAt: '2027-03-01T09:48:00Z' } as const
+
+  it('shows the server payment deadline for an unpaid online order', () => {
+    const deadline = show(awaitingPayment).getByText(/Payment deadline/)
+    expect(deadline.querySelector('time')).toHaveAttribute('datetime', '2027-03-01T09:48:00.000Z')
+  })
+
+  it.each([
+    { unpaidExpiresAt: null }, { unpaidExpiresAt: 'invalid' }, { paymentMethod: 'PayAtCounter' },
+    { paymentStatus: 'Pending' }, { paymentStatus: 'Paid' }, { status: 5 },
+  ] as const)('omits inapplicable payment deadlines for %o', (overrides) => {
+    expect(show({ ...awaitingPayment, ...overrides }).queryByText(/Payment deadline/)).not.toBeInTheDocument()
   })
 
   it.each([4, 5, 6])('retires the pickup code when the order reaches status %i', (status) => {

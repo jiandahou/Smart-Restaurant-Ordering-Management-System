@@ -1,4 +1,4 @@
-import { ShieldAlert } from 'lucide-react'
+import { ChevronsUp, Plus, ShieldAlert } from 'lucide-react'
 import { Badge } from '../ui/badge'
 import { buildPlateDisclosure, formatAllergenLines } from '../../lib/allergenDisclosure'
 
@@ -118,6 +118,28 @@ export function OrderItemOptionBadges({ options, currency, item }: OrderItemOpti
   )
 }
 
+function OrderOptionName({ option }: { option: OrderItemOptionSnapshot }) {
+  const name = option.optionNameSnapshot?.trim() || 'Option'
+  const quantity = option.quantity ?? 1
+  const suffix = quantity > 1 ? ` × ${quantity}` : ''
+  // These are words in the restaurant's option name. A price adjustment alone
+  // cannot tell us whether an option is an addition or an extra portion.
+  const match = /^(add|extra)(\s+)(.+)$/i.exec(name)
+  if (!match) return <span>{name}{suffix}</span>
+
+  const [, label, space, description] = match
+  const kind = label.toLowerCase()
+  const Icon = kind === 'add' ? Plus : ChevronsUp
+  return (
+    <span className="my-order-option-name">
+      <span className="my-order-option-kind" data-kind={kind}>
+        <Icon aria-hidden="true" />{label}
+      </span>
+      {space}<span>{description}{suffix}</span>
+    </span>
+  )
+}
+
 /** Customer order history uses price rows, with a separate warning for the whole plate. */
 export function OrderItemDetails({
   item, options, currency, showAdjustments, perItem,
@@ -136,10 +158,7 @@ export function OrderItemDetails({
             const quantity = option.quantity ?? 1
             return (
               <div key={option.id}>
-                <span>
-                  {option.optionNameSnapshot?.trim() || 'Option'}
-                  {quantity > 1 && ` × ${quantity}`}
-                </span>
+                <OrderOptionName option={option} />
                 {showAdjustments && (
                   <span>{formatOptionAdjustment(option.priceAdjustmentSnapshot * quantity, currency)}</span>
                 )}

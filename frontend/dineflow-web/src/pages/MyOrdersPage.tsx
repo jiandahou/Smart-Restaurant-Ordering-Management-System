@@ -1,8 +1,8 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import {
-  ArrowLeft, ArrowRight, CircleX, ClipboardList, CreditCard, Loader2, Plus, ReceiptText, RefreshCw, RotateCcw, ShoppingBasket, Undo2,
+  ArrowLeft, ArrowRight, CalendarClock, CircleX, CreditCard, Loader2, Plus, ReceiptText, RefreshCw, RotateCcw, ShoppingBasket, Undo2,
 } from 'lucide-react'
 import { toast } from 'sonner'
 import {
@@ -64,7 +64,7 @@ import {
 } from '../components/ui/dialog'
 import { Input } from '../components/ui/input'
 import { Textarea } from '../components/ui/textarea'
-import { getStoredGuestOrders } from '../lib/guestOrders'
+import { getGuestOrderAccess, getStoredGuestOrders, guestOrderRetentionDays } from '../lib/guestOrders'
 import { ReceiptDocumentView } from '../components/orders/ReceiptDocumentView'
 import { getOrderStatusLabel } from '../components/orders/OrderStatusBadge'
 import {
@@ -233,13 +233,15 @@ function getContinuePaymentLabel(order: CustomerOrder) {
 }
 
 const ORDER_POLL_INTERVAL_MS = 20_000
+const dateTime = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' })
 
 export function MyOrdersPage() {
   const { user, token, loading: authLoading } = useAuth()
   const navigate = useNavigate()
   const [orders, setOrders] = useState<CustomerOrder[]>([])
   const [loading, setLoading] = useState(true)
-  const [guestOrderCount, setGuestOrderCount] = useState(0)
+  const [guestExpiresAt, setGuestExpiresAt] = useState<number | null>(null)
+  const latestLoad = useRef<symbol | null>(null)
   const [reorderingOrderId, setReorderingOrderId] = useState<string | null>(null)
   const [searchParams] = useSearchParams()
   // Validated, because it arrives in a URL anybody can edit: an unchecked one turns this page into
@@ -297,70 +299,47 @@ export function MyOrdersPage() {
     }
   }, [])
 
-  const sourceDescription = useMemo(() => {
-    if (token) {
-      return 'Track and manage orders linked to your account.'
-    }
-
-    return guestOrderCount > 0
-      ? `Showing ${guestOrderCount} order${guestOrderCount === 1 ? '' : 's'} saved on this browser.`
+  const sourceDescription = token
+    ? 'Track and manage orders linked to your account.'
+    : orders.length > 0
+      ? `${orders.length} guest order${orders.length === 1 ? '' : 's'} saved in this browser.`
       : 'Guest orders are saved in this browser.'
-  }, [guestOrderCount, token])
 
-  const loadOrders = useCallback(async (showToast = false) => {
-    if (authLoading) {
-      return
-    }
-
-    setLoading(true)
+  const loadOrders = useCallback(async (mode: 'initial' | 'manual' | 'silent' = 'initial') => {
+    if (authLoading) return
+    // An earlier poll must not put orders back after their cookie has been cleared.
+    const request = Symbol()
+    latestLoad.current = request
+    if (mode !== 'silent') setLoading(true)
 
     try {
-      if (token) {
-        setGuestOrderCount(0)
-        setOrders(await getMyOrders())
-      } else {
-        const storedGuestOrders = getStoredGuestOrders()
-        setGuestOrderCount(storedGuestOrders.length)
-        setOrders(storedGuestOrders.length > 0 ? await getGuestOrders(storedGuestOrders) : [])
-      }
+      const access = token ? null : await getGuestOrderAccess()
+      if (request !== latestLoad.current) return
+      const visibleOrders = access === null
+        ? await getMyOrders()
+        : access.orders.length ? await getGuestOrders(access.orders) : []
+      if (request !== latestLoad.current) return
 
-      if (showToast) toast.success('Orders refreshed')
+      setGuestExpiresAt(visibleOrders.length ? access?.expiresAt ?? null : null)
+      setOrders(visibleOrders)
+
+      if (mode === 'manual') toast.success('Orders refreshed')
     } catch (error) {
+      if (mode === 'silent' || request !== latestLoad.current) return
       toast.error('Could not load your orders', {
         description: error instanceof Error ? error.message : 'The request failed.',
       })
     } finally {
-      setLoading(false)
+      if (request === latestLoad.current) setLoading(false)
     }
   }, [authLoading, token])
 
   useEffect(() => {
-    // Fetch on mount: `loadOrders` flips its loading flag synchronously. One extra render on mount, not a stale value.
+    // Fetch on mount and when the account changes.
     // eslint-disable-next-line react-hooks/set-state-in-effect
     void loadOrders()
+    return () => { latestLoad.current = null }
   }, [loadOrders])
-
-  // Silent background refresh — keeps order/payment status current without the
-  // full-screen loader or toast. Used by the polling effect below.
-  const refreshSilently = useCallback(async () => {
-    if (authLoading) {
-      return
-    }
-
-    try {
-      if (token) {
-        setOrders(await getMyOrders())
-      } else {
-        const storedGuestOrders = getStoredGuestOrders()
-        setGuestOrderCount(storedGuestOrders.length)
-        if (storedGuestOrders.length > 0) {
-          setOrders(await getGuestOrders(storedGuestOrders))
-        }
-      }
-    } catch {
-      // Transient polling errors are ignored; the manual Refresh surfaces failures.
-    }
-  }, [authLoading, token])
 
   // Poll while the tab is visible so customers see status changes without
   // manually refreshing. Guests have no auth token and cannot use SignalR, so
@@ -375,7 +354,7 @@ export function MyOrdersPage() {
 
     const start = () => {
       if (timer === undefined) {
-        timer = window.setInterval(() => void refreshSilently(), ORDER_POLL_INTERVAL_MS)
+        timer = window.setInterval(() => void loadOrders('silent'), ORDER_POLL_INTERVAL_MS)
       }
     }
 
@@ -390,7 +369,7 @@ export function MyOrdersPage() {
       if (document.hidden) {
         stop()
       } else {
-        void refreshSilently()
+        void loadOrders('silent')
         start()
       }
     }
@@ -404,7 +383,7 @@ export function MyOrdersPage() {
       stop()
       document.removeEventListener('visibilitychange', handleVisibilityChange)
     }
-  }, [authLoading, refreshSilently])
+  }, [authLoading, loadOrders])
 
   const runReorder = async (
     order: CustomerOrder,
@@ -612,20 +591,30 @@ export function MyOrdersPage() {
               <Link to={menuReturnPath}><ArrowLeft /> Back to menu</Link>
             </Button>
           )}
-          <Button type="button" variant="outline" onClick={() => void loadOrders(true)} disabled={loading || authLoading}>
+          <Button type="button" variant="outline" onClick={() => void loadOrders('manual')} disabled={loading || authLoading}>
             <RefreshCw className={loading ? 'animate-spin' : undefined} />
             Refresh
           </Button>
         </div>
       </header>
-      {isGuestView && (
-        <div className="guest-order-note">
-          <ClipboardList />
-          <p>
-            Keep using this browser to track guest orders. Clearing cookies or closing a private window
-            can remove these links. <Link to="/login">Log in to sync</Link>
-          </p>
-        </div>
+      {isGuestView && !authLoading && (!loading || orders.length > 0) && (
+        <aside className="guest-order-note" aria-label="Guest order access">
+          <span className="guest-order-icon"><CalendarClock aria-hidden="true" /></span>
+          <div>
+            <p className="guest-order-expiry">
+              {guestExpiresAt ? (
+                <>
+                  Guest access expires{' '}
+                  <time dateTime={new Date(guestExpiresAt).toISOString()}>
+                    {dateTime.format(guestExpiresAt)}
+                  </time>
+                </>
+              ) : `Guest access lasts up to ${guestOrderRetentionDays} days`}
+            </p>
+            <p>Clearing cookies or closing a private window can end access sooner.</p>
+          </div>
+          <Link to="/login">Log in <ArrowRight aria-hidden="true" /></Link>
+        </aside>
       )}
 
       {loading && orders.length === 0 ? (
