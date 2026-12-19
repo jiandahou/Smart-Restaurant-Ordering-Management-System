@@ -18,6 +18,8 @@ export type WidgetSize = {
 export type DashboardWidget = {
   id: string
   title: string
+  /** Hiding a mounted editor discards its local draft, even if customization is cancelled. */
+  hasUnsavedChanges?: boolean
   /** Sizes this widget may take. The first entry is its default. */
   allowedSizes: WidgetSize[]
   render: () => ReactNode

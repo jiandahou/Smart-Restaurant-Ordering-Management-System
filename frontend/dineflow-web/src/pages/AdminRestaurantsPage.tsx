@@ -221,7 +221,7 @@ function getRestaurantOperationalStatus(restaurant: Restaurant) {
   }
 
   if (restaurant.availability) {
-    const label = getStatusHeadline(restaurant.availability)
+    const label = getStatusHeadline(restaurant.availability, restaurant.timezone)
     return {
       label,
       variant: restaurant.availability.isWithinOpeningHours && restaurant.availability.reason === 'Open'
@@ -2514,7 +2514,7 @@ export function AdminRestaurantsPage() {
             selectedRestaurantId={selectedRestaurantId}
             onSelectedRestaurantIdChange={(restaurantId) => updateUrlState({ restaurant: restaurantId }, false)}
             selectedDateKey={selectedCalendarDate}
-            onSelectedDateKeyChange={(date) => updateUrlState({ date }, false)}
+            onSelectedDateKeyChange={(date) => updateUrlState({ date, month: date.slice(0, 7) }, false)}
             monthKey={selectedCalendarMonth}
             onMonthKeyChange={(month) => updateUrlState({ month }, false)}
             onDirtyChange={setCalendarDirty}

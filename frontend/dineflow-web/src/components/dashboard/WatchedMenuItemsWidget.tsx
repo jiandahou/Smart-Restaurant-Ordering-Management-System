@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useState } from 'react'
-import { EyeOff, Infinity as InfinityIcon, Minus, Plus, Star } from 'lucide-react'
+import { useEffect, useState } from 'react'
+import { ArrowUpRight, Infinity as InfinityIcon, Minus, Plus, Star } from 'lucide-react'
+import { Link } from 'react-router-dom'
 import { toast } from 'sonner'
 import {
   getWatchedMenuItems,
@@ -9,238 +10,164 @@ import {
   updateMenuItemWatch,
   type WatchedMenuItem,
 } from '../../api/auth'
-import { Badge } from '../ui/badge'
+import { formatMoney } from '../../lib/formatMoney'
+import { lowStockAtOrBelow } from '../../lib/menuStockDisplay'
 import { Button } from '../ui/button'
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '../ui/card'
+import { Card, CardContent } from '../ui/card'
 import { Switch } from '../ui/switch'
+import { WidgetHeading } from './WidgetHeading'
 
-/**
- * The handful of menu items staff want within reach — typically the ones that run out. Availability
- * flips and stock adjustments happen here so nobody has to open the full menu editor mid-service.
- *
- * Stock is opt-in per item: an untracked item shows as unlimited and only its availability toggle
- * matters.
- */
-export function WatchedMenuItemsWidget({
-  restaurantId,
-  restaurantName,
-  currency,
-}: {
-  restaurantId: string | null
-  /**
-   * The one restaurant this widget edits. The schedule panels beside it have their own picker, so
-   * without a name a platform owner had no way to tell whose stock they were changing.
-   */
-  restaurantName: string | null
+function stockLabel(item: WatchedMenuItem) {
+  if (item.isSoldOut || item.stockQuantity === 0) return 'Sold out'
+  if (!item.isAvailable) return 'Hidden'
+  if (item.stockQuantity !== null && item.stockQuantity <= lowStockAtOrBelow) return 'Low stock'
+  return 'Available'
+}
+
+function WatchedItem({ item, currency, onChange, onRemove, onBusyChange }: {
+  onBusyChange: (busy: boolean) => void
+  item: WatchedMenuItem
+  currency: string
+  onChange: (patch: Partial<WatchedMenuItem>) => void
+  onRemove: () => void
+}) {
+  // Each row owns its pending state. Adjusting a second item must not unlock the first.
+  const [busy, setBusy] = useState(false)
+  const status = stockLabel(item)
+
+  const save = async (operation: () => Promise<void>, message: string) => {
+    setBusy(true)
+    onBusyChange(true)
+    try {
+      await operation()
+    } catch (error) {
+      toast.error(message, { description: error instanceof Error ? error.message : 'The request failed.' })
+    } finally {
+      setBusy(false)
+      onBusyChange(false)
+    }
+  }
+
+  const toggleAvailability = () => save(async () => {
+    const { isAvailable } = await updateMenuItemAvailability(item.id, !item.isAvailable)
+    onChange({ isAvailable })
+  }, 'Could not change availability')
+
+  const changeStock = (operation: 'track' | 'unlimited' | 1 | -1) => save(async () => {
+    // The server applies the delta to the latest quantity, including any concurrent sales.
+    const { stockQuantity, isSoldOut } = typeof operation === 'number'
+      ? await adjustMenuItemStock(item.id, operation)
+      : await updateMenuItemStock(item.id, operation === 'track' ? 10 : null)
+    onChange({ stockQuantity, isSoldOut })
+  }, 'Could not change stock')
+
+  const unwatch = () => save(async () => {
+    await updateMenuItemWatch(item.id, false)
+    onRemove()
+  }, 'Could not unwatch the item')
+
+  return (
+    <li className="watched-item" data-status={status} aria-busy={busy}>
+      <div className="watched-item-copy">
+        <strong>{item.name}</strong>
+        <p>{item.categoryName || 'Uncategorised'} · {formatMoney(item.price, currency)}</p>
+        <span>{status}</span>
+      </div>
+      <div className="watched-item-stock">
+        {item.stockQuantity !== null ? (
+          <>
+            <div className="watched-stepper">
+              <Button variant="ghost" size="icon-sm" aria-label={`Decrease ${item.name} stock`}
+                disabled={busy || item.stockQuantity === 0} onClick={() => void changeStock(-1)}>
+                <Minus />
+              </Button>
+              <output aria-label={`${item.name} stock`}>{item.stockQuantity}</output>
+              <Button variant="ghost" size="icon-sm" aria-label={`Increase ${item.name} stock`}
+                disabled={busy} onClick={() => void changeStock(1)}>
+                <Plus />
+              </Button>
+            </div>
+            <Button variant="ghost" size="icon-sm" disabled={busy} title="Stop tracking stock for this item"
+              aria-label={`Make ${item.name} stock unlimited`} onClick={() => void changeStock('unlimited')}>
+              <InfinityIcon />
+            </Button>
+          </>
+        ) : (
+          <Button variant="outline" size="sm" disabled={busy} title="Start tracking stock at 10 portions"
+            aria-label={`Unlimited. Start tracking ${item.name} at 10 portions`} onClick={() => void changeStock('track')}>
+            <InfinityIcon /> Unlimited
+          </Button>
+        )}
+      </div>
+      <div className="watched-item-state">
+        <Switch checked={item.isAvailable} disabled={busy} aria-label={`${item.name} available`}
+          onCheckedChange={() => void toggleAvailability()} />
+        <Button variant="ghost" size="icon-sm" disabled={busy} aria-label={`Stop watching ${item.name}`}
+          title="Stop watching" onClick={() => void unwatch()}>
+          <Star fill="currentColor" />
+        </Button>
+      </div>
+    </li>
+  )
+}
+
+export function WatchedMenuItemsWidget({ restaurantId, restaurantName, currency, refreshVersion = 0 }: {
+  refreshVersion?: number
+  restaurantId: string
+  restaurantName: string
   currency: string
 }) {
   const [items, setItems] = useState<WatchedMenuItem[]>([])
-  const [loading, setLoading] = useState(true)
-  const [busyId, setBusyId] = useState<string | null>(null)
-
-  const load = useCallback(async () => {
-    setLoading(true)
-
-    try {
-      setItems(await getWatchedMenuItems(restaurantId ?? undefined))
-    } catch (error) {
-      toast.error('Could not load watched menu items', {
-        description: error instanceof Error ? error.message : 'The request failed.',
-      })
-    } finally {
-      setLoading(false)
-    }
-  }, [restaurantId])
+  const [pendingUpdates, setPendingUpdates] = useState(0)
+  const [loaded, setLoaded] = useState<{ id: string; version: number } | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  // Queue a dashboard refresh until the server has applied any in-flight stock changes.
+  const loading = loaded?.id !== restaurantId || (loaded.version !== refreshVersion && !pendingUpdates)
 
   useEffect(() => {
-    // Fetch on mount: `load` flips its loading flag synchronously. One extra render on mount, not a stale value.
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    void load()
-  }, [load])
-
-  const patchItem = (itemId: string, patch: Partial<WatchedMenuItem>) => {
-    setItems((current) =>
-      current.map((item) => (item.id === itemId ? { ...item, ...patch } : item)),
-    )
-  }
-
-  const toggleAvailability = async (item: WatchedMenuItem) => {
-    setBusyId(item.id)
-
-    try {
-      const response = await updateMenuItemAvailability(item.id, !item.isAvailable)
-      patchItem(item.id, { isAvailable: response.isAvailable })
-    } catch (error) {
-      toast.error('Could not change availability', {
-        description: error instanceof Error ? error.message : 'The request failed.',
-      })
-    } finally {
-      setBusyId(null)
-    }
-  }
-
-  const changeStock = async (item: WatchedMenuItem, stockQuantity: number | null) => {
-    await applyStock(item, () => updateMenuItemStock(item.id, stockQuantity))
-  }
-
-  /** The button steps the count; the database decides what it becomes. */
-  const stepStock = async (item: WatchedMenuItem, by: number) => {
-    await applyStock(item, () => adjustMenuItemStock(item.id, by))
-  }
-
-  const applyStock = async (
-    item: WatchedMenuItem,
-    send: () => Promise<{ stockQuantity: number | null; isSoldOut: boolean }>,
-  ) => {
-    setBusyId(item.id)
-
-    try {
-      const response = await send()
-      patchItem(item.id, {
-        stockQuantity: response.stockQuantity,
-        isSoldOut: response.isSoldOut,
-      })
-    } catch (error) {
-      toast.error('Could not change stock', {
-        description: error instanceof Error ? error.message : 'The request failed.',
-      })
-    } finally {
-      setBusyId(null)
-    }
-  }
-
-  const unwatch = async (item: WatchedMenuItem) => {
-    setBusyId(item.id)
-
-    try {
-      await updateMenuItemWatch(item.id, false)
-      setItems((current) => current.filter((entry) => entry.id !== item.id))
-    } catch (error) {
-      toast.error('Could not unwatch the item', {
-        description: error instanceof Error ? error.message : 'The request failed.',
-      })
-    } finally {
-      setBusyId(null)
-    }
-  }
-
-  const formatPrice = (value: number) =>
-    new Intl.NumberFormat(undefined, { style: 'currency', currency: currency.toUpperCase() }).format(value)
+    if (!loading) return
+    let active = true
+    void getWatchedMenuItems(restaurantId).then((result) => {
+      if (!active) return
+      setItems(result)
+      setError(null)
+    }).catch((error) => {
+      if (active) setError(error instanceof Error ? error.message : 'Could not load watched menu items.')
+    }).finally(() => {
+      if (active) setLoaded({ id: restaurantId, version: refreshVersion })
+    })
+    return () => { active = false }
+  }, [restaurantId, refreshVersion, loading])
 
   return (
-    <Card className="dashboard-panel-card">
-      <CardHeader>
-        <div className="admin-page-title">
-          <Star size={22} />
-          <div>
-            <CardTitle>{restaurantName ? `Watched menu items — ${restaurantName}` : 'Watched menu items'}</CardTitle>
-            <CardDescription>
-              {restaurantName
-                ? `Take items off the menu or top up stock at ${restaurantName} without leaving the dashboard.`
-                : 'Take items off the menu or top up stock without leaving the dashboard.'}
-            </CardDescription>
-          </div>
-        </div>
-      </CardHeader>
-      <CardContent>
+    <Card className="dashboard-panel-card dashboard-watch">
+      <WidgetHeading icon={Star} title="Watched menu items" detail={restaurantName}>
+        <Button asChild variant="ghost" size="sm">
+          <Link to={`/admin/menu?restaurant=${encodeURIComponent(restaurantId)}`}>Manage menu <ArrowUpRight /></Link>
+        </Button>
+      </WidgetHeading>
+      <CardContent aria-busy={loading}>
         {loading ? (
-          <div className="dashboard-empty-state">Loading watched items...</div>
-        ) : items.length === 0 ? (
+          <p className="dashboard-empty-state">Loading watched items…</p>
+        ) : error ? (
           <div className="dashboard-empty-state">
-            Nothing is being watched yet. Star an item on the Menu page to pin it here.
+            <p role="alert">{error}</p>
+            <Button variant="outline" size="sm" onClick={() => setLoaded(null)}>Try again</Button>
           </div>
+        ) : items.length === 0 ? (
+          <p className="dashboard-empty-state">Star a dish on the Menu page to manage its availability and stock here.</p>
         ) : (
-          <div className="watched-item-list">
-            {items.map((item) => {
-              const busy = busyId === item.id
-              const tracked = item.stockQuantity !== null
-
-              return (
-                <div
-                  key={item.id}
-                  className={`watched-item${item.isSoldOut ? ' is-sold-out' : ''}`}
-                >
-                  <div className="watched-item-copy">
-                    <strong>{item.name}</strong>
-                    <span>
-                      {item.categoryName || 'Uncategorised'} · {formatPrice(item.price)}
-                    </span>
-                  </div>
-
-                  <div className="watched-item-stock">
-                    {tracked ? (
-                      <>
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="icon"
-                          aria-label={`Decrease ${item.name} stock`}
-                          disabled={busy || item.stockQuantity === 0}
-                          onClick={() => void stepStock(item, -1)}
-                        >
-                          <Minus size={14} />
-                        </Button>
-                        <strong aria-label={`${item.name} stock`}>{item.stockQuantity}</strong>
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="icon"
-                          aria-label={`Increase ${item.name} stock`}
-                          disabled={busy}
-                          onClick={() => void stepStock(item, 1)}
-                        >
-                          <Plus size={14} />
-                        </Button>
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="sm"
-                          disabled={busy}
-                          title="Stop tracking stock for this item"
-                          onClick={() => void changeStock(item, null)}
-                        >
-                          <InfinityIcon size={14} />
-                        </Button>
-                      </>
-                    ) : (
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        disabled={busy}
-                        title="Start tracking stock for this item"
-                        onClick={() => void changeStock(item, 10)}
-                      >
-                        <InfinityIcon size={14} />
-                        Unlimited
-                      </Button>
-                    )}
-                  </div>
-
-                  <div className="watched-item-state">
-                    {item.isSoldOut ? <Badge variant="destructive">Sold out</Badge> : null}
-                    <Switch
-                      checked={item.isAvailable}
-                      disabled={busy}
-                      aria-label={`${item.name} available`}
-                      onCheckedChange={() => void toggleAvailability(item)}
-                    />
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="icon"
-                      disabled={busy}
-                      aria-label={`Stop watching ${item.name}`}
-                      title="Stop watching"
-                      onClick={() => void unwatch(item)}
-                    >
-                      <EyeOff size={15} />
-                    </Button>
-                  </div>
-                </div>
-              )
-            })}
-          </div>
+          <ul className="watched-item-list">
+            {items.map((item) => (
+              <WatchedItem key={item.id} item={item} currency={currency}
+                onBusyChange={(busy) => setPendingUpdates((count) => count + (busy ? 1 : -1))}
+                onChange={(patch) => setItems((current) => current.map((entry) =>
+                  entry.id === item.id ? { ...entry, ...patch } : entry,
+                ))}
+                onRemove={() => setItems((current) => current.filter((entry) => entry.id !== item.id))}
+              />
+            ))}
+          </ul>
         )}
       </CardContent>
     </Card>

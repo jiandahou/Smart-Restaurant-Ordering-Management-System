@@ -19,7 +19,7 @@ type Destination = {
   label: string
   icon: LucideIcon
   access?: 'manage' | 'platform'
-  shortcuts?: [string, string][]
+  shortcuts?: [name: string, suffix: string, staffName?: string][]
 }
 
 const groups: { label: string; links: Destination[] }[] = [
@@ -27,7 +27,7 @@ const groups: { label: string; links: Destination[] }[] = [
     label: 'Workspace',
     links: [
       { to: '/admin', label: 'Dashboard', icon: LayoutDashboard, shortcuts: [
-        ['Overview', '#dashboard-summary'], ['Menu links', '#dashboard-access'], ['Recent orders', '#dashboard-orders'],
+        ['Overview', '#dashboard-summary'], ['Menu links', '#dashboard-access', 'Service hours'], ['Recent orders', '#dashboard-orders'],
       ] },
       { to: '/admin/orders', label: 'Orders', icon: ClipboardList },
       { to: '/admin/menu', label: 'Menu', icon: Utensils, access: 'manage', shortcuts: [
@@ -107,8 +107,8 @@ function NavigationLinks({ onFollow }: { onFollow?: () => void }) {
                   )}
                   {showShortcuts && expanded === to && (
                     <div className="workspace-shortcuts">
-                      {shortcuts.map(([name, suffix]) => (
-                        <Link to={to + suffix} key={suffix} onClick={onFollow}>{name}</Link>
+                      {shortcuts.map(([name, suffix, staffName]) => (
+                        <Link to={to + suffix} key={suffix} onClick={onFollow}>{!canManage && staffName ? staffName : name}</Link>
                       ))}
                     </div>
                   )}

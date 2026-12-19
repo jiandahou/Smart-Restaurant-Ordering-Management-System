@@ -1314,6 +1314,15 @@
   white-space: nowrap;
 }
 
+.restaurant-combobox-content.restaurant-combobox-compact {
+  width: min(calc(100vw - 2rem), max(21rem, var(--radix-popover-trigger-width)));
+  padding: .25rem;
+  border-radius: 1rem;
+}
+.restaurant-combobox-compact [data-slot="command-item"] { padding: .675rem .75rem; border-radius: .625rem; }
+.restaurant-combobox-compact .restaurant-combobox-option strong { overflow-wrap: anywhere; white-space: normal; }
+.restaurant-combobox-compact [data-checked="true"] { color: var(--primary); background: var(--secondary); }
+
 .restaurant-combobox-content {
   width: min(640px, calc(100vw - 32px));
   padding: 0;
@@ -2403,157 +2412,6 @@
   font-weight: 650;
 }
 
-.restaurant-hours-content,
-.restaurant-hours-form,
-.restaurant-hours-schedule {
-  display: grid;
-  gap: 14px;
-}
-
-.restaurant-hours-tools {
-  align-items: stretch;
-}
-
-.restaurant-hours-context {
-  min-width: 0;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto auto;
-  align-items: center;
-  gap: 10px;
-  padding: 10px 12px;
-  border: 1px solid color-mix(in oklab, var(--border) 86%, transparent);
-  border-radius: 12px;
-  background:
-    radial-gradient(circle at top right, color-mix(in oklab, var(--brand-primary-soft) 34%, transparent), transparent 72%),
-    linear-gradient(180deg, color-mix(in oklab, var(--panel-bg) 98%, var(--subtle)), var(--panel-bg));
-}
-
-.restaurant-hours-context > div {
-  min-width: 0;
-  display: grid;
-  gap: 2px;
-}
-
-.restaurant-hours-context span,
-.restaurant-hours-context small {
-  min-width: 0;
-  overflow: hidden;
-  color: var(--muted-foreground);
-  font-size: 12px;
-  font-weight: 740;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.restaurant-hours-context strong {
-  min-width: 0;
-  overflow: hidden;
-  color: var(--text-h);
-  font-weight: 850;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.restaurant-hours-status-field {
-  background:
-    linear-gradient(135deg, color-mix(in oklab, var(--brand-primary-soft) 22%, transparent), transparent 60%),
-    color-mix(in oklab, var(--panel-bg) 96%, var(--subtle));
-}
-
-.restaurant-hours-field-label {
-  color: var(--text-h);
-  font-size: 14px;
-  font-weight: 850;
-}
-
-/* Live open/closed state, evaluated server-side in the restaurant's own timezone. */
-.restaurant-status-banner {
-  display: flex;
-  align-items: center;
-  gap: 11px;
-  margin-bottom: 14px;
-  padding: 13px 15px;
-  border: 1px solid color-mix(in oklab, var(--border) 84%, transparent);
-  border-radius: 12px;
-  background: color-mix(in oklab, var(--panel-bg) 96%, var(--subtle));
-}
-
-.restaurant-status-banner > div {
-  display: grid;
-  gap: 2px;
-  min-width: 0;
-}
-
-.restaurant-status-banner strong {
-  color: var(--text-h);
-  font-size: 15px;
-  font-weight: 850;
-}
-
-.restaurant-status-banner small {
-  color: var(--muted-foreground);
-  font-size: 12.5px;
-}
-
-.restaurant-status-dot {
-  width: 10px;
-  height: 10px;
-  flex: none;
-  border-radius: 50%;
-  background: var(--muted-foreground);
-}
-
-.restaurant-status-banner[data-reason='Open'] {
-  border-color: color-mix(in oklab, var(--brand-success) 40%, var(--border));
-}
-
-.restaurant-status-banner[data-reason='Open'] .restaurant-status-dot {
-  background: var(--brand-success);
-  box-shadow: 0 0 0 4px color-mix(in oklab, var(--brand-success) 20%, transparent);
-}
-
-.restaurant-status-banner[data-reason='Paused'] {
-  border-color: color-mix(in oklab, var(--brand-warning) 45%, var(--border));
-}
-
-.restaurant-status-banner[data-reason='Paused'] .restaurant-status-dot {
-  background: var(--brand-warning);
-  box-shadow: 0 0 0 4px color-mix(in oklab, var(--brand-warning) 22%, transparent);
-}
-
-.restaurant-status-banner[data-reason='Inactive'] .restaurant-status-dot {
-  background: var(--brand-danger);
-}
-
-.restaurant-pause-control {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  margin-bottom: 14px;
-  padding: 14px 15px;
-  border: 1px solid color-mix(in oklab, var(--border) 84%, transparent);
-  border-radius: 12px;
-  background:
-    linear-gradient(135deg, color-mix(in oklab, var(--brand-primary-soft) 22%, transparent), transparent 60%),
-    color-mix(in oklab, var(--panel-bg) 96%, var(--subtle));
-}
-
-.restaurant-pause-control p {
-  margin: 3px 0 0;
-  max-width: 46ch;
-  color: var(--muted-foreground);
-  font-size: 12.5px;
-}
-
-.restaurant-pause-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-}
-
 .restaurant-pause-menu {
   display: grid;
   gap: 2px;
@@ -2623,455 +2481,6 @@
 .restaurant-hours-warning span {
   color: var(--muted-foreground);
   font-size: 12.5px;
-}
-
-.restaurant-calendar-day-overnight {
-  position: absolute;
-  top: 4px;
-  right: 5px;
-  color: var(--brand-info);
-  font-size: 10px;
-  font-weight: 850;
-}
-
-.restaurant-calendar-upcoming {
-  margin-top: 14px;
-  padding-top: 12px;
-  border-top: 1px solid color-mix(in oklab, var(--border) 84%, transparent);
-}
-
-.restaurant-calendar-upcoming h4 {
-  margin: 0 0 8px;
-  color: var(--muted-foreground);
-  font-size: 12px;
-  font-weight: 800;
-  text-transform: uppercase;
-}
-
-.restaurant-calendar-upcoming ul {
-  display: grid;
-  gap: 6px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.restaurant-calendar-upcoming button {
-  display: grid;
-  gap: 1px;
-  width: 100%;
-  padding: 8px 10px;
-  border: 1px solid color-mix(in oklab, var(--border) 76%, transparent);
-  border-radius: 10px;
-  background: transparent;
-  color: inherit;
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
-}
-
-.restaurant-calendar-upcoming button:hover {
-  border-color: color-mix(in oklab, var(--brand-primary) 40%, var(--border));
-  background: color-mix(in oklab, var(--brand-primary) 6%, transparent);
-}
-
-.restaurant-calendar-upcoming strong {
-  color: var(--text-h);
-  font-size: 13px;
-}
-
-.restaurant-calendar-upcoming span,
-.restaurant-calendar-upcoming small {
-  color: var(--muted-foreground);
-  font-size: 12px;
-}
-
-.restaurant-hours-schedule {
-  padding: 14px;
-  border: 1px solid color-mix(in oklab, var(--border) 84%, transparent);
-  border-radius: 12px;
-  background: color-mix(in oklab, var(--panel-bg) 98%, var(--subtle));
-}
-
-.restaurant-hours-schedule-header {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 12px;
-}
-
-.restaurant-hours-schedule-header h3 {
-  margin: 0;
-  color: var(--text-h);
-  font-size: 17px;
-}
-
-.restaurant-hours-schedule-header p {
-  margin: 4px 0 0;
-  color: var(--muted-foreground);
-  font-size: 13px;
-}
-
-.restaurant-hours-form .opening-hours-editor {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-}
-
-.restaurant-hours-actions {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 8px;
-}
-
-.restaurant-autosave-status {
-  min-width: 0;
-  margin-right: auto;
-  color: var(--muted-foreground);
-  font-size: 12px;
-  font-weight: 820;
-}
-
-.restaurant-autosave-status[data-state='pending'],
-.restaurant-autosave-status[data-state='saving'] {
-  color: var(--brand-primary-hover);
-}
-
-.restaurant-autosave-status[data-state='error'] {
-  color: var(--destructive);
-}
-
-.restaurant-autosave-toggle {
-  min-height: 38px;
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  padding: 0 10px;
-  border: 1px solid color-mix(in oklab, var(--border) 84%, transparent);
-  border-radius: 10px;
-  color: var(--muted-foreground);
-  background: color-mix(in oklab, var(--panel-bg) 94%, var(--subtle));
-  font-size: 12px;
-  font-weight: 850;
-  white-space: nowrap;
-}
-
-.restaurant-calendar-content,
-.restaurant-calendar-layout,
-.restaurant-calendar-panel,
-.restaurant-calendar-detail,
-.restaurant-calendar-override-form {
-  min-width: 0;
-}
-
-.restaurant-calendar-content {
-  container: calendar / inline-size;
-  display: grid;
-  gap: 14px;
-}
-
-.restaurant-calendar-layout {
-  display: grid;
-  grid-template-columns: minmax(0, 1.35fr) minmax(300px, 0.65fr);
-  gap: 14px;
-  align-items: start;
-}
-
-.restaurant-calendar-panel,
-.restaurant-calendar-detail {
-  display: grid;
-  gap: 12px;
-  padding: 14px;
-  border: 1px solid color-mix(in oklab, var(--border) 84%, transparent);
-  border-radius: 12px;
-  background: color-mix(in oklab, var(--panel-bg) 98%, var(--subtle));
-}
-
-.restaurant-calendar-toolbar {
-  display: grid;
-  grid-template-columns: 38px minmax(0, 1fr) 38px;
-  align-items: center;
-  gap: 8px;
-}
-
-.restaurant-calendar-toolbar strong {
-  min-width: 0;
-  color: var(--text-h);
-  font-size: 17px;
-  text-align: center;
-}
-
-.restaurant-calendar-toolbar [data-slot='button'] {
-  width: 38px;
-  min-width: 38px;
-  height: 38px;
-  border-radius: 9px;
-}
-
-.restaurant-calendar-weekdays,
-.restaurant-calendar-grid {
-  display: grid;
-  grid-template-columns: repeat(7, minmax(0, 1fr));
-  gap: 6px;
-}
-
-.restaurant-calendar-weekdays span {
-  color: var(--muted-foreground);
-  font-size: 11px;
-  font-weight: 850;
-  text-align: center;
-}
-
-.restaurant-calendar-day {
-  position: relative; /* anchors the overnight "+1" marker */
-  min-width: 0;
-  min-height: 76px;
-  display: grid;
-  align-content: space-between;
-  gap: 8px;
-  padding: 8px;
-  border: 1px solid color-mix(in oklab, var(--border) 82%, transparent);
-  border-radius: 10px;
-  color: var(--text);
-  background:
-    linear-gradient(135deg, color-mix(in oklab, var(--brand-primary-soft) 14%, transparent), transparent 58%),
-    var(--panel-bg);
-  text-align: left;
-}
-
-.restaurant-calendar-day:hover {
-  border-color: color-mix(in oklab, var(--brand-primary) 34%, var(--border));
-  background:
-    linear-gradient(135deg, color-mix(in oklab, var(--brand-primary-soft) 26%, transparent), transparent 58%),
-    var(--panel-bg);
-}
-
-.restaurant-calendar-day.is-selected {
-  border-color: var(--brand-primary);
-  box-shadow: 0 0 0 2px color-mix(in oklab, var(--brand-primary) 24%, transparent);
-}
-
-.restaurant-calendar-day.is-outside-month {
-  border-style: dashed;
-  background: var(--muted);
-}
-
-.restaurant-calendar-day.is-outside-month .restaurant-calendar-day-number {
-  color: var(--muted-foreground);
-  font-weight: 500;
-}
-
-.restaurant-calendar-day.is-today .restaurant-calendar-day-number {
-  color: var(--brand-primary);
-}
-
-.restaurant-calendar-day.has-override {
-  background:
-    radial-gradient(circle at top right, color-mix(in oklab, var(--brand-primary) 16%, transparent), transparent 58%),
-    var(--panel-bg);
-}
-
-.restaurant-calendar-day.is-closed {
-  background:
-    linear-gradient(135deg, color-mix(in oklab, var(--destructive) 10%, transparent), transparent 62%),
-    var(--panel-bg);
-}
-
-.restaurant-calendar-day-number {
-  color: var(--text-h);
-  font-size: 15px;
-  font-weight: 850;
-}
-
-.restaurant-calendar-day-status {
-  width: fit-content;
-  max-width: 100%;
-  overflow: hidden;
-  padding: 3px 7px;
-  border-radius: 999px;
-  color: var(--muted-foreground);
-  background: color-mix(in oklab, var(--subtle) 78%, var(--panel-bg));
-  font-size: 10px;
-  font-weight: 850;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.restaurant-calendar-day.is-open .restaurant-calendar-day-status {
-  color: var(--brand-primary-hover);
-  background: color-mix(in oklab, var(--brand-primary-soft) 44%, var(--panel-bg));
-}
-
-.restaurant-calendar-day.is-closed .restaurant-calendar-day-status {
-  color: var(--destructive);
-  background: color-mix(in oklab, var(--destructive) 10%, var(--panel-bg));
-}
-
-.restaurant-calendar-detail-header {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 12px;
-}
-
-.restaurant-calendar-detail-header span {
-  color: var(--muted-foreground);
-  font-size: 12px;
-  font-weight: 780;
-}
-
-.restaurant-calendar-detail-header h3 {
-  margin: 4px 0 0;
-  color: var(--text-h);
-  font-size: 20px;
-}
-
-.restaurant-calendar-summary {
-  display: grid;
-  gap: 8px;
-}
-
-.restaurant-calendar-summary > div {
-  display: grid;
-  gap: 4px;
-  padding: 10px;
-  border: 1px solid color-mix(in oklab, var(--border) 84%, transparent);
-  border-radius: 10px;
-  background: var(--panel-bg);
-}
-
-.restaurant-calendar-summary span,
-.restaurant-calendar-note-field label {
-  color: var(--muted-foreground);
-  font-size: 11px;
-  font-weight: 850;
-}
-
-.restaurant-calendar-summary strong {
-  color: var(--text-h);
-  font-size: 14px;
-}
-
-.restaurant-calendar-override-form,
-.restaurant-calendar-empty-override {
-  display: grid;
-  gap: 12px;
-}
-
-/*
- * auto-fit + minmax reflows based on the grid's own rendered width, not the viewport — unlike a
- * media query, so this also protects the narrow copy of this picker embedded in a dashboard
- * widget, where the viewport is wide but the widget column is not.
- */
-.restaurant-calendar-mode-picker {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(96px, 1fr));
-  gap: 8px;
-}
-
-.restaurant-calendar-mode-picker [data-slot='button'] {
-  width: 100%;
-  min-width: 0;
-  padding-inline: 8px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.restaurant-calendar-mode-help {
-  margin: -4px 0 0;
-  color: var(--muted-foreground);
-  font-size: 12px;
-  line-height: 1.45;
-}
-
-.restaurant-calendar-note-field {
-  display: grid;
-  gap: 6px;
-}
-
-.restaurant-calendar-empty-override {
-  padding: 12px;
-  border: 1px dashed color-mix(in oklab, var(--border) 88%, transparent);
-  border-radius: 12px;
-  background: color-mix(in oklab, var(--subtle) 38%, transparent);
-}
-
-.restaurant-calendar-empty-override p {
-  margin: 0;
-  color: var(--muted-foreground);
-  font-size: 13px;
-}
-
-.restaurant-calendar-empty-override > div {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-
-/* The same calendar can also occupy one half of the dashboard. */
-@container calendar (max-width: 54rem) {
-  .restaurant-calendar-layout {
-    grid-template-columns: 1fr;
-  }
-
-  .restaurant-calendar-panel,
-  .restaurant-calendar-detail {
-    padding: 10px;
-  }
-}
-
-@container calendar (max-width: 38rem) {
-  .restaurant-calendar-weekdays,
-  .restaurant-calendar-grid {
-    gap: 4px;
-  }
-
-  .restaurant-calendar-day {
-    min-height: 58px;
-    padding: 6px;
-    border-radius: 8px;
-  }
-
-  /* A 46px cell cannot hold an "Open"/"Closed" pill, so this used to be hidden outright — which
-     left the calendar showing nothing but numbers, and no way to see which days the restaurant
-     is shut. A dot fits, and colour is enough to pick the closed days out of a month at a glance.
-     The word itself stays in the DOM but unsized; every cell's aria-label already carries the
-     full wording, so nothing is lost to a screen reader. */
-  .restaurant-calendar-day-status {
-    width: 7px;
-    height: 7px;
-    min-height: 7px;
-    padding: 0;
-    border-radius: 999px;
-    font-size: 0;
-    line-height: 0;
-    overflow: hidden;
-  }
-
-  .restaurant-calendar-day.is-open .restaurant-calendar-day-status {
-    background: var(--brand-primary);
-  }
-
-  .restaurant-calendar-day.is-closed .restaurant-calendar-day-status {
-    background: var(--destructive);
-  }
-
-  .restaurant-calendar-empty-override > div {
-    display: grid;
-    grid-template-columns: 1fr;
-  }
-
-  .restaurant-calendar-mode-picker {
-    grid-template-columns: 1fr;
-  }
-
-  .restaurant-calendar-empty-override [data-slot='button'] {
-    width: 100%;
-  }
-}
-
-.restaurant-calendar-remove-override {
-  justify-self: start;
-  color: var(--destructive);
 }
 
 .restaurant-mobile-list {
@@ -5106,11 +4515,12 @@ button.menu-metric[aria-pressed='true'] strong { color: inherit; }
 
 .dashboard-customize-title span {
   color: var(--muted-foreground);
-  font-size: 12px;
+  font-size: .8125rem;
   line-height: 1.45;
 }
 
 .dashboard-customize-panel {
+  grid-template-columns: minmax(0, 1fr);
   border: 1px solid var(--border);
   border-radius: 1rem;
   display: grid;
@@ -5148,7 +4558,7 @@ button.menu-metric[aria-pressed='true'] strong { color: inherit; }
 
 .dashboard-customize-title h2 {
   color: var(--text-h);
-  font-size: 14px;
+  font: 730 1rem/1.25 var(--display);
 }
 
 .dashboard-customize-actions,
@@ -5179,7 +4589,7 @@ button.menu-metric[aria-pressed='true'] strong { color: inherit; }
 .dashboard-canvas {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  grid-auto-rows: minmax(14rem, auto);
+  align-items: start;
   /* Predictable source order is more important than silently backfilling gaps while editing. */
   grid-auto-flow: row;
   gap: 16px;
@@ -5189,6 +4599,7 @@ button.menu-metric[aria-pressed='true'] strong { color: inherit; }
 .dashboard-widget {
   position: relative;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   grid-template-rows: minmax(0, 1fr);
   min-width: 0;
   border-radius: 16px;
@@ -5214,6 +4625,7 @@ button.menu-metric[aria-pressed='true'] strong { color: inherit; }
 
 .dashboard-widget[data-h='2'] {
   grid-row: span 2;
+  align-self: stretch;
 }
 
 .dashboard-widget.is-dragging {
@@ -5221,9 +4633,11 @@ button.menu-metric[aria-pressed='true'] strong { color: inherit; }
 }
 
 .dashboard-widget > [data-slot='card'] {
-  height: 100%;
   min-width: 0;
-  overflow: auto;
+}
+
+@media (min-width: 761px) {
+  .dashboard-widget[data-h='2'] { min-height: 29rem; }
 }
 
 .dashboard-widget-tools {
@@ -5467,66 +4881,6 @@ button.menu-metric[aria-pressed='true'] strong { color: inherit; }
 .delete-confirm-field strong {
   color: var(--text-h);
   word-break: break-all;
-}
-
-/* ---- Watched menu items widget ---- */
-
-.watched-item-list {
-  display: grid;
-  gap: 8px;
-}
-
-.watched-item {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 12px;
-  padding: 10px 12px;
-  border: 1px solid color-mix(in oklab, var(--border) 80%, transparent);
-  border-radius: 12px;
-  background: color-mix(in oklab, var(--panel-bg) 97%, var(--subtle));
-}
-
-.watched-item.is-sold-out {
-  border-color: color-mix(in oklab, var(--brand-danger) 40%, var(--border));
-  background: color-mix(in oklab, var(--brand-danger) 6%, var(--panel-bg));
-}
-
-.watched-item-copy {
-  display: grid;
-  gap: 2px;
-  flex: 1 1 180px;
-  min-width: 0;
-}
-
-.watched-item-copy strong {
-  color: var(--text-h);
-  font-size: 14px;
-}
-
-.watched-item-copy span {
-  color: var(--muted-foreground);
-  font-size: 12px;
-}
-
-.watched-item-stock {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.watched-item-stock > strong {
-  min-width: 26px;
-  color: var(--text-h);
-  font-size: 15px;
-  text-align: center;
-  font-variant-numeric: tabular-nums;
-}
-
-.watched-item-state {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
 }
 
 /* Star toggle that pins a menu item to the dashboard widget. */
@@ -9875,42 +9229,6 @@ button.menu-metric[aria-pressed='true'] strong { color: inherit; }
   .restaurant-table-context-row {
     grid-template-columns: minmax(0, 1fr) 40px;
     align-items: center;
-  }
-
-  .restaurant-hours-context {
-    grid-template-columns: 1fr;
-    align-items: stretch;
-  }
-
-  .restaurant-hours-context [data-slot='badge'] {
-    width: fit-content;
-  }
-
-  .restaurant-hours-schedule {
-    padding: 10px;
-  }
-
-  .restaurant-hours-schedule-header {
-    flex-direction: column;
-    gap: 8px;
-  }
-
-  .restaurant-hours-form .opening-hours-editor {
-    grid-template-columns: 1fr;
-  }
-
-  .restaurant-hours-actions {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .restaurant-hours-actions [data-slot='button'] {
-    width: 100%;
-  }
-
-  .restaurant-autosave-toggle {
-    flex: 1 1 140px;
-    justify-content: space-between;
   }
 
   .restaurant-table-selector-row [data-slot='select-trigger'] {

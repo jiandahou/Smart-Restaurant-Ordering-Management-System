@@ -313,6 +313,28 @@
   .workspace-actions { gap: 0; }
 }
 
+.console-shell .workspace-topbar { container: console-tools / inline-size; }
+@container console-tools (width < 43rem) {
+  .workspace-location, .account-trigger-name, .account-trigger > svg, .service-accept { display: none; }
+  .service-accept-compact { display: block; }
+}
+/* Service, printing, alerts and the user menu remain reachable when text is enlarged. */
+@container console-tools (width < 21rem) {
+  .workspace-mobile-brand > span { display: none; }
+  .workspace-actions { gap: 0; }
+  .workspace-topbar [data-size="icon"], .workspace-actions .account-trigger {
+    width: min(2.5rem, 44px);
+    height: min(2.5rem, 44px);
+    padding: 0;
+  }
+  .workspace-actions [data-slot="button"] svg, .workspace-trigger svg { width: min(1.15rem, 22px); height: auto; }
+  .account-trigger [data-slot="avatar"] { width: min(2rem, 36px); height: min(2rem, 36px); }
+  .account-trigger [data-slot="avatar-fallback"] { font-size: min(.75rem, 15px); }
+}
+@container console-tools (width < 14rem) {
+  .workspace-topbar .workspace-mobile-brand { display: none; }
+}
+
 @media print {
   .workspace-sidebar, .workspace-header, .workspace-skip, .legal-footer { display: none; }
   .workspace-body { padding: 0; }
