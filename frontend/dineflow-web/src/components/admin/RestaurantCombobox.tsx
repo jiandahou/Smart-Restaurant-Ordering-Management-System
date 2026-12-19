@@ -20,6 +20,7 @@ type RestaurantComboboxProps = Omit<ComponentProps<typeof Button>, 'value' | 'on
   placeholder?: string
   loadingText?: string
   compact?: boolean
+  allOption?: string
   onValueChange: (value: string) => void
 }
 
@@ -32,6 +33,7 @@ export function RestaurantCombobox({
   loadingText = 'Loading restaurants...',
   className,
   compact = false,
+  allOption,
   onValueChange,
   ...buttonProps
 }: RestaurantComboboxProps) {
@@ -60,7 +62,7 @@ export function RestaurantCombobox({
           disabled={disabled || loading}
           {...buttonProps}
         >
-          <span>{selectedRestaurant?.name ?? (loading ? loadingText : placeholder)}</span>
+          <span>{selectedRestaurant?.name ?? (loading ? loadingText : value === 'all' && allOption ? allOption : placeholder)}</span>
           {loading ? <Loader2 size={16} className="spinner" /> : <ChevronsUpDown size={16} />}
         </Button>
       </PopoverTrigger>
@@ -74,6 +76,18 @@ export function RestaurantCombobox({
           <CommandList>
             <CommandEmpty>No restaurants found.</CommandEmpty>
             <CommandGroup>
+              {allOption && (
+                <CommandItem
+                  value={allOption}
+                  data-checked={value === 'all'}
+                  onSelect={() => {
+                    onValueChange('all')
+                    setOpen(false)
+                  }}
+                >
+                  {allOption}
+                </CommandItem>
+              )}
               {restaurantOptions.map((restaurant) => (
                 <CommandItem
                   key={restaurant.id}

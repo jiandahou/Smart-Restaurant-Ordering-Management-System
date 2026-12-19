@@ -1,4 +1,4 @@
-import { Loader2 } from 'lucide-react'
+import { Loader2, Undo2 } from 'lucide-react'
 
 import type { AdminOrder } from '@/api/auth'
 import { buildPendingRefundNotice } from '@/lib/pendingRefundNotice'
@@ -14,6 +14,8 @@ import {
 } from '../ui/dialog'
 import { Input } from '../ui/input'
 import { Textarea } from '../ui/textarea'
+import { formatMoney } from '@/lib/formatMoney'
+import '@/styles/order-decisions.css'
 
 /**
  * Answering a customer's refund request, wherever the order is being worked on.
@@ -30,6 +32,7 @@ export type RefundRequestReviewDialogProps = {
   /** The order under review, or null when the dialog is closed. */
   order: AdminOrder | null
   submitting: boolean
+  onCloseAutoFocus?: (event: Event) => void
   onClose: () => void
   onDecide: (decision: 'approve' | 'reject', note: string, approvedCents: number | null) => void
   note: string
@@ -42,6 +45,7 @@ export type RefundRequestReviewDialogProps = {
 export function RefundRequestReviewDialog({
   order,
   submitting,
+  onCloseAutoFocus,
   onClose,
   onDecide,
   note,
@@ -65,31 +69,36 @@ export function RefundRequestReviewDialog({
         }
       }}
     >
-      <DialogContent>
+      <DialogContent className="order-decision" showCloseButton={!submitting} onCloseAutoFocus={onCloseAutoFocus}>
         <DialogHeader>
-          <DialogTitle>Refund requested</DialogTitle>
-          <DialogDescription>
-            {order?.orderNumber}
-            {notice ? ` — ${notice.summary}` : null}
-          </DialogDescription>
+          <DialogTitle><Undo2 aria-hidden="true" />Refund requested</DialogTitle>
+          <DialogDescription>{order?.orderNumber}</DialogDescription>
         </DialogHeader>
-
-        <label className="form-field">
-          <span>Amount to refund</span>
+        {notice && (
+          <div className="order-decision-balance">
+            <div><span>Requested amount</span><strong>{notice.amountLabel}</strong></div>
+            {notice.reason && <p>{notice.reason}</p>}
+          </div>
+        )}
+        <div className="order-decision-field">
+          <label htmlFor="review-refund-amount">Amount to refund</label>
           <Input
             type="number"
-            min="0"
+            id="review-refund-amount"
+            aria-describedby="review-refund-hint"
+            inputMode="decimal"
+            disabled={submitting}
+            min="0.01"
             step="0.01"
             value={amount}
             onChange={(event) => onAmountChange(event.target.value)}
             placeholder={notice ? `Whole request (${notice.amountLabel})` : 'Whole request'}
             aria-invalid={resolved.error !== null}
           />
-          <span className="auth-note">
-            {resolved.error
-              ?? 'Leave blank to refund the whole request. Staff may approve less, but never more.'}
+          <span className="order-decision-help" id="review-refund-hint" role={resolved.error ? 'alert' : undefined}>
+            {resolved.error ?? 'Leave blank for the full amount, or enter a smaller amount.'}
           </span>
-        </label>
+        </div>
 
         {/* Follows the amount, not the request: granting part of it leaves money on the order, so
             the order is not called off — and warning that it would teaches staff to ignore this. */}
@@ -98,21 +107,30 @@ export function RefundRequestReviewDialog({
             Approving this in full cancels the order, so the kitchen will stop work on it.
           </p>
         ) : (
-          <p className="auth-note">
+          !resolved.error && <p className="order-decision-help">
             {resolved.isFull
-              ? 'The order itself is unaffected: the food has already been handed over, so only the money changes.'
-              : 'A part refund leaves the rest of the order standing, so the kitchen carries on.'}
+              ? 'The order status will stay the same.'
+              : 'A partial refund keeps the order open for the kitchen.'}
           </p>
         )}
 
-        <Textarea
-          value={note}
-          onChange={(event) => onNoteChange(event.target.value)}
-          placeholder="Note for your records (optional). The customer does not see this."
-          rows={3}
-        />
+        <div className="order-decision-field">
+          <label htmlFor="review-refund-note">Internal note (optional)</label>
+          <Textarea
+            id="review-refund-note"
+            value={note}
+            disabled={submitting}
+            onChange={(event) => onNoteChange(event.target.value)}
+            placeholder="Only your team can see this"
+            rows={3}
+          />
+        </div>
 
         <DialogFooter>
+          <div className="order-decision-total" aria-live="polite">
+            Refund total
+            <strong>{resolved.approvedCents === null ? '—' : formatMoney(resolved.approvedCents / 100, request?.currency)}</strong>
+          </div>
           <Button
             type="button"
             variant="outline"

@@ -1,3 +1,5 @@
+@import "./order-options.css";
+
 .my-orders-page { gap: 1.375rem; }
 
 .my-orders-page:has(.my-order-card:only-child, .my-orders-empty) {
@@ -240,7 +242,7 @@
 .order-progress-ended svg { width: 1.25rem; height: 1.25rem; flex: none; }
 .my-order-closure { font-size: .875rem; color: var(--muted-foreground); }
 .my-order-closure strong { font-weight: 600; color: var(--foreground); }
-.my-order-wait, .my-order-allergens {
+.my-order-wait {
   padding: .625rem .75rem;
   border-radius: .75rem;
   font-size: .8125rem;
@@ -256,7 +258,6 @@
 .my-order-deadline svg { width: 1.125rem; height: 1.125rem; flex: none; }
 .my-order-deadline time { display: inline-block; font-weight: 700; }
 .my-order-wait { color: var(--secondary-foreground); background: var(--accent); }
-.my-order-allergens { color: #81401e; background: #fff5ee; }
 .my-order-payment, .my-order-method, .my-order-method > span, .my-order-total {
   display: flex;
   align-items: center;
@@ -326,7 +327,7 @@
   object-fit: cover;
   border-radius: .875rem;
 }
-.my-order-item-main, .my-order-options > div {
+.my-order-item-main {
   display: grid;
   grid-template-columns: minmax(0, 1fr) fit-content(45%);
   align-items: baseline;
@@ -339,45 +340,14 @@
 }
 .my-order-item-main > strong { text-align: right; }
 .my-order-item-main p { margin-top: .25rem; color: var(--muted-foreground); font-size: .8125rem; }
-.my-order-options {
-  grid-column: 2;
-  display: grid;
-  gap: .25rem;
-  font-size: .875rem;
-  color: #43564c;
-}
-.my-order-options > p { color: var(--muted-foreground); font-weight: 660; font-size: .75rem; }
-.my-order-options > div > span + span { text-align: right; font-weight: 550; }
-.my-order-options > div > span:only-child { grid-column: 1 / -1; }
-.my-order-option-name {
-  display: flex;
-  gap: .5rem;
-  align-items: baseline;
-  font-weight: 550;
-}
-.my-order-option-kind {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: .2rem;
-  flex: none;
-  min-width: 4.25rem;
-  padding: .25rem .5rem;
-  border-radius: .5rem;
-  color: var(--primary);
-  background: var(--brand-primary-soft);
-  font: 750 .75rem/1.25 var(--display);
-}
-.my-order-option-kind[data-kind="extra"] { color: #51468d; background: #f0edfc; }
-.my-order-option-kind svg { width: .875rem; height: .875rem; stroke-width: 2.5; }
-.my-order-allergens, .my-order-note {
+.my-order-item > .my-order-options { grid-column: 2; }
+.my-order-note {
   display: flex;
   align-items: flex-start;
   gap: .5rem;
   grid-column: 1 / -1;
 }
-.my-order-allergens svg, .my-order-note svg { flex: none; width: 1rem; height: 1rem; margin-top: .125rem; }
-.my-order-allergens p + p { margin-top: .125rem; }
+.my-order-note svg { flex: none; width: 1rem; height: 1rem; margin-top: .125rem; }
 .my-order-note { font-size: .8125rem; color: var(--muted-foreground); white-space: pre-wrap; }
 .my-order-note strong { color: var(--foreground); margin-right: .25rem; font-weight: 600; }
 .my-order-body > .my-order-note { margin-top: 1rem; }
@@ -418,7 +388,7 @@
   .order-progress-label { font-size: .6875rem; }
   .my-order-item { column-gap: .75rem; }
   .my-order-item:has(.my-order-options) img { grid-row: auto; }
-  .my-order-options { grid-column: 1 / -1; }
+  .my-order-item > .my-order-options { grid-column: 1 / -1; }
   .my-order-total strong { font-size: 1.1875rem; }
   .my-order-action-bar [data-slot="button"] { padding-inline: .625rem; font-size: .8125rem; }
 }

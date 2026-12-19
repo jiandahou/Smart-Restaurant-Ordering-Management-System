@@ -4721,8 +4721,7 @@ button.menu-metric[aria-pressed='true'] strong { color: inherit; }
 
 /* ---- Users directory ---- */
 
-.admin-users-table-caption,
-.admin-orders-table-caption {
+.admin-users-table-caption {
   position: absolute;
   width: 1px;
   height: 1px;
@@ -5485,35 +5484,6 @@ button.menu-metric[aria-pressed='true'] strong { color: inherit; }
 }
 
 .payment-orders-table td > strong { overflow-wrap: anywhere; }
-
-.admin-orders-table th:first-child,
-.admin-orders-table td:first-child {
-  min-width: 150px;
-}
-
-.admin-orders-table th:nth-child(2),
-.admin-orders-table td:nth-child(2) {
-  min-width: 136px;
-}
-
-.admin-orders-table th:nth-child(4),
-.admin-orders-table td:nth-child(4) {
-  min-width: 124px;
-}
-
-.admin-orders-table th:nth-child(6),
-.admin-orders-table td:nth-child(6) {
-  min-width: 150px;
-}
-
-.admin-orders-table th:nth-child(7),
-.admin-orders-table td:nth-child(7) {
-  min-width: 124px;
-}
-
-.admin-orders-table td:first-child .table-name {
-  white-space: nowrap;
-}
 
 .admin-payments-table {
   min-width: 1090px;
@@ -6784,8 +6754,6 @@ button.menu-metric[aria-pressed='true'] strong { color: inherit; }
 }
 
 /* The affordance. A coloured strip reads as a status; these read as something to press. */
-.admin-order-refund-request-cta,
-.admin-order-row-refund-cta,
 .staff-order-refund-cta {
   display: inline-flex;
   gap: 2px;
@@ -6803,42 +6771,13 @@ button.menu-metric[aria-pressed='true'] strong { color: inherit; }
   margin-left: 6px;
 }
 
-.admin-order-refund-request:hover .admin-order-refund-request-cta,
-.admin-order-row-refund-button:hover .admin-order-row-refund-cta,
 .staff-order-refund-request:hover .staff-order-refund-cta {
   text-decoration-thickness: 2px;
 }
 
-.admin-order-refund-request:focus-visible,
-.admin-order-row-refund-button:focus-visible,
 .staff-order-refund-request:focus-visible {
   outline: 2px solid var(--ring, currentColor);
   outline-offset: 2px;
-}
-
-/* The desktop table, which is the view most staff work from. */
-.admin-order-row-refund-requested > td:first-child {
-  box-shadow: inset 3px 0 0 0 color-mix(in srgb, var(--brand-warning) 62%, transparent);
-}
-
-.admin-order-row-refund-button {
-  display: inline-flex;
-  gap: 4px;
-  align-items: center;
-  margin-top: 4px;
-  padding: 2px 8px;
-  border: 1px solid color-mix(in srgb, var(--brand-warning) 44%, transparent);
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--brand-warning) 12%, transparent);
-  color: inherit;
-  font: inherit;
-  font-size: 0.75rem;
-  font-weight: 600;
-  cursor: pointer;
-}
-
-.admin-order-row-refund-button:hover {
-  background: color-mix(in srgb, var(--brand-warning) 20%, transparent);
 }
 
 /* The kitchen-screen version: the same line, made pressable. */
@@ -6852,48 +6791,6 @@ button.menu-metric[aria-pressed='true'] strong { color: inherit; }
 
 .staff-order-refund-request:hover {
   filter: brightness(0.97);
-}
-
-.admin-order-card-refund-requested {
-  border-color: color-mix(in srgb, var(--brand-warning) 46%, transparent);
-  box-shadow: inset 3px 0 0 0 color-mix(in srgb, var(--brand-warning) 62%, transparent);
-}
-
-.admin-order-refund-request {
-  display: flex;
-  gap: 8px;
-  align-items: flex-start;
-  width: 100%;
-  margin-bottom: 10px;
-  padding: 9px 11px;
-  border: 1px solid color-mix(in srgb, var(--brand-warning) 40%, transparent);
-  border-radius: 10px;
-  background: color-mix(in srgb, var(--brand-warning) 10%, transparent);
-  color: inherit;
-  text-align: left;
-  cursor: pointer;
-  font: inherit;
-}
-
-.admin-order-refund-request:hover {
-  background: color-mix(in srgb, var(--brand-warning) 16%, transparent);
-}
-
-.admin-order-refund-request > span {
-  display: grid;
-  gap: 2px;
-  min-width: 0;
-}
-
-.admin-order-refund-request-summary {
-  font-size: 0.85rem;
-  color: var(--muted-foreground);
-}
-
-.admin-order-refund-request-warning {
-  font-size: 0.8rem;
-  font-weight: 600;
-  color: var(--danger);
 }
 
 .my-order-refund-state {
@@ -7636,190 +7533,6 @@ button.menu-metric[aria-pressed='true'] strong { color: inherit; }
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 
-}
-
-.admin-orders-tools {
-  grid-template-columns: 1fr;
-  align-items: stretch;
-  gap: 8px;
-}
-
-.admin-orders-live-status {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  min-height: 34px;
-  padding: 0 10px;
-  border: 1px solid var(--border);
-  border-radius: 999px;
-  color: var(--muted-foreground);
-  background: color-mix(in oklab, var(--panel-bg) 94%, var(--subtle));
-  font-size: 12px;
-  font-weight: 800;
-}
-
-.admin-orders-live-status[data-state='connected'] {
-  border-color: color-mix(in oklab, var(--brand-success) 38%, var(--border));
-  color: var(--brand-success);
-}
-
-.admin-orders-live-status[data-state='reconnecting'],
-.admin-orders-live-status[data-state='connecting'] {
-  border-color: color-mix(in oklab, var(--brand-warning) 38%, var(--border));
-  color: var(--brand-warning);
-}
-
-.admin-orders-live-status[data-state='offline'] {
-  border-color: color-mix(in oklab, var(--brand-danger) 34%, var(--border));
-  color: var(--brand-danger);
-}
-
-.admin-orders-live-status small {
-  padding-left: 6px;
-  border-left: 1px solid currentColor;
-  color: var(--muted-foreground);
-  font-size: 10px;
-  font-weight: 700;
-}
-
-.admin-orders-error,
-.admin-orders-options-error {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  padding: 10px 12px;
-  border: 1px solid var(--danger-border);
-  border-radius: 10px;
-  color: var(--danger);
-  background: var(--danger-bg);
-}
-
-.admin-orders-error > span {
-  display: grid;
-  gap: 2px;
-  min-width: 0;
-}
-
-.admin-orders-error small {
-  color: var(--muted-foreground);
-  font-size: 12px;
-  font-weight: 500;
-}
-
-.admin-orders-options-error {
-  margin-top: 6px;
-  padding: 7px 9px;
-  font-size: 12px;
-  font-weight: 700;
-}
-
-.admin-orders-restaurant-row {
-  width: min(380px, 100%);
-}
-
-.admin-orders-filter-row {
-  min-width: 0;
-  display: grid;
-  grid-template-columns: minmax(0, 1.25fr) minmax(35rem, 1.75fr);
-  gap: 8px;
-  align-items: center;
-}
-
-.admin-orders-inline-filters {
-  grid-template-columns:
-    minmax(150px, 1fr)
-    minmax(175px, 1.1fr)
-    minmax(150px, 1fr)
-    auto;
-}
-
-.admin-order-actions {
-  min-width: 166px;
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: flex-start;
-  gap: 6px;
-}
-
-.admin-order-action-popover {
-  width: 190px;
-  display: grid;
-  gap: 5px;
-  padding: 7px;
-}
-
-.admin-order-action-popover [data-slot='button'] {
-  width: 100%;
-  justify-content: flex-start;
-}
-
-.payment-orders-table .admin-orders-actions-column {
-  position: sticky;
-  right: 0;
-  z-index: 2;
-  min-width: 184px;
-  background: var(--panel-bg);
-  box-shadow: -12px 0 18px -18px rgba(9, 9, 11, 0.72);
-}
-
-.payment-orders-table thead .admin-orders-actions-column {
-  z-index: 3;
-  background: var(--subtle);
-}
-
-.payment-orders-table .expandable-table-row:hover .admin-orders-actions-column {
-  background: var(--subtle);
-}
-
-.payment-orders-table .expandable-table-row[data-expanded='true'] .admin-orders-actions-column {
-  background: color-mix(in srgb, var(--subtle) 72%, var(--panel-bg));
-}
-
-.admin-order-actions [data-slot='badge'] {
-  align-self: center;
-}
-
-.admin-order-mobile-card {
-  gap: 10px;
-}
-
-  .restaurant-mobile-card-header.admin-order-mobile-card-header {
-    grid-template-columns: auto minmax(0, 1fr) 36px;
-  }
-
-.admin-order-card-toggle {
-  width: 34px;
-  min-width: 34px;
-  height: 34px;
-  border-radius: 9px;
-}
-
-.admin-order-mobile-status-row {
-  min-width: 0;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-}
-
-.admin-order-mobile-status-row > div {
-  min-width: 0;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-
-.admin-order-mobile-status-row > strong {
-  flex: 0 0 auto;
-  color: var(--text-h);
-  font-size: 15px;
-}
-
-.admin-order-mobile-detail {
-  min-width: 0;
-  border-top: 1px solid color-mix(in oklab, var(--border) 86%, transparent);
-  padding-top: 10px;
 }
 
 .admin-payments-tools {
@@ -8814,74 +8527,6 @@ button.menu-metric[aria-pressed='true'] strong { color: inherit; }
     margin-bottom: -2px;
   }
 
-  .admin-orders-tools {
-    grid-template-columns: 1fr;
-    gap: 8px;
-    padding: 8px;
-    border: 1px solid color-mix(in oklab, var(--border) 86%, transparent);
-    border-radius: 12px;
-    background:
-      radial-gradient(circle at top right, color-mix(in oklab, var(--brand-primary-soft) 42%, transparent), transparent 70%),
-      linear-gradient(180deg, color-mix(in oklab, var(--panel-bg) 98%, var(--subtle)), var(--panel-bg));
-  }
-
-  .admin-orders-restaurant-row {
-    width: 100%;
-  }
-
-  .admin-orders-filter-row {
-    grid-template-columns: 1fr;
-    gap: 8px;
-  }
-
-  .admin-orders-search-row {
-    grid-template-columns: minmax(0, 1fr) 40px;
-    align-items: center;
-  }
-
-  .admin-orders-inline-filters {
-    display: none;
-  }
-
-  .admin-orders-tools .directory-search input,
-  .admin-orders-tools [data-slot='select-trigger'] {
-    min-height: 38px;
-    border-radius: 9px;
-    background: var(--panel-bg);
-  }
-
-  .admin-orders-table-wrap {
-    display: none;
-  }
-
-  .admin-order-mobile-list {
-    display: grid;
-  }
-
-  .admin-order-mobile-meta-grid {
-    grid-template-columns: 1fr;
-  }
-
-  .restaurant-mobile-actions.admin-order-mobile-actions {
-    justify-content: stretch;
-    border-top: 1px solid color-mix(in oklab, var(--border) 86%, transparent);
-    padding-top: 10px;
-  }
-
-  .admin-order-mobile-actions .admin-order-actions {
-    width: 100%;
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(118px, 1fr));
-  }
-
-  .admin-order-mobile-actions .admin-order-actions [data-slot='button'] {
-    width: 100%;
-  }
-
-  .order-detail-panel.admin-order-mobile-detail-panel {
-    padding: 0;
-  }
-
   .admin-payments-tools {
     grid-template-columns: 1fr;
     gap: 8px;
@@ -9610,7 +9255,7 @@ button.menu-metric[aria-pressed='true'] strong { color: inherit; }
 }
 
 @media (min-width: 700px) and (max-width: 960px) {
-  .restaurant-table-mobile-list, .admin-order-mobile-meta-grid {
+  .restaurant-table-mobile-list {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 

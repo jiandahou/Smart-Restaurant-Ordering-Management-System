@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { AlertTriangle } from 'lucide-react'
+import { AlertTriangle, Undo2 } from 'lucide-react'
 import type { AdminOrder, PaymentEnvironment, RefundOrderRequest } from '../../api/auth'
 import { canConfirmDirectRefund } from './directRefundConfirmation'
 import { parseRefundAmountCents } from './refundAmount'
@@ -15,12 +15,11 @@ import {
 } from '../ui/dialog'
 import { Input } from '../ui/input'
 import { Textarea } from '../ui/textarea'
+import { formatMoney } from '@/lib/formatMoney'
+import '@/styles/order-decisions.css'
 
 function formatPaymentAmount(amountCents: number, currencyCode?: string | null) {
-  return new Intl.NumberFormat(undefined, {
-    style: 'currency',
-    currency: (currencyCode || 'AUD').toUpperCase(),
-  }).format(amountCents / 100)
+  return formatMoney(amountCents / 100, currencyCode)
 }
 
 type ItemDraft = {
@@ -38,6 +37,7 @@ export function OrderRefundDialog({
   mode,
   amount,
   submitting,
+  onCloseAutoFocus,
   onReasonChange,
   onModeChange,
   onAmountChange,
@@ -51,6 +51,7 @@ export function OrderRefundDialog({
   /** An explicitly unattributed service credit or other general adjustment. */
   amount: string
   submitting: boolean
+  onCloseAutoFocus?: (event: Event) => void
   onReasonChange: (value: string) => void
   onModeChange: (mode: RefundMode) => void
   onAmountChange: (value: string) => void
@@ -95,6 +96,7 @@ export function OrderRefundDialog({
       amountCents === null
       || amountCents <= 0
       || amountCents > item.refundableAmountCents
+      || !Number.isInteger(draft.quantity)
       || draft.quantity <= 0
       || draft.quantity > item.refundableQuantity
       || amountCents > unitPriceCents * draft.quantity
@@ -110,6 +112,7 @@ export function OrderRefundDialog({
   const partialItemTotalCents = partialItems.reduce((total, item) => total + item.amountCents, 0)
   const partialTotalCents = partialItemTotalCents + generalAdjustmentAmountCents
   const partialIsValid = selectedCount === partialItems.length
+    && generalAdjustmentAmountCents >= 0
     && partialTotalCents > 0
     && partialTotalCents <= refundableAmountCents
 
@@ -156,23 +159,20 @@ export function OrderRefundDialog({
 
   return (
     <Dialog open={order !== null} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
+      <DialogContent className="order-decision order-direct-refund" showCloseButton={!submitting} onCloseAutoFocus={onCloseAutoFocus}>
         <DialogHeader>
-          <div className="flex items-center justify-between gap-3">
-            <DialogTitle>Refund order</DialogTitle>
-            <Badge
-              variant={isLive ? 'destructive' : 'outline'}
-              className={environmentMode === 'Test' ? 'payment-environment-test' : undefined}
-            >
-              Stripe {environmentMode ?? 'Checking'}
-            </Badge>
-          </div>
-          <DialogDescription>
-            {order
-              ? `Allocate up to ${formatPaymentAmount(refundableAmountCents, currency)} to the exact items being refunded for ${order.orderNumber}.`
-              : 'Refund this order to the original Stripe payment.'}
-          </DialogDescription>
+          <DialogTitle><Undo2 aria-hidden="true" />Refund order</DialogTitle>
+          <DialogDescription>{order?.orderNumber}</DialogDescription>
         </DialogHeader>
+        <div className="order-decision-balance">
+          <div>
+            <span>Refundable balance</span>
+            <strong>{formatPaymentAmount(refundableAmountCents, currency)}</strong>
+          </div>
+          <Badge variant={isLive ? 'destructive' : 'outline'} data-environment={environmentMode}>
+            Stripe {environmentMode ?? 'Checking'}
+          </Badge>
+        </div>
 
         {isLive ? (
           <div className="flex gap-3 rounded-lg border border-destructive/50 bg-destructive/10 p-3 text-sm" role="alert">
@@ -185,7 +185,7 @@ export function OrderRefundDialog({
         ) : null}
 
         <div className="space-y-3">
-          <div className="flex flex-wrap gap-2">
+          <div className="order-refund-mode" role="group" aria-label="Refund type">
             <Button type="button" size="sm" variant={mode === 'full' ? 'default' : 'outline'} aria-pressed={mode === 'full'} disabled={submitting} onClick={() => onModeChange('full')}>
               Refund remaining balance
             </Button>
@@ -195,9 +195,9 @@ export function OrderRefundDialog({
           </div>
 
           {mode === 'full' ? (
-            <div className="rounded-lg border bg-muted/30 p-3 text-sm">
-              All remaining item balances will be recorded against their items. Any genuine difference is clearly recorded as a general adjustment.
-            </div>
+            <p className="order-decision-help">
+              Refund all remaining item balances to the original payment. Any difference is recorded as a general adjustment.
+            </p>
           ) : (
             <div className="space-y-3">
               <div className="space-y-2">
@@ -205,9 +205,10 @@ export function OrderRefundDialog({
                   const draft = drafts[item.id]
                   const disabled = item.refundableAmountCents <= 0
                   return (
-                    <div key={item.id} className="rounded-lg border p-3">
+                    <div key={item.id} className="order-refund-line" data-selected={draft?.selected}>
                       <div className="flex items-start gap-3">
                         <input
+                          id={`refund-${item.id}`}
                           type="checkbox"
                           className="mt-1 size-4 accent-primary"
                           checked={draft?.selected ?? false}
@@ -220,14 +221,14 @@ export function OrderRefundDialog({
                         />
                         <div className="min-w-0 flex-1">
                           <div className="flex flex-wrap justify-between gap-2">
-                            <span className="font-semibold">{item.itemNameSnapshot}</span>
+                            <label htmlFor={`refund-${item.id}`} className="cursor-pointer font-semibold">{item.itemNameSnapshot}</label>
                             <span className="text-muted-foreground">
                               {disabled
                                 ? 'Fully allocated'
                                 : `${formatPaymentAmount(item.refundableAmountCents, currency)} available`}
                             </span>
                           </div>
-                          <div className="mt-2 grid grid-cols-2 gap-2">
+                          {draft?.selected && <div className="order-refund-inputs">
                             <label className="space-y-1 text-xs font-medium">
                               Quantity
                               <Input
@@ -259,7 +260,7 @@ export function OrderRefundDialog({
                                 }))}
                               />
                             </label>
-                          </div>
+                          </div>}
                         </div>
                       </div>
                     </div>
@@ -273,10 +274,12 @@ export function OrderRefundDialog({
                 <p className="text-xs text-muted-foreground">Use only for a service credit, delivery fee, tip, or another amount that does not belong to one item.</p>
               </div>
 
-              <div className="flex justify-between rounded-lg bg-muted/40 p-3 font-semibold">
-                <span>Refund total</span>
-                <span>{formatPaymentAmount(partialTotalCents, currency)}</span>
-              </div>
+              {selectedCount !== partialItems.length && (
+                <p className="text-sm text-destructive" role="alert">Check the quantity and available balance for each selected item.</p>
+              )}
+              {generalAdjustmentAmountCents < 0 && (
+                <p className="text-sm text-destructive" role="alert">The general adjustment cannot be negative.</p>
+              )}
               {partialTotalCents > refundableAmountCents ? (
                 <p className="text-sm text-destructive">The allocation exceeds the refundable balance.</p>
               ) : null}
@@ -287,7 +290,7 @@ export function OrderRefundDialog({
         <div className="space-y-2">
           <label className="text-sm font-semibold" htmlFor="refund-reason">Refund reason</label>
           <Textarea id="refund-reason" rows={3} value={reason} onChange={(event) => onReasonChange(event.target.value)} placeholder="Optional note for the refund record" disabled={submitting} maxLength={1000} />
-          <p className="text-xs text-muted-foreground">Stripe receives the total; DineFlow keeps this item allocation for reconciliation and audit.</p>
+          <p className="text-xs text-muted-foreground">Stripe receives the total. DineFlow keeps the item breakdown for your records.</p>
         </div>
 
         {isLive && order ? (
@@ -310,6 +313,10 @@ export function OrderRefundDialog({
         ) : null}
 
         <DialogFooter>
+          <div className="order-decision-total" aria-live="polite">
+            Refund total
+            <strong>{mode === 'partial' && !partialIsValid ? '—' : formatPaymentAmount(mode === 'full' ? refundableAmountCents : partialTotalCents, currency)}</strong>
+          </div>
           <Button type="button" variant="outline" disabled={submitting} onClick={() => onOpenChange(false)}>Keep payment</Button>
           <Button type="button" variant="destructive" disabled={submitting || !order || !environmentAllowsConfirmation || refundableAmountCents <= 0 || (mode === 'partial' && !partialIsValid)} onClick={submit}>
             {submitting ? 'Refunding' : 'Confirm refund'}

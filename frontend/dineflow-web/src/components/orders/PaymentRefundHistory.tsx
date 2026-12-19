@@ -1,4 +1,5 @@
 import type { AdminOrderPayment, AdminPaymentRefundStatus } from '../../api/auth'
+import { formatMoney } from '@/lib/formatMoney'
 import { Badge } from '../ui/badge'
 import { ProviderIdentifier } from '@/components/orders/ProviderIdentifier'
 import { refundedItemLabel } from './refundedItemLabel'
@@ -14,10 +15,7 @@ const refundStatusClasses: Partial<Record<AdminPaymentRefundStatus, string>> = {
 }
 
 function formatPaymentAmount(amountCents: number, currencyCode?: string | null) {
-  return new Intl.NumberFormat(document.documentElement.lang || 'en-AU', {
-    style: 'currency',
-    currency: (currencyCode || 'AUD').toUpperCase(),
-  }).format(amountCents / 100)
+  return formatMoney(amountCents / 100, currencyCode)
 }
 
 function formatDate(value: string | null) {
@@ -25,7 +23,7 @@ function formatDate(value: string | null) {
     return 'Not yet'
   }
 
-  return new Intl.DateTimeFormat(document.documentElement.lang || 'en-AU', {
+  return new Intl.DateTimeFormat(undefined, {
     dateStyle: 'medium',
     timeStyle: 'short',
   }).format(new Date(value))

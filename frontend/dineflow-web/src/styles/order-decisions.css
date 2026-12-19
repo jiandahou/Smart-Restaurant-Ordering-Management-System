@@ -1,0 +1,121 @@
+/* Shared by the order list, payment refunds and customer refund requests. */
+.order-decision:is([data-slot="dialog-content"], [data-slot="alert-dialog-content"]) {
+  container: decision / inline-size;
+  width: min(28rem, 100vw - 1.5rem);
+  max-width: none;
+  max-height: calc(100dvh - 1.5rem);
+  overflow: auto;
+  overflow-wrap: anywhere;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1rem;
+  border-radius: 1.25rem;
+  padding: 1.25rem 1.25rem 0;
+  font-size: .875rem;
+}
+.order-decision.order-direct-refund[data-slot="dialog-content"] { width: min(36rem, 100vw - 1.5rem); }
+.order-decision [data-slot$="-header"] { display: grid; gap: .5rem; place-items: start; text-align: left; }
+.order-decision [data-slot$="-title"] {
+  display: flex;
+  align-items: center;
+  gap: .625rem;
+  font: 760 1.125rem/1.3 var(--display);
+  letter-spacing: -.025em;
+  color: var(--pine);
+}
+.order-decision [data-slot$="-title"] svg {
+  flex: none;
+  width: 2.375rem;
+  height: 2.375rem;
+  padding: .5625rem;
+  color: var(--primary);
+  background: var(--secondary);
+  border-radius: .8125rem;
+}
+.order-decision [data-slot="dialog-close"] { top: .75rem; right: .75rem; width: 2.25rem; height: 2.25rem; }
+.order-decision [data-slot="dialog-description"] { padding-left: 3rem; margin-top: -.625rem; font-size: .8125rem; }
+.order-decision [data-slot="dialog-header"]:has([data-slot="dialog-description"]) [data-slot="dialog-title"] svg { margin-bottom: -.875rem; }
+.orders-dialog [data-slot="select-trigger"] { height: auto; min-height: 2.75rem; width: 100%; }
+.orders-dialog [data-slot="select-value"] { white-space: normal; -webkit-line-clamp: unset; text-align: left; }
+.order-decision [data-slot$="-footer"] {
+  flex-flow: row wrap;
+  margin: 0 -1.25rem;
+  padding: 1rem 1.25rem;
+  background: var(--card);
+  gap: .625rem;
+}
+.order-decision [data-slot$="-footer"] button, .order-refund-mode button {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 2.75rem;
+  height: auto;
+  padding-block: .5rem;
+  white-space: normal;
+  border-radius: .8125rem;
+}
+.order-decision :is(input:not([type="checkbox"]), textarea) { min-width: 0; border-radius: .75rem; }
+.order-decision input:not([type="checkbox"]) { min-height: 2.625rem; font-variant-numeric: tabular-nums; }
+.order-decision-balance, .order-decision-total {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: .5rem;
+  font-weight: 620;
+  font-size: .8125rem;
+}
+.order-decision-balance {
+  padding: .875rem 1rem;
+  background: var(--background);
+  border-radius: .875rem;
+  color: var(--muted-foreground);
+}
+.order-decision-balance p { flex-basis: 100%; color: var(--foreground); white-space: pre-wrap; font-weight: 520; }
+.order-decision-total { flex-basis: 100%; }
+.order-decision-balance strong, .order-decision-total strong {
+  display: block;
+  font: 760 1.25rem/1.4 var(--display);
+  color: var(--pine);
+  letter-spacing: -.025em;
+  font-variant-numeric: tabular-nums;
+}
+.order-decision-balance [data-slot="badge"] {
+  height: auto;
+  border-radius: .625rem;
+  max-width: 100%;
+  white-space: normal;
+  padding-block: .25rem;
+}
+.order-decision-balance [data-environment="Test"] { background: #ece9f9; color: #58428d; border: none; }
+.order-decision-field { display: grid; gap: .375rem; grid-template-columns: minmax(0, 1fr); }
+.order-decision-field label { font-weight: 600; }
+.order-decision-help { font-size: .8125rem; line-height: 1.5; color: var(--muted-foreground); }
+.order-decision-help[role="alert"] { color: var(--destructive); }
+.order-decision .admin-order-refund-request-warning {
+  color: var(--destructive);
+  background: var(--danger-bg);
+  padding: .75rem;
+  border-radius: .75rem;
+  font-size: .8125rem;
+  font-weight: 600;
+}
+.order-refund-mode { display: flex; flex-wrap: wrap; gap: .5rem; }
+.order-refund-line { padding: .875rem; border-radius: .875rem; border: 1px solid var(--border); }
+.order-refund-line[data-selected="true"] {
+  border-color: color-mix(in srgb, var(--primary) 38%, var(--border));
+  background: color-mix(in srgb, var(--secondary) 55%, var(--card));
+}
+.order-refund-line input[type="checkbox"] { width: 1.125rem; height: 1.125rem; margin-top: 0; cursor: pointer; }
+.order-refund-inputs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); margin-top: .75rem; gap: .625rem; }
+@container decision (width < 20rem) {
+  .order-decision [data-slot$="-footer"] button { flex-basis: 100%; }
+  .order-decision [data-slot$="-title"] svg { display: none; }
+  .order-decision [data-slot="dialog-description"] { padding: 0; margin: 0; }
+  .order-refund-mode button { flex-basis: 100%; }
+}
+@container decision (width < 16rem) {
+  .order-refund-inputs { grid-template-columns: minmax(0, 1fr); }
+  .order-decision [data-slot="dialog-footer"] { position: static; }
+}
+@media (max-height: 520px) {
+  .order-decision [data-slot="dialog-footer"] { position: static; }
+}

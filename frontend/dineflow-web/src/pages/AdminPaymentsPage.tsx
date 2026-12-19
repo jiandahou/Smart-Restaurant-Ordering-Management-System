@@ -1014,7 +1014,7 @@ export function AdminPaymentsPage() {
             event.stopPropagation()
             setRefundReason('')
             setRefundMode('full')
-            setRefundAmount(((order.latestPayment?.refundableAmountCents ?? 0) / 100).toFixed(2))
+            setRefundAmount('')
             setPendingRefundOrder(order)
           }}
           disabled={loading || submittingOrderId !== null || refundingOrderId !== null}

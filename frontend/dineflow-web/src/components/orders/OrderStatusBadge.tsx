@@ -32,6 +32,7 @@ export function getOrderStatusLabel(status: string | number) {
 export function OrderStatusBadge({
   status,
   paymentStatus,
+  canProcess,
   className,
 }: {
   status: string | number
@@ -41,12 +42,15 @@ export function OrderStatusBadge({
    * opposite responses from whoever is reading the screen.
    */
   paymentStatus?: string
+  /** The server also allows acceptance for unpaid counter orders. */
+  canProcess?: boolean
   className?: string
 }) {
   const normalizedStatus = normalizeOrderStatus(status)
   const awaitingAcceptance = normalizedStatus === 'Pending'
-    && (paymentStatus === 'Paid' || paymentStatus === 'PartiallyRefunded')
+    && (canProcess ?? (paymentStatus === 'Paid' || paymentStatus === 'PartiallyRefunded'))
   const label = normalizedStatus !== 'Pending' || paymentStatus === undefined
+    || (canProcess === false && paymentStatus === 'Refunded')
     ? normalizedStatus
     : awaitingAcceptance
       ? 'Awaiting acceptance'
