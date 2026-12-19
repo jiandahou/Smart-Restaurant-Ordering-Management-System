@@ -71,6 +71,13 @@ describe('what the receipt says about the money', () => {
     expect(summary({ paymentMethod: 'Online' }).methodLabel).toBe('Card (online)')
   })
 
+  it('does not describe an unpaid counter bill as already paid', () => {
+    const bill = summary({ paymentMethod: 'PayAtCounter', paymentStatus: 'Unpaid' })
+    expect(bill.methodLabel).toBe('At counter')
+    expect(bill.statusLabel).toBe('Unpaid')
+    expect(bill.amountDue).toBe(14.5)
+  })
+
   it.each(['Paid', 'PartiallyRefunded', 'Refunded', 'NotRequired'])(
     'treats %s as a supply that was paid for',
     (paymentStatus) => {

@@ -131,6 +131,7 @@ export function OrderRefundHistory({
 
   return (
     <section className="my-order-refunds">
+      <h3 className="sr-only">Refund history</h3>
       {refundedTotalCents > 0 ? (
         <p className="my-order-refund-total">
           <span>Refunded to you</span>

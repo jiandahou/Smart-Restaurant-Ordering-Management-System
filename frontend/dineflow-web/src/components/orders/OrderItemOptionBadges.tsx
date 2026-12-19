@@ -1,3 +1,4 @@
+import { ShieldAlert } from 'lucide-react'
 import { Badge } from '../ui/badge'
 import { buildPlateDisclosure, formatAllergenLines } from '../../lib/allergenDisclosure'
 
@@ -59,10 +60,8 @@ function groupOptions(options: OrderItemOptionSnapshot[]) {
   }))
 }
 
-export function OrderItemOptionBadges({ options, currency, item }: OrderItemOptionBadgesProps) {
-  // The dish can declare something even when nothing was added to it, so the disclosure is built
-  // before the early return rather than after it.
-  const disclosure = buildPlateDisclosure({
+function getItemDisclosure({ options, item }: OrderItemOptionBadgesProps) {
+  return buildPlateDisclosure({
     allergens: item?.allergensSnapshot,
     mayContainAllergens: item?.mayContainAllergensSnapshot,
     crossContactStatement: item?.crossContactStatementSnapshot,
@@ -72,6 +71,10 @@ export function OrderItemOptionBadges({ options, currency, item }: OrderItemOpti
     mayContainAllergens: option.mayContainAllergensSnapshot,
     crossContactStatement: option.crossContactStatementSnapshot,
   })))
+}
+
+export function OrderItemOptionBadges({ options, currency, item }: OrderItemOptionBadgesProps) {
+  const disclosure = getItemDisclosure({ options, item })
 
   const declaration = [
     formatAllergenLines(disclosure.allergens) && `Contains ${formatAllergenLines(disclosure.allergens)}`,
@@ -112,5 +115,49 @@ export function OrderItemOptionBadges({ options, currency, item }: OrderItemOpti
       ))}
       {declaration ? <p className="order-item-option-allergens">{declaration}</p> : null}
     </div>
+  )
+}
+
+/** Customer order history uses price rows, with a separate warning for the whole plate. */
+export function OrderItemDetails({
+  item, options, currency, showAdjustments, perItem,
+}: OrderItemOptionBadgesProps & { showAdjustments: boolean; perItem: boolean }) {
+  const disclosure = getItemDisclosure({ item, options })
+  const contains = formatAllergenLines(disclosure.allergens)
+  const mayContain = formatAllergenLines(disclosure.mayContain)
+  const crossContact = formatAllergenLines(disclosure.crossContact)
+
+  return (
+    <>
+      {groupOptions(options ?? []).map((group) => (
+        <div key={group.groupName} className="my-order-options">
+          <p>{group.groupName}{perItem && ' · per item'}</p>
+          {group.options.map((option) => {
+            const quantity = option.quantity ?? 1
+            return (
+              <div key={option.id}>
+                <span>
+                  {option.optionNameSnapshot?.trim() || 'Option'}
+                  {quantity > 1 && ` × ${quantity}`}
+                </span>
+                {showAdjustments && (
+                  <span>{formatOptionAdjustment(option.priceAdjustmentSnapshot * quantity, currency)}</span>
+                )}
+              </div>
+            )
+          })}
+        </div>
+      ))}
+      {(contains || mayContain || crossContact) && (
+        <div className="my-order-allergens">
+          <ShieldAlert aria-hidden="true" />
+          <div>
+            {contains && <p><strong>Contains</strong> {contains}</p>}
+            {mayContain && <p><strong>May contain</strong> {mayContain}</p>}
+            {crossContact && <p>{crossContact}</p>}
+          </div>
+        </div>
+      )}
+    </>
   )
 }

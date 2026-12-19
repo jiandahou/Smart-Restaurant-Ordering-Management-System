@@ -172,6 +172,14 @@
 }
 
 .workspace-topbar .brand-logo { font-size: 1.35rem; }
+.account-shell .workspace-topbar { container: customer-tools / inline-size; }
+/* A larger text size can crowd the header even at tablet widths. Links stay in the account menu. */
+@container customer-tools (width < 30rem) {
+  .customer-nav, .account-trigger-name, .account-trigger > svg { display: none; }
+}
+@container customer-tools (width < 11rem) {
+  .brand-logo > span { display: none; }
+}
 .workspace-location { min-width: 0; gap: .625rem; font-weight: 650; }
 .workspace-location > svg { color: var(--primary); flex: none; }
 .workspace-location span, .account-trigger-name {
