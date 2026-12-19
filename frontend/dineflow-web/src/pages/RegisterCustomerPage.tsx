@@ -182,7 +182,7 @@ export function RegisterCustomerPage() {
                                 key={rule.id}
                                 className={cn(
                                   'flex items-center gap-1.5 text-xs transition-colors',
-                                  rule.met ? 'text-green-600 dark:text-green-400' : 'text-muted-foreground',
+                                  rule.met ? 'text-green-600' : 'text-muted-foreground',
                                 )}
                               >
                                 {rule.met ? <Check className="size-3 shrink-0" /> : <X className="size-3 shrink-0" />}

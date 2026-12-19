@@ -1,6 +1,6 @@
 import '../styles/menu.css'
+import '../styles/dish.css'
 import { DishArtwork, RestaurantCover } from '@/components/ordering/MenuArtwork'
-import { ThemePicker } from '@/components/ThemePicker'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { NoteHealthInfoNotice } from '@/components/ordering/NoteHealthInfoNotice'
@@ -90,6 +90,7 @@ import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
 import {
   Dialog,
+  DialogClose,
   DialogContent,
   DialogDescription,
   DialogHeader,
@@ -101,7 +102,6 @@ import {
   DrawerClose,
   DrawerContent,
   DrawerDescription,
-  DrawerHeader,
   DrawerTitle,
 } from '@/components/ui/drawer'
 import { Input } from '@/components/ui/input'
@@ -1067,7 +1067,6 @@ export function CustomerMenuPage() {
   const { context, menu, cart, participantToken } = state
   const currencyFormatter = createCurrencyFormatter(context.restaurant.currency)
 
-
   const viewerMenuPath = buildViewerMenuPath(qrToken, context.restaurant.id, cart.orderType)
 
   /**
@@ -1200,6 +1199,7 @@ export function CustomerMenuPage() {
   }
 
   const openItemDetail = (item: PublicMenuItem) => {
+    toast.dismiss(itemAddedToastId)
     setEditingCartItem(null)
     setSelectedItem(item)
     setSelectedItemQuantity(1)
@@ -1560,7 +1560,6 @@ export function CustomerMenuPage() {
               <ClipboardList /><span>My orders</span>
             </Link>
           </Button>
-          <ThemePicker />
           {cart.items.length === 0 && (
             <Button variant="ghost" size="icon" aria-label="Open empty cart" onClick={() => setCartOpen(true)}>
               <ShoppingBag />
@@ -1759,6 +1758,7 @@ export function CustomerMenuPage() {
 
       <ItemDetailOverlay
         item={selectedItem}
+        categoryName={selectedItem ? menu.categories.find((category) => category.id === selectedItem.categoryId)?.name : undefined}
         quantity={selectedItemQuantity}
         alreadyInCart={quantityInCartFor(selectedItem?.id)}
         editingLineQuantity={editingCartItem?.quantity ?? null}
@@ -1976,9 +1976,9 @@ function RestaurantOperatingStatusButton({ restaurant }: { restaurant: PublicOrd
               size="sm"
               className={cn(
                 'venue-status h-10 rounded-full border-transparent bg-card px-3 shadow-none hover:bg-muted',
-                status.tone === 'open' && 'border-emerald-200/80 text-emerald-800 dark:border-emerald-400/40 dark:text-emerald-100',
-                status.tone === 'closed' && 'border-red-200/80 text-red-700 dark:border-red-400/40 dark:text-red-100',
-                status.tone === 'paused' && 'border-amber-200/80 text-amber-800 dark:border-amber-400/40 dark:text-amber-100',
+                status.tone === 'open' && 'border-emerald-200/80 text-emerald-800',
+                status.tone === 'closed' && 'border-red-200/80 text-red-700',
+                status.tone === 'paused' && 'border-amber-200/80 text-amber-800',
               )}
               onClick={() => setOpen(true)}
             >
@@ -2016,9 +2016,9 @@ function RestaurantOperatingStatusButton({ restaurant }: { restaurant: PublicOrd
           <div
             className={cn(
               'rounded-xl border p-4',
-              status.tone === 'open' && 'border-emerald-200 bg-emerald-50 text-emerald-950 dark:border-emerald-400/25 dark:bg-emerald-400/10 dark:text-emerald-50',
-              status.tone === 'closed' && 'border-red-200 bg-red-50 text-red-950 dark:border-red-400/25 dark:bg-red-400/10 dark:text-red-50',
-              status.tone === 'paused' && 'border-amber-200 bg-amber-50 text-amber-950 dark:border-amber-400/25 dark:bg-amber-400/10 dark:text-amber-50',
+              status.tone === 'open' && 'border-emerald-200 bg-emerald-50 text-emerald-950',
+              status.tone === 'closed' && 'border-red-200 bg-red-50 text-red-950',
+              status.tone === 'paused' && 'border-amber-200 bg-amber-50 text-amber-950',
             )}
           >
             <div className="flex items-center justify-between gap-3">
@@ -2075,7 +2075,7 @@ function RestaurantOperatingStatusButton({ restaurant }: { restaurant: PublicOrd
                   <div key={day.date} className="grid gap-1 border-b px-3 py-2.5 text-sm last:border-b-0">
                     <div className="flex items-center justify-between gap-3">
                       <span className="font-medium text-foreground">{formatPublicSpecialDate(day.date)}</span>
-                      <span className={cn('text-right font-semibold', day.isClosed ? 'text-red-600 dark:text-red-300' : 'text-emerald-700 dark:text-emerald-300')}>
+                      <span className={cn('text-right font-semibold', day.isClosed ? 'text-red-600' : 'text-emerald-700')}>
                         {day.isClosed ? 'Closed' : formatPublicOpeningWindows(day.windows)}
                       </span>
                     </div>
@@ -2287,11 +2287,15 @@ function getOptionStockError(
     if (quantity > ceiling) {
       const held = unitsElsewhereInCart.get(option.id) ?? 0
 
-      return ceiling === 0
-        ? held > 0
-          ? `${option.name} is spoken for by the rest of your cart.`
+      const left = Math.max(0, option.remainingStock - held)
+      if (left === 0) {
+        return held > 0
+          ? `${option.name} is already used by other items in your cart.`
           : `${option.name} has sold out.`
-        : `Only ${option.remainingStock} of ${option.name} left — that allows ${ceiling} per dish at this quantity.`
+      }
+      return ceiling === 0
+        ? `${option.name} has only ${left} left. Reduce the dish quantity or change this option.`
+        : `Only ${left} of ${option.name} left. Choose up to ${ceiling} per dish.`
     }
   }
 
@@ -2444,132 +2448,54 @@ function MenuCategorySection({
   )
 }
 
-function ItemDetailOverlay({
-  item,
-  quantity,
-  alreadyInCart,
-  editingLineQuantity,
-  optionUnitsInCart,
-  note,
-  selectedOptionIds,
-  currencyFormatter,
-  isAdding,
-  isEditing,
-  onClose,
-  onQuantityChange,
-  onNoteChange,
-  onToggleOption,
-  onOptionQuantityChange,
-  onAddToCart,
-}: {
-  item: PublicMenuItem | null
+type ItemDetailProps = {
+  item: PublicMenuItem
+  categoryName?: string
   quantity: number
+  /** Count for the entire dish, including the cart line being edited. */
   alreadyInCart: number
-  /** Portions this line already holds while it is being edited, or null while adding. */
   editingLineQuantity: number | null
-  /** Lots of each tracked modifier the cart's other lines already commit. */
+  /** Lots of each modifier already committed by the cart's other lines. */
   optionUnitsInCart: Map<string, number>
   note: string
   selectedOptionIds: string[]
   currencyFormatter: Intl.NumberFormat
   isAdding: boolean
   isEditing: boolean
-  onClose: () => void
   onQuantityChange: (quantity: number) => void
   onNoteChange: (note: string) => void
   onToggleOption: (group: PublicMenuOptionGroup, option: PublicMenuOption) => void
   onOptionQuantityChange: (group: PublicMenuOptionGroup, option: PublicMenuOption, quantity: number) => void
   onAddToCart: () => Promise<void> | void
-}) {
-  const isMobile = useIsMobile()
+}
 
-  if (!item) {
-    return null
-  }
+export function ItemDetailOverlay({
+  item, onClose, ...props
+}: Omit<ItemDetailProps, 'item'> & { item: PublicMenuItem | null; onClose: () => void }) {
+  const isMobile = useIsMobile()
+  if (!item) return null
 
   const handleOpenChange = (open: boolean) => {
-    if (!open) {
-      onClose()
-    }
+    if (!open) onClose()
   }
-
   const description = item.isSoldOut || !item.isAvailable
     ? 'This item is currently unavailable.'
-    : isEditing
+    : props.isEditing
       ? 'Update options, quantity, and item notes for this cart item.'
-      : item.optionGroups?.length
-      ? 'Choose your options, quantity, and any item notes.'
-      : 'Choose quantity and add optional item notes.'
+      : 'Choose options, quantity, and any item notes.'
 
-  if (isMobile) {
-    return (
-      <Drawer open onOpenChange={handleOpenChange}>
-        <DrawerContent className="overflow-hidden data-[vaul-drawer-direction=bottom]:max-h-[90dvh]">
-          <DrawerHeader className="relative max-h-[24dvh] shrink-0 overflow-y-auto border-b pr-14 group-data-[vaul-drawer-direction=bottom]/drawer-content:text-left">
-            <DrawerTitle className="break-words font-serif text-2xl leading-tight tracking-tight">{item.name}</DrawerTitle>
-            <DrawerDescription className="sr-only">{description}</DrawerDescription>
-            <DrawerClose asChild>
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon"
-                aria-label="Close item details"
-                className="absolute right-3 top-3 size-9 rounded-full"
-              >
-                <X className="size-4" />
-              </Button>
-            </DrawerClose>
-          </DrawerHeader>
-          <ItemDetailContent
-            item={item}
-            quantity={quantity}
-            alreadyInCart={alreadyInCart}
-            editingLineQuantity={editingLineQuantity}
-            optionUnitsInCart={optionUnitsInCart}
-            note={note}
-            selectedOptionIds={selectedOptionIds}
-            currencyFormatter={currencyFormatter}
-            isAdding={isAdding}
-            isEditing={isEditing}
-            onQuantityChange={onQuantityChange}
-            onNoteChange={onNoteChange}
-            onToggleOption={onToggleOption}
-            onOptionQuantityChange={onOptionQuantityChange}
-            onAddToCart={onAddToCart}
-            className="min-h-0 flex-1"
-            bodyClassName="p-4"
-          />
-        </DrawerContent>
-      </Drawer>
-    )
-  }
-
-  return (
+  return isMobile ? (
+    <Drawer open onOpenChange={handleOpenChange}>
+      <DrawerContent className="dish-sheet">
+        <DrawerDescription className="sr-only">{description}</DrawerDescription>
+        <ItemDetailContent {...props} item={item} isMobile />
+      </DrawerContent>
+    </Drawer>
+  ) : (
     <Dialog open onOpenChange={handleOpenChange}>
-      <DialogContent className="flex max-h-[90svh] flex-col gap-0 overflow-hidden p-0 sm:max-w-3xl">
-        <DialogHeader className="max-h-[30dvh] shrink-0 overflow-y-auto border-b px-5 pt-5 pr-12 pb-4">
-          <DialogTitle className="break-words font-serif text-2xl leading-tight tracking-tight">{item.name}</DialogTitle>
-          <DialogDescription>{description}</DialogDescription>
-        </DialogHeader>
-        <ItemDetailContent
-          item={item}
-          quantity={quantity}
-          alreadyInCart={alreadyInCart}
-          editingLineQuantity={editingLineQuantity}
-          optionUnitsInCart={optionUnitsInCart}
-          note={note}
-          selectedOptionIds={selectedOptionIds}
-          currencyFormatter={currencyFormatter}
-          isAdding={isAdding}
-          isEditing={isEditing}
-          onQuantityChange={onQuantityChange}
-          onNoteChange={onNoteChange}
-          onToggleOption={onToggleOption}
-          onOptionQuantityChange={onOptionQuantityChange}
-          onAddToCart={onAddToCart}
-          className="min-h-0 flex-1"
-          bodyClassName="p-5"
-        />
+      <DialogContent className="dish-sheet" showCloseButton={false}>
+        <DialogDescription className="sr-only">{description}</DialogDescription>
+        <ItemDetailContent {...props} item={item} isMobile={false} />
       </DialogContent>
     </Dialog>
   )
@@ -2577,6 +2503,7 @@ function ItemDetailOverlay({
 
 function ItemDetailContent({
   item,
+  categoryName,
   quantity,
   alreadyInCart,
   editingLineQuantity,
@@ -2591,29 +2518,11 @@ function ItemDetailContent({
   onToggleOption,
   onOptionQuantityChange,
   onAddToCart,
-  className,
-  bodyClassName,
-}: {
-  item: PublicMenuItem
-  quantity: number
-  /** How many of this dish the cart already holds, so the stepper can stop at what is left. */
-  alreadyInCart: number
-  editingLineQuantity: number | null
-  /** Lots of each tracked modifier the cart's other lines already commit. */
-  optionUnitsInCart: Map<string, number>
-  note: string
-  selectedOptionIds: string[]
-  currencyFormatter: Intl.NumberFormat
-  isAdding: boolean
-  isEditing: boolean
-  onQuantityChange: (quantity: number) => void
-  onNoteChange: (note: string) => void
-  onToggleOption: (group: PublicMenuOptionGroup, option: PublicMenuOption) => void
-  onOptionQuantityChange: (group: PublicMenuOptionGroup, option: PublicMenuOption, quantity: number) => void
-  onAddToCart: () => Promise<void> | void
-  className?: string
-  bodyClassName?: string
-}) {
+  isMobile,
+}: ItemDetailProps & { isMobile: boolean }) {
+  const Title = isMobile ? DrawerTitle : DialogTitle
+  const Close = isMobile ? DrawerClose : DialogClose
+  const [noteOpen, setNoteOpen] = useState(() => Boolean(note))
   const disabled = item.isSoldOut || !item.isAvailable
   const unavailableLabel = getMenuItemUnavailableLabel(item)
   const optionGroups = getAvailableOptionGroups(item)
@@ -2626,338 +2535,225 @@ function ItemDetailContent({
   )
   // What stays on screen while the panel is shut.
   const allergenSummary = summariseDisclosure(plateDisclosure)
-  const optionSelectionError = getOptionSelectionError(item, selectedOptionIds) ??
-    getOptionStockError(item, selectedOptionIds, quantity, optionUnitsInCart)
   const unitPrice = calculateItemUnitPrice(item, selectedOptionIds)
   const lineTotal = unitPrice * quantity
   // Null when the dish is unlimited. Stops the stepper where the server would refuse anyway, so
   // the ceiling is discovered while choosing rather than at the moment of adding.
   const addableNow = remainingForLine(item.remainingStock, alreadyInCart, editingLineQuantity)
 
+  const stockError = addableNow !== null && quantity > addableNow
+    ? addableNow > 0
+      ? `Reduce the quantity to ${addableNow} or less.`
+      : alreadyInCart > 0
+        ? 'The remaining portions are already in your cart.'
+        : 'No portions available.'
+    : null
+  const selectionError = disabled ? null : stockError ??
+    getOptionSelectionError(item, selectedOptionIds) ??
+    getOptionStockError(item, selectedOptionIds, quantity, optionUnitsInCart)
+
+  const stockLabel = addableNow === null
+    ? 'Choose how many'
+    : isEditing || alreadyInCart === 0
+      ? `${addableNow} available`
+      : `${addableNow} more available`
+
   return (
-    <div className={cn('flex min-h-0 flex-1 flex-col', className)}>
-      <div className={cn('min-h-0 flex-1 overflow-y-auto', bodyClassName)}>
-        <div className="grid gap-4 sm:grid-cols-[200px_minmax(0,1fr)]">
-          <div className="relative aspect-square w-32 self-start justify-self-center overflow-hidden rounded-2xl bg-muted sm:w-full">
-            <DishArtwork url={item.imageUrl} name={item.name} className={cn('size-full object-cover', disabled && 'grayscale')} />
-            {item.isSoldOut ? (
-              <SoldOutImageBadge className="absolute inset-x-4 bottom-4" />
-            ) : (
-              <StockBadge
-                remainingStock={item.remainingStock}
-                isSoldOut={item.isSoldOut}
-                alreadyInCart={alreadyInCart}
-                className="absolute bottom-4 left-4"
-              />
+    <>
+      <div className="dish-sheet-scroll">
+        <header className="dish-intro">
+          <Close asChild>
+            <Button className="dish-dismiss" type="button" variant="ghost" size="icon" aria-label="Close item details">
+              <X />
+            </Button>
+          </Close>
+          <div className="dish-photo">
+            <DishArtwork url={item.imageUrl} name={item.name} className={cn(disabled && 'grayscale')} />
+            {!disabled && alreadyInCart === 0 && (
+              <StockBadge compact remainingStock={item.remainingStock} isSoldOut={item.isSoldOut} className="dish-stock" />
             )}
-            {!item.isAvailable && !item.isSoldOut ? (
-              <Badge className="absolute bottom-4 left-4 rounded-full border bg-background/90 px-3 py-1 shadow-sm" variant="secondary">
-                Unavailable
-              </Badge>
-            ) : null}
           </div>
-
-          <div className="min-w-0 space-y-4">
-            <div className="space-y-3">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <PriceText value={item.price} currencyFormatter={currencyFormatter} variant="detail" />
-                <MenuAvailabilityPill item={item} />
-              </div>
-              {item.description ? (
-                <p className="text-sm leading-6 text-muted-foreground">{item.description}</p>
-              ) : (
-                <p className="text-sm text-muted-foreground">No description provided.</p>
-              )}
+          <div className="dish-heading">
+            {categoryName && <p className="dish-course">{categoryName}</p>}
+            <Title className="dish-title">{item.name}</Title>
+            <div className="dish-base">
+              <PriceText value={item.price} currencyFormatter={currencyFormatter} variant="detail" />
+              {unavailableLabel && <span>{unavailableLabel}</span>}
+            </div>
+          </div>
+          {(item.description || item.servingSize || item.calories != null || getMenuItemTags(item).length > 0) && (
+            <div className="dish-description">
+              {item.description && <p>{item.description}</p>}
               <MenuItemTags item={item} />
-              {(item.servingSize || item.calories != null) ? (
-                <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
-                  {item.servingSize ? <span>Serving: {item.servingSize}</span> : null}
-                  {item.calories != null ? <span>{item.calories} kcal</span> : null}
+              {(item.servingSize || item.calories != null) && (
+                <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs">
+                  {item.servingSize && <span>Serving: {item.servingSize}</span>}
+                  {item.calories != null && <span>{item.calories} kcal</span>}
                 </div>
-              ) : null}
-              {/* Absence of allergen information used to render as nothing at all, which is
-                  indistinguishable from a dish confirmed to contain no allergens — so "not declared"
-                  is still said out loud. The panel folds shut by default because the standing wording
-                  below it, which is the same on every dish, was pushing the price and the options off
-                  a phone screen. The declaration itself does not fold: it is the summary line, on
-                  screen whether the panel is open or not. */}
-              <details className="group rounded-xl border border-amber-300/70 bg-amber-50 text-sm text-amber-950 dark:border-amber-400/25 dark:bg-amber-400/10 dark:text-amber-100">
-                <summary className="flex cursor-pointer list-none items-start gap-2 p-3 [&::-webkit-details-marker]:hidden">
-                  <ShieldAlert className="mt-0.5 size-4 shrink-0" />
-                  <span className="min-w-0 flex-1">
-                    <span className={allergenSummary.declared ? 'font-semibold' : 'font-medium opacity-90'}>
-                      {allergenSummary.headline}
-                    </span>
-                    {plateDisclosure.hasModifierDisclosure ? (
-                      <span className="block text-xs font-semibold">
-                        Some of this comes from the options you selected. Deselecting them removes it.
-                      </span>
-                    ) : null}
-                    <span className="block text-xs opacity-80 group-open:hidden">Allergen details</span>
-                  </span>
-                  <ChevronDown className="mt-0.5 size-4 shrink-0 transition-transform group-open:rotate-180" />
-                </summary>
-                <div className="border-t border-amber-300/60 px-3 py-2.5 dark:border-amber-400/20">
-                  <p className="font-semibold">Contains</p>
-                  <p>{formatAllergenLines(plateDisclosure.allergens) || 'Not declared by the restaurant.'}</p>
-                  <p className="mt-1 font-semibold">May contain</p>
-                  <p>{formatAllergenLines(plateDisclosure.mayContain) || 'Not declared by the restaurant.'}</p>
-                  {plateDisclosure.crossContact.length > 0
-                    ? <p className="mt-1 text-xs">{formatAllergenLines(plateDisclosure.crossContact)}</p>
-                    : <p className="mt-1 text-xs">The restaurant has not described how this dish is prepared or what it shares equipment with.</p>}
-                  <p className="mt-1 text-xs font-medium opacity-90">For a severe allergy, contact the restaurant before ordering. Order notes cannot guarantee prevention of cross-contact.</p>
-                </div>
-              </details>
-              {selectedOptions.length > 0 ? (
-                <div className="flex flex-wrap gap-1.5">
-                  {selectedOptions.map(({ group, option, quantity: optionQuantity }) => (
-                    <Badge key={option.id} variant="secondary" className="h-auto rounded-full px-2 py-1 text-xs">
-                      {group.name}: {option.name}
-                      {optionQuantity > 1 ? ` x${optionQuantity}` : ''}
-                    </Badge>
-                  ))}
-                </div>
-              ) : null}
+              )}
             </div>
+          )}
+        </header>
+        <div className="dish-customise">
+          {/* Keep the declaration (including an unknown status) visible while details are folded. */}
+          <details className="dish-allergens">
+            <summary>
+              <ShieldAlert />
+              <span aria-live="polite">
+                <span className={allergenSummary.declared ? 'font-semibold' : 'font-medium'}>
+                  {allergenSummary.headline}
+                </span>
+                {plateDisclosure.hasModifierDisclosure && (
+                  <span className="block text-xs">Includes allergens from your selected options.</span>
+                )}
+                <span className="sr-only"> Allergen details</span>
+              </span>
+              <ChevronDown />
+            </summary>
+            <div>
+              <p className="font-semibold">Contains</p>
+              <p>{formatAllergenLines(plateDisclosure.allergens) || 'Not declared by the restaurant.'}</p>
+              <p className="mt-1 font-semibold">May contain</p>
+              <p>{formatAllergenLines(plateDisclosure.mayContain) || 'Not declared by the restaurant.'}</p>
+              {plateDisclosure.crossContact.length > 0
+                ? <p className="mt-1">{formatAllergenLines(plateDisclosure.crossContact)}</p>
+                : <p className="mt-1">The restaurant has not described how this dish is prepared or what it shares equipment with.</p>}
+              <p className="mt-1 font-medium">For a severe allergy, contact the restaurant before ordering. Order notes cannot guarantee prevention of cross-contact.</p>
+            </div>
+          </details>
 
-            {optionGroups.length > 0 ? (
-              <div className="space-y-3">
-                {optionGroups.map((group) => {
-                  const selectedInGroup = getSelectedCountInGroup(selectedOptionIds, group)
-                  const maxReached = selectedInGroup >= group.maxSelections
-                  const isSingleChoice = group.maxSelections === 1
+          {optionGroups.map((group) => {
+            const selectedInGroup = getSelectedCountInGroup(selectedOptionIds, group)
+            const maxReached = selectedInGroup >= group.maxSelections
+            const isSingleChoice = group.maxSelections === 1
 
-                  return (
-                    <div key={group.id} className="overflow-hidden rounded-3xl border bg-card shadow-sm">
-                      <div className="border-b bg-muted/20 px-4 py-3">
-                        <div className="flex flex-wrap items-start justify-between gap-3">
-                          <div className="min-w-0">
-                            <p className="font-heading font-semibold leading-tight">{group.name}</p>
-                            <p className="text-xs text-muted-foreground">{getSelectionRule(group)}</p>
-                          </div>
-                          <div className="flex shrink-0 flex-wrap items-center gap-1.5">
-                            <Badge variant="outline" className="rounded-full bg-background/80 text-xs">
-                              {selectedInGroup}/{group.maxSelections} selected
-                            </Badge>
-                            <Badge
-                              variant="outline"
-                              className={cn(
-                                'rounded-full text-xs',
-                                group.isRequired
-                                  ? 'border-amber-300 bg-amber-50 text-amber-900 dark:border-amber-400/30 dark:bg-amber-400/10 dark:text-amber-100'
-                                  : 'bg-background/80 text-muted-foreground',
-                              )}
-                            >
-                              {group.isRequired ? 'Required' : 'Optional'}
-                            </Badge>
-                          </div>
-                        </div>
-                      </div>
-
-                      <div
-                        className="grid gap-2.5 p-3"
-                        role={isSingleChoice ? 'radiogroup' : undefined}
-                        aria-label={isSingleChoice ? group.name : undefined}
-                      >
-                        {group.options.map((option) => {
-                          const selectedQuantity = getOptionQuantity(selectedOptionIds, option.id)
-                          const selected = selectedQuantity > 0
-                          // The recipe rule and the shelf, whichever is lower. Shown and enforced
-                          // here so the stepper stops where the server's refusal would have been.
-                          const optionCeiling = optionPerItemLimit(
-                            option.maxQuantity,
-                            option.remainingStock,
-                            optionUnitsInCart.get(option.id) ?? 0,
-                            quantity,
-                          )
-                          const optionSoldOut = optionCeiling < 1
-                          const optionDisabled = disabled ||
-                            isAdding ||
-                            (!selected && optionSoldOut) ||
-                            (!selected && maxReached && !isSingleChoice)
-                          const canDecrease = selected && !disabled && !isAdding
-                          const canIncrease = !disabled &&
-                            !isAdding &&
-                            selected &&
-                            selectedQuantity < optionCeiling
-
-                          return (
-                            <div
-                              key={option.id}
-                              className={cn(
-                                'relative grid min-h-16 w-full grid-cols-[minmax(0,1fr)_auto] items-center gap-3 overflow-hidden rounded-2xl border bg-background p-3 text-left shadow-sm transition-all',
-                                !selected && !optionDisabled && 'hover:border-primary/30 hover:bg-muted/20 hover:shadow',
-                                selected && 'border-primary/60 bg-primary/[0.07] shadow-md shadow-primary/10 ring-1 ring-primary/10',
-                                optionDisabled && 'cursor-not-allowed opacity-55',
-                              )}
-                            >
-                              {selected ? <span className="absolute inset-y-3 left-0 w-1 rounded-r-full bg-primary" /> : null}
-                              <button
-                                type="button"
-                                className="grid min-w-0 grid-cols-[2rem_minmax(0,1fr)] items-center gap-3 text-left"
-                                disabled={optionDisabled}
-                                role={isSingleChoice ? 'radio' : undefined}
-                                aria-checked={isSingleChoice ? selected : undefined}
-                                aria-pressed={isSingleChoice ? undefined : selected}
-                                onClick={() => onToggleOption(group, option)}
-                              >
-                                <span className={cn(
-                                  'flex size-8 shrink-0 items-center justify-center rounded-full border transition-colors',
-                                  selected
-                                    ? 'border-primary bg-primary text-primary-foreground shadow-sm'
-                                    : 'border-muted-foreground/25 bg-muted/40 text-muted-foreground',
-                                )}>
-                                  {selected ? <Check className="size-4" /> : <Plus className="size-4" />}
-                                </span>
-                                <span className="min-w-0">
-                                  <span className="block text-sm font-semibold wrap-anywhere text-foreground">{option.name}</span>
-                                  {option.maxQuantity > 1 || option.remainingStock != null ? (
-                                    <span
-                                      className={cn(
-                                        'mt-0.5 block text-xs',
-                                        optionSoldOut ? 'font-medium text-destructive' : 'text-muted-foreground',
-                                      )}
-                                      data-testid={`option-limit-${option.id}`}
-                                    >
-                                      {/* The count is the part a customer can act on; "Max 3" beside
-                                          two left would be telling them something untrue. */}
-                                      {option.remainingStock != null
-                                        ? optionSoldOut
-                                          ? 'Sold out'
-                                          : `${optionCeiling} available`
-                                        : `Max ${option.maxQuantity}`}
-                                      {!optionSoldOut && selectedQuantity > 1 ? ` - selected ${selectedQuantity}` : ''}
-                                    </span>
-                                  ) : null}
-                                  {/* On the row itself, so it can be read before selecting rather
-                                      than noticed afterwards in a panel further up. */}
-                                  {describeOptionAllergens(option) ? (
-                                    <span className="mt-0.5 flex items-start gap-1 text-xs font-medium text-amber-800 dark:text-amber-200">
-                                      <ShieldAlert className="mt-0.5 size-3 shrink-0" />
-                                      <span>{describeOptionAllergens(option)}</span>
-                                    </span>
-                                  ) : null}
-                                </span>
-                              </button>
-                              <span className="flex shrink-0 flex-col items-end gap-2 sm:flex-row sm:items-center">
-                                {selected && option.maxQuantity > 1 ? (
-                                  <span className="flex items-center gap-1 rounded-full border bg-background/80 p-0.5 shadow-sm">
-                                    <Button
-                                      type="button"
-                                      variant="ghost"
-                                      size="icon"
-                                      className="size-7"
-                                      disabled={!canDecrease}
-                                      aria-label={`Decrease ${option.name}`}
-                                      onClick={() => onOptionQuantityChange(group, option, selectedQuantity - 1)}
-                                    >
-                                      <Minus className="size-3.5" />
-                                    </Button>
-                                    <span className="min-w-5 text-center text-xs font-semibold text-foreground">
-                                      {selectedQuantity}
-                                    </span>
-                                    <Button
-                                      type="button"
-                                      variant="ghost"
-                                      size="icon"
-                                      className="size-7"
-                                      disabled={!canIncrease}
-                                      aria-label={`Increase ${option.name}`}
-                                      onClick={() => onOptionQuantityChange(group, option, selectedQuantity + 1)}
-                                    >
-                                      <Plus className="size-3.5" />
-                                    </Button>
-                                  </span>
-                                ) : null}
-                                <span
-                                  className={cn(
-                                    'rounded-full px-2.5 py-1 text-xs font-semibold leading-none',
-                                    option.priceAdjustment === 0
-                                      ? 'bg-muted text-muted-foreground'
-                                      : 'bg-amber-50 text-amber-900 ring-1 ring-amber-200/80 dark:bg-amber-400/10 dark:text-amber-100 dark:ring-amber-400/25',
-                                    option.adjustmentType === 2 && 'bg-primary/10 text-primary ring-1 ring-primary/20',
-                                  )}
-                                >
-                                  {getOptionAdjustmentLabel(option, currencyFormatter)}
-                                </span>
-                              </span>
-                            </div>
-                          )
-                        })}
-                      </div>
-                    </div>
-                  )
-                })}
-                {optionSelectionError ? (
-                  <p className="flex items-center gap-1.5 rounded-md border border-destructive/25 bg-destructive/10 px-3 py-2 text-sm text-destructive">
-                    <AlertCircle className="size-4" />
-                    {optionSelectionError}
+            return (
+              <section className="dish-choice-group" key={group.id}>
+                <div className="dish-choice-heading">
+                  <h3>{group.name}</h3>
+                  <p>
+                    {group.isRequired && <strong>Required</strong>}
+                    {getSelectionRule(group)}
+                    <span className="sr-only">, {selectedInGroup} selected</span>
                   </p>
-                ) : null}
-              </div>
-            ) : null}
+                </div>
+                <div
+                  className="dish-options"
+                  role={isSingleChoice ? 'radiogroup' : 'group'}
+                  aria-label={group.name}
+                  aria-required={isSingleChoice ? group.isRequired : undefined}
+                >
+                  {group.options.map((option) => {
+                    const selectedQuantity = getOptionQuantity(selectedOptionIds, option.id)
+                    const selected = selectedQuantity > 0
+                    // The recipe rule and the shelf, whichever is lower. Shown and enforced
+                    // here so the stepper stops where the server's refusal would have been.
+                    const held = optionUnitsInCart.get(option.id) ?? 0
+                    const optionCeiling = optionPerItemLimit(option.maxQuantity, option.remainingStock, held, quantity)
+                    const optionSoldOut = optionCeiling < 1
+                    const left = option.remainingStock == null ? null : Math.max(0, option.remainingStock - held)
+                    const limit = left === null ? `Max ${option.maxQuantity}`
+                      : !optionSoldOut ? `${optionCeiling} available`
+                      : left > 0 ? `Only ${left} left`
+                      : held > 0 ? 'Already in cart' : 'Sold out'
+                    const optionDisabled = disabled ||
+                      isAdding ||
+                      (!selected && optionSoldOut) ||
+                      (!selected && maxReached && !isSingleChoice)
+                    const canDecrease = selected && !disabled && !isAdding
+                    const canIncrease = !disabled &&
+                      !isAdding &&
+                      selected &&
+                      selectedQuantity < optionCeiling
 
-            <div className="rounded-2xl border bg-card p-3.5 shadow-sm">
-              <div className="mb-2 flex items-center justify-between gap-3">
-                <p className="text-sm font-semibold">Quantity</p>
-                <span
-                  className={cn(
-                    'text-xs',
-                    addableNow !== null && quantity >= addableNow ? 'font-medium text-rose-600 dark:text-rose-400' : 'text-muted-foreground',
-                  )}
-                >
-                  {addableNow === null
-                    ? 'Choose how many'
-                    // "More" is only true while adding. An edit sets the whole line, so the number is
-                    // what this line may hold, not what may be added on top of it.
-                    : isEditing
-                      ? `${addableNow} available`
-                      : alreadyInCart > 0
-                        ? `${addableNow} more available`
-                        : `${addableNow} available`}
-                </span>
-              </div>
-              <div className="flex w-fit items-center gap-2 rounded-full border bg-muted/20 p-1">
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon"
-                  aria-label="Decrease quantity"
-                  className="size-9"
-                  disabled={disabled || quantity <= 1 || isAdding}
-                  onClick={() => onQuantityChange(Math.max(1, quantity - 1))}
-                >
-                  <Minus className="size-4" />
-                </Button>
-                <span className="w-10 text-center text-base font-semibold">{quantity}</span>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon"
-                  aria-label="Increase quantity"
-                  className="size-9"
-                  disabled={disabled || isAdding || (addableNow !== null && quantity >= addableNow)}
-                  onClick={() => onQuantityChange(quantity + 1)}
-                >
-                  <Plus className="size-4" />
-                </Button>
-              </div>
-            </div>
+                    const allergenNote = describeOptionAllergens(option)
+                    const adjustment = getOptionAdjustmentLabel(option, currencyFormatter)
 
-            <div className="space-y-2 rounded-2xl border bg-card p-3.5 shadow-sm">
-              <div className="flex items-center justify-between gap-3">
-                <label className="text-sm font-medium" htmlFor="customer-item-note">
-                  Item note
-                </label>
-                <span className="text-xs text-muted-foreground">
-                  {note.length}/{itemNoteMaxLength}
-                </span>
-              </div>
+                    return (
+                      <div key={option.id} className={cn('dish-option', selected && 'is-selected')}>
+                        <button
+                          type="button"
+                          className="dish-option-select"
+                          disabled={optionDisabled}
+                          role={isSingleChoice ? 'radio' : undefined}
+                          aria-checked={isSingleChoice ? selected : undefined}
+                          aria-pressed={isSingleChoice ? undefined : selected}
+                          tabIndex={isSingleChoice && selectedInGroup > 0 && !selected ? -1 : undefined}
+                          onKeyDown={isSingleChoice ? moveDishChoice : undefined}
+                          onClick={() => onToggleOption(group, option)}
+                        >
+                          <span className="dish-tick" aria-hidden="true">{selected && <Check />}</span>
+                          <span className="dish-option-copy">
+                            <span>{option.name}</span>
+                            {(option.maxQuantity > 1 || option.remainingStock != null) && (
+                              <span
+                                className={optionSoldOut ? 'text-destructive' : 'text-muted-foreground'}
+                                data-testid={`option-limit-${option.id}`}
+                              >
+                                {limit}
+                                {!optionSoldOut && selectedQuantity > 1 ? ` - selected ${selectedQuantity}` : ''}
+                              </span>
+                            )}
+                            {allergenNote && (
+                              <span className="dish-option-allergens">
+                                <ShieldAlert />
+                                <span>{allergenNote}</span>
+                              </span>
+                            )}
+                          </span>
+                          {adjustment && (
+                            <span className={cn('dish-adjustment', option.priceAdjustment === 0 && 'included')}>
+                              {adjustment}
+                            </span>
+                          )}
+                        </button>
+                        {selected && option.maxQuantity > 1 && (
+                          <div className="dish-stepper" role="group" aria-label={option.name}>
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="icon"
+                              disabled={!canDecrease}
+                              aria-label={`Decrease ${option.name}`}
+                              onClick={() => onOptionQuantityChange(group, option, selectedQuantity - 1)}
+                            >
+                              <Minus />
+                            </Button>
+                            <span>{selectedQuantity}</span>
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="icon"
+                              disabled={!canIncrease}
+                              aria-label={`Increase ${option.name}`}
+                              onClick={() => onOptionQuantityChange(group, option, selectedQuantity + 1)}
+                            >
+                              <Plus />
+                            </Button>
+                          </div>
+                        )}
+                      </div>
+                    )
+                  })}
+                </div>
+              </section>
+            )
+          })}
+
+          <details className="dish-note" open={noteOpen} onToggle={(event) => setNoteOpen(event.currentTarget.open)}>
+            <summary>
+              <Pencil />
+              <span>{note ? 'Item note' : 'Add an item note'}</span>
+              <span>{noteOpen || note ? `${note.length}/${itemNoteMaxLength}` : 'Optional'}</span>
+              <ChevronDown />
+            </summary>
+            <div>
+              <label className="sr-only" htmlFor="customer-item-note">Item note</label>
               <Textarea
                 id="customer-item-note"
                 value={note}
                 maxLength={itemNoteMaxLength}
-                rows={3}
+                rows={2}
                 placeholder="Less spicy, no onion, sauce on the side..."
                 disabled={isAdding || disabled}
                 onChange={(event) => onNoteChange(event.target.value)}
@@ -2971,31 +2767,73 @@ function ItemDetailContent({
                 onNoteChange={onNoteChange}
               />
             </div>
-          </div>
+          </details>
         </div>
       </div>
 
-      <div className="shrink-0 border-t bg-card px-4 pt-3 pb-[max(.75rem,env(safe-area-inset-bottom))] sm:px-5">
+      <div className="dish-actions">
+        {selectionError && (
+          <p className="dish-validation" role="alert">
+            <AlertCircle />
+            {selectionError}
+          </p>
+        )}
+        <div className="dish-quantity">
+          <div className="dish-stepper" role="group" aria-label="Quantity">
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              aria-label="Decrease quantity"
+              disabled={disabled || quantity <= 1 || isAdding}
+              onClick={() => onQuantityChange(Math.max(1, quantity - 1))}
+            >
+              <Minus />
+            </Button>
+            <span>{quantity}</span>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              aria-label="Increase quantity"
+              disabled={disabled || isAdding || (addableNow !== null && quantity >= addableNow)}
+              onClick={() => onQuantityChange(quantity + 1)}
+            >
+              <Plus />
+            </Button>
+          </div>
+          <span className={cn(addableNow === null && 'sr-only', addableNow !== null && quantity > addableNow && 'at-limit')}>
+            {stockLabel}
+          </span>
+        </div>
         <Button
           type="button"
-          className="min-h-12 w-full rounded-xl text-base whitespace-normal"
-          disabled={disabled || isAdding || Boolean(optionSelectionError)}
+          className="dish-submit"
+          disabled={disabled || isAdding || Boolean(selectionError)}
           onClick={() => void onAddToCart()}
         >
-          {isAdding ? (
-            <Loader2 className="size-4 animate-spin" />
-          ) : disabled ? (
-            <MinusCircle className="size-4" />
-          ) : isEditing ? (
-            <Check className="size-4" />
-          ) : (
-            <ShoppingBag className="size-4" />
-          )}
-          {unavailableLabel ?? `${isEditing ? 'Save changes' : 'Add'} ${currencyFormatter.format(lineTotal)}`}
+          <span>
+            {isAdding ? <Loader2 className="animate-spin" /> : disabled ? <MinusCircle /> : isEditing ? <Check /> : <ShoppingBag />}
+            {unavailableLabel ?? (isEditing ? 'Save changes' : 'Add to cart')}
+          </span>
+          {!disabled && <span aria-live="polite">{currencyFormatter.format(lineTotal)}</span>}
         </Button>
       </div>
-    </div>
+    </>
   )
+}
+
+function moveDishChoice(event: React.KeyboardEvent<HTMLButtonElement>) {
+  const direction = { ArrowLeft: -1, ArrowUp: -1, ArrowRight: 1, ArrowDown: 1 }[event.key]
+  if (!direction) return
+  const group = event.currentTarget.closest('[role="radiogroup"]')
+  if (!group) return
+  event.preventDefault()
+  const choices = Array.from(group.querySelectorAll<HTMLButtonElement>('[role="radio"]:enabled'))
+  if (choices.length < 2) return
+  const next = choices[(choices.indexOf(event.currentTarget) + direction + choices.length) % choices.length]
+  next.focus()
+  if (next.getAttribute('aria-checked') !== 'true') next.click()
 }
 
 function MenuItemTags({ item, compact = false }: { item: PublicMenuItem; compact?: boolean }) {
@@ -3015,7 +2853,7 @@ function MenuItemTags({ item, compact = false }: { item: PublicMenuItem; compact
           className={cn(
             'h-auto rounded-full bg-background/80 px-2 py-0.5 text-[11px] font-medium',
             tag.tone === 'accent' && 'border-primary/25 bg-primary/10 text-primary',
-            tag.tone === 'warning' && 'border-orange-300 bg-orange-50 text-orange-900 dark:border-orange-400/30 dark:bg-orange-400/10 dark:text-orange-100',
+            tag.tone === 'warning' && 'border-orange-300 bg-orange-50 text-orange-900',
           )}
         >
           {tag.icon === 'sparkles' ? <Sparkles className="size-3" /> : null}
@@ -3432,7 +3270,7 @@ export function CartSummaryBar({
               ) : null}
 
               {hasUnorderableItems ? (
-                <div className="flex gap-2 rounded-xl border border-amber-300/70 bg-amber-50 p-3 text-sm text-amber-950 dark:border-amber-400/25 dark:bg-amber-400/10 dark:text-amber-100">
+                <div className="flex gap-2 rounded-xl border border-amber-300/70 bg-amber-50 p-3 text-sm text-amber-950">
                   <ShieldAlert className="mt-0.5 size-4 shrink-0" />
                   <div>
                     <p className="font-semibold">
@@ -3836,7 +3674,7 @@ function CartSummaryLine({
                 className={cn(
                   'shrink-0 rounded-full px-2.5 py-0.5 text-xs font-semibold',
                   item.isSoldOut
-                    ? 'border-amber-200 bg-amber-50 text-amber-900 shadow-sm shadow-amber-900/5 dark:border-amber-400/30 dark:bg-amber-400/10 dark:text-amber-100'
+                    ? 'border-amber-200 bg-amber-50 text-amber-900 shadow-sm shadow-amber-900/5'
                     : 'border-muted-foreground/20 bg-muted/70 text-muted-foreground',
                 )}
               >
@@ -3942,7 +3780,7 @@ function CartSummaryLine({
                         'shrink-0 text-[11px] font-semibold',
                         cartOption.priceAdjustmentSnapshot === 0
                           ? 'text-muted-foreground'
-                          : 'text-amber-800 dark:text-amber-200',
+                          : 'text-amber-800',
                       )}
                     >
                       {formatCartOptionPriceAdjustment(cartOption, currencyFormatter)}
@@ -4060,7 +3898,6 @@ function PublicOrderTypeChooser({
       <div className="order-chooser-content">
         <header className="menu-topbar">
           <BrandLogo />
-          <ThemePicker />
         </header>
         <div className="venue-banner">
           <RestaurantCover url={context.restaurant.imageUrl} />
@@ -4071,7 +3908,7 @@ function PublicOrderTypeChooser({
         </div>
         <h2>{orderingUnavailable ? 'Ordering is currently unavailable' : 'How would you like to order?'}</h2>
         {orderingUnavailable ? (
-          <Card className="rounded-lg border-amber-200 bg-amber-50 text-amber-950 dark:border-amber-400/25 dark:bg-amber-400/10 dark:text-amber-50">
+          <Card className="rounded-lg border-amber-200 bg-amber-50 text-amber-950">
             <CardContent className="flex gap-3 p-4">
               <AlertCircle className="mt-0.5 size-5 shrink-0" />
               <div>
@@ -4207,7 +4044,6 @@ function SoldOutImageBadge({ className, compact = false }: { className?: string;
     <div
       className={cn(
         'pointer-events-none flex items-center justify-center gap-1.5 rounded-full border border-amber-200/80 bg-amber-50/95 px-3 py-1.5 text-xs font-semibold uppercase tracking-wide text-amber-950 shadow-lg shadow-amber-950/10 backdrop-blur',
-        'dark:border-amber-400/30 dark:bg-amber-400/15 dark:text-amber-100',
         compact && 'w-fit px-2.5 py-1 text-[10px] leading-none tracking-[0.14em] shadow-md',
         className,
       )}
@@ -4257,8 +4093,8 @@ function StockBadge({
     <div
       className={cn(
         'pointer-events-none flex w-fit items-center justify-center gap-1.5 whitespace-nowrap rounded-full border px-3 py-1.5 text-xs font-semibold uppercase tracking-wide shadow-lg backdrop-blur',
-        low && 'border-rose-200/80 bg-rose-50/95 text-rose-950 shadow-rose-950/10 dark:border-rose-400/30 dark:bg-rose-400/15 dark:text-rose-100',
-        held && 'border-primary/25 bg-primary/10 text-primary shadow-primary/10 dark:bg-primary/20',
+        low && 'border-rose-200/80 bg-rose-50/95 text-rose-950 shadow-rose-950/10',
+        held && 'border-primary/25 bg-emerald-50/95 text-primary shadow-primary/10',
         !low && !held && 'border-border/70 bg-background/90 text-foreground/80 shadow-foreground/5',
         compact && 'px-2.5 py-1 text-[10px] leading-none tracking-[0.14em] shadow-md',
         className,
@@ -4282,39 +4118,6 @@ function StockBadge({
       </span>
       <span className="sr-only">{stock.srLabel}</span>
     </div>
-  )
-}
-
-function MenuAvailabilityPill({ item }: { item: MenuAvailabilityState }) {
-  const unavailableLabel = getMenuItemUnavailableLabel(item)
-
-  if (!unavailableLabel) {
-    return (
-      <Badge
-        variant="outline"
-        className="rounded-full border-emerald-200 bg-emerald-50 px-3 py-1 text-emerald-800 dark:border-emerald-400/30 dark:bg-emerald-400/10 dark:text-emerald-100"
-      >
-        Available
-      </Badge>
-    )
-  }
-
-  if (item.isSoldOut) {
-    return (
-      <Badge
-        variant="outline"
-        className="rounded-full border-amber-200 bg-amber-50 px-3 py-1 font-semibold text-amber-900 dark:border-amber-400/30 dark:bg-amber-400/10 dark:text-amber-100"
-      >
-        <MinusCircle className="size-3.5" />
-        {unavailableLabel}
-      </Badge>
-    )
-  }
-
-  return (
-    <Badge variant="secondary" className="rounded-full px-3 py-1">
-      {unavailableLabel}
-    </Badge>
   )
 }
 

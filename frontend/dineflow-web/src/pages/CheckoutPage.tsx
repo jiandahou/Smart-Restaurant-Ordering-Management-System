@@ -1,6 +1,5 @@
 import '../styles/checkout.css'
 import { BrandLogo } from '@/components/BrandLogo'
-import { ThemePicker } from '@/components/ThemePicker'
 import { useEffect, useState } from 'react'
 import { Navigate, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { AlertCircle, ArrowLeft, Banknote, CheckCircle, CreditCard, Loader2, Receipt, ShoppingBag, Utensils } from 'lucide-react'
@@ -226,7 +225,6 @@ export function CheckoutPage() {
     <>
       <header className="checkout-header">
         <BrandLogo />
-        <ThemePicker />
       </header>
       <div className="checkout-heading">
         <h1>{restaurantName}</h1>

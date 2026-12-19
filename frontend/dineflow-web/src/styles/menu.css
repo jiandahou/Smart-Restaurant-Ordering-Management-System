@@ -207,8 +207,6 @@
 
 .dish-thumbnail img { width: 100%; height: 100%; object-fit: cover; }
 .dish-thumbnail .dish-stock { position: absolute; bottom: .375rem; left: .375rem; max-width: calc(100% - .75rem); white-space: normal; letter-spacing: .03em; }
-.dark .dish-thumbnail .dish-stock { background: var(--card); }
-
 .dish-details {
   align-self: stretch;
   display: flex;

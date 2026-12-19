@@ -10,7 +10,7 @@ const refundStatusLabels: Record<AdminPaymentRefundStatus, string> = {
 }
 
 const refundStatusClasses: Partial<Record<AdminPaymentRefundStatus, string>> = {
-  Succeeded: 'border-emerald-300 bg-emerald-100 text-emerald-800 dark:border-emerald-800 dark:bg-emerald-950 dark:text-emerald-200',
+  Succeeded: 'border-emerald-300 bg-emerald-100 text-emerald-800',
 }
 
 function formatPaymentAmount(amountCents: number, currencyCode?: string | null) {
@@ -94,7 +94,7 @@ export function PaymentRefundHistory({
                     </div>
                   ))}
                   {refund.unattributedAmountCents > 0 && (
-                    <div className="flex justify-between gap-3 text-amber-700 dark:text-amber-300">
+                    <div className="flex justify-between gap-3 text-amber-700">
                       <span>General / unattributed adjustment</span>
                       <span>{formatPaymentAmount(refund.unattributedAmountCents, refund.currency || currency)}</span>
                     </div>

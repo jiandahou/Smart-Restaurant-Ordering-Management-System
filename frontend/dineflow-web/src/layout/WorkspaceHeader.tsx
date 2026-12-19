@@ -9,7 +9,6 @@ import { useAuth } from '../auth/AuthContext'
 import { BrandLogo } from '../components/BrandLogo'
 import { DemoIdentitySwitcher } from '../components/DemoIdentitySwitcher'
 import { OperationalNotificationButton, type OperationalNotice } from '../components/OperationalNotificationCenter'
-import { ThemePicker } from '../components/ThemePicker'
 import { Avatar, AvatarFallback, AvatarImage } from '../components/ui/avatar'
 import { Button } from '../components/ui/button'
 import { Popover, PopoverContent, PopoverTrigger } from '../components/ui/popover'
@@ -46,7 +45,7 @@ function ConnectionCheck() {
 }
 
 function AccountMenu({ role }: { role: string }) {
-  const { user, token, logout } = useAuth()
+  const { user, token, logout, hasAnyRole } = useAuth()
   const navigate = useNavigate()
   const [open, setOpen] = useState(false)
   const close = () => setOpen(false)
@@ -77,10 +76,16 @@ function AccountMenu({ role }: { role: string }) {
             {user?.email && <span>{user.email}</span>}
             <span>{role}</span>
           </div>
-          <div className="account-theme"><ThemePicker /></div>
+        </div>
+        <div className="account-palette">
+          <span>Appearance</span>
+          <strong><i aria-hidden="true" />Classic</strong>
         </div>
         <DemoIdentitySwitcher />
         <nav className="account-links" aria-label="Account">
+          {hasAnyRole(['PlatformOwner']) && (
+            <Link to="/admin#primary-restaurant" onClick={close}><Store /> Primary restaurant</Link>
+          )}
           <NavLink to="/my-orders" onClick={close}><ShoppingBag /> My orders</NavLink>
           {token ? (
             <NavLink to="/me" onClick={close}><UserRound /> Profile</NavLink>
@@ -114,16 +119,20 @@ function AccountMenu({ role }: { role: string }) {
 function ServiceControls() {
   const printing = useRestaurantPrinting()
   const failedJobs = printing.printJobs.failedCount + printing.printJobs.deadLetterCount
+  const stationName = printing.printRestaurants.find(({ id }) => id === printing.activeRestaurantId)?.name
   const autoAccept = (
     <label title={printing.activeRestaurantId
-      ? 'Pay-at-counter orders are accepted immediately. Online orders are accepted after payment.'
-      : 'Select a restaurant to control automatic acceptance'}
+      ? `${stationName ? stationName + ' · ' : ''}Pay-at-counter orders are accepted immediately. Online orders are accepted after payment.`
+      : 'Select a restaurant in printer settings to control automatic acceptance'}
     >
-      Auto accept
+      <span>
+        Auto accept
+        {printing.isPlatformOwner && <small>{stationName || 'Set print restaurant'}</small>}
+      </span>
       <Switch
         checked={printing.autoAcceptOrders}
         disabled={!printing.activeRestaurantId || printing.autoAcceptUpdating}
-        aria-label="Automatically accept eligible new orders"
+        aria-label={stationName ? `Automatically accept eligible new orders at ${stationName}` : 'Automatically accept eligible new orders'}
         onCheckedChange={(checked) => void printing.setAutoAcceptOrders(checked)}
       />
     </label>
@@ -149,7 +158,12 @@ function ServiceControls() {
             <BellRing /> Unaccepted order alert
             <Switch checked={printing.overdueAlertEnabled} onCheckedChange={() => void printing.toggleOverdueAlert()} />
           </label>
-          {!printing.activeRestaurantId && <small>Select a restaurant to control automatic acceptance.</small>}
+          {printing.isPlatformOwner && (
+            <small>
+              {stationName ? `Auto accept applies to ${stationName}. ` : ''}
+              Choose the restaurant in Printer settings under Kitchen.
+            </small>
+          )}
         </PopoverContent>
       </Popover>
       <Button
@@ -207,7 +221,6 @@ export function WorkspaceHeader({ consoleAccess, notices }: { consoleAccess: boo
               <OperationalNotificationButton notices={notices} />
             </>
           )}
-          <div className="workspace-theme"><ThemePicker /></div>
           <AccountMenu role={role} />
         </div>
       </div>

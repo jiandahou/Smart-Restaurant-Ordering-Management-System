@@ -1,7 +1,6 @@
 import { ArrowLeft } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { BrandLogo } from '../components/BrandLogo'
-import { ThemePicker } from '../components/ThemePicker'
 import { Button } from '../components/ui/button'
 import '../styles/auth.css'
 
@@ -27,7 +26,6 @@ export function AuthLayout({ children, onBack, compact }: AuthLayoutProps) {
               <ArrowLeft /> Back
             </Button>
           )}
-          {!compact && <ThemePicker />}
         </div>
         {children}
       </div>

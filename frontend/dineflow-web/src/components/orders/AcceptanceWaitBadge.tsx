@@ -52,7 +52,7 @@ export function AcceptanceWaitBadge({
         overdue
           ? 'border-destructive/40 bg-destructive/10 text-destructive'
           : urgency === 'approaching'
-            ? 'border-amber-400 bg-amber-100 text-amber-900 dark:border-amber-700 dark:bg-amber-950 dark:text-amber-100'
+            ? 'border-amber-400 bg-amber-100 text-amber-900'
             : 'text-muted-foreground',
         className,
       )}

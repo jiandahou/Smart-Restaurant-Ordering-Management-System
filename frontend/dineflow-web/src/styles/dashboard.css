@@ -14,6 +14,40 @@
   overflow-wrap: anywhere;
 }
 
+.dashboard-primary {
+  scroll-margin-top: calc(var(--header-height) + var(--offline-height, 0px) + 2rem);
+  display: flex;
+  flex: 1 0 100%;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: .875rem 1.25rem;
+}
+
+.dashboard-primary:not(:only-child) {
+  padding-bottom: 1rem;
+  border-bottom: 1px solid var(--border);
+}
+
+.dashboard-primary-label { display: flex; flex: 1 1 21rem; align-items: center; gap: .85rem; }
+.dashboard-primary-label > span { display: grid; place-items: center; flex: none; width: 2.625rem; height: 2.625rem; border-radius: .875rem; color: var(--primary); background: var(--secondary); }
+.dashboard-primary-label h2 { font: 750 1rem/1.3 var(--display); letter-spacing: -.02em; }
+.dashboard-primary-label p { margin-top: .2rem; color: var(--muted-foreground); font-size: .8125rem; }
+.dashboard-primary .restaurant-combobox-trigger {
+  flex: 1 1 18rem;
+  max-width: 26rem;
+  height: auto;
+  min-height: 2.75rem;
+  border-color: color-mix(in srgb, var(--primary) 42%, var(--border));
+  border-radius: .75rem;
+  font-weight: 650;
+}
+.dashboard-primary .restaurant-combobox-trigger span { white-space: normal; overflow-wrap: anywhere; }
+.dashboard-primary .restaurant-combobox-trigger svg { color: var(--primary); }
+@media (max-width: 52rem) {
+  .dashboard-primary .restaurant-combobox-trigger { max-width: 100%; }
+}
+
 .dashboard-service-status :is(.restaurant-status-banner, .restaurant-pause-control) {
   margin: 0;
   padding: 0;
@@ -136,3 +170,12 @@
   .dashboard-service-status .restaurant-pause-actions button { width: 100%; }
   .dashboard-card-actions > [data-slot='button'], .dashboard-card-footer > [data-slot='button'] { min-height: 2.5rem; }
 }
+
+.restaurant-combobox-compact {
+  width: min(calc(100vw - 2rem), max(21rem, var(--radix-popover-trigger-width)));
+  padding: .25rem;
+  border-radius: 1rem;
+}
+.restaurant-combobox-compact [data-slot="command-item"] { padding: .675rem .75rem; border-radius: .625rem; }
+.restaurant-combobox-compact .restaurant-combobox-option strong { overflow-wrap: anywhere; white-space: normal; }
+.restaurant-combobox-compact [data-checked="true"] { color: var(--primary); background: var(--secondary); }

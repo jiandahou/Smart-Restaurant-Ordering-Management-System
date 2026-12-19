@@ -201,12 +201,22 @@
 .service-accept { padding: 0 1rem 0 0; margin-right: .25rem; border-right: 1px solid var(--border); }
 .service-accept label { gap: .625rem; font-size: .813rem; color: var(--foreground); font-weight: 540; }
 .service-accept label, .service-settings label { cursor: pointer; }
-.service-accept-compact, .workspace-mobile-brand, .account-theme { display: none; }
+.service-accept-compact, .workspace-mobile-brand { display: none; }
 .service-settings { padding: 1rem; gap: .25rem; max-width: calc(100vw - 1.5rem); }
 .service-settings label { min-height: 2.75rem; gap: .625rem; font-size: .85rem; }
 .service-settings svg, .account-links svg, .customer-nav svg { width: 1.075rem; height: 1.075rem; flex: none; }
 .service-settings [data-slot='switch'] { margin-left: auto; }
-.service-settings small { color: var(--muted-foreground); }
+.service-settings small { color: var(--muted-foreground); overflow-wrap: anywhere; }
+.service-accept label small, .service-accept-compact label small {
+  display: block;
+  max-width: 10rem;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--muted-foreground);
+  font-size: .75rem;
+  font-weight: 450;
+}
 .workspace-actions .account-trigger {
   height: 2.75rem;
   padding: .375rem .5rem;
@@ -232,7 +242,10 @@
 .account-summary { display: flex; gap: .75rem; align-items: center; padding: .5rem .25rem .875rem; border-bottom: 1px solid var(--border); }
 .account-summary > div:first-of-type { min-width: 0; overflow-wrap: anywhere; }
 .account-summary > div > span { display: block; color: var(--muted-foreground); font-size: .8rem; }
-.account-theme { margin-left: auto; }
+.account-palette, .account-palette strong { display: flex; align-items: center; gap: .625rem; }
+.account-palette { justify-content: space-between; padding: .75rem .375rem; border-bottom: 1px solid var(--border); color: var(--muted-foreground); font-size: .8125rem; }
+.account-palette strong { color: var(--foreground); font-weight: 600; }
+.account-palette i { width: 1.125rem; height: 1.125rem; border-radius: 50%; background: linear-gradient(135deg, var(--pine) 50%, var(--butter) 50%); }
 .account-links { display: grid; gap: 2px; }
 .account-links > *, .customer-nav a {
   display: flex;
@@ -283,8 +296,8 @@
   .workspace-actions .account-trigger { padding: .25rem; margin-right: -.25rem; }
   .workspace-topbar [data-size='icon'] { width: 2.5rem; height: 2.5rem; }
   .workspace-topbar .brand-logo { font-size: 1.2rem; }
-  .customer-nav, .service-accept, .workspace-theme { display: none; }
-  .service-accept-compact, .account-theme { display: block; }
+  .customer-nav, .service-accept { display: none; }
+  .service-accept-compact { display: block; }
 }
 
 @media (max-width: 370px) {

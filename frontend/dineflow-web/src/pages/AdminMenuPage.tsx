@@ -2343,7 +2343,7 @@ function CategoryMenuSection({
                     {hasNoAllergenDeclaration(item) ? (
                       <Badge
                         variant="outline"
-                        className="border-amber-400/60 text-amber-800 dark:text-amber-200"
+                        className="border-amber-400/60 text-amber-800"
                         title="Customers are shown that no allergen information has been declared for this item."
                       >
                         No allergen info

@@ -33,10 +33,10 @@ export function PrinterReadinessPanel({
 
   const state = readiness?.state ?? 'unknown'
   const tone = state === 'ready'
-    ? 'border-emerald-400/60 bg-emerald-50 text-emerald-900 dark:border-emerald-700/60 dark:bg-emerald-950/40 dark:text-emerald-100'
+    ? 'border-emerald-400/60 bg-emerald-50 text-emerald-900'
     : state === 'unreachable'
       ? 'border-destructive/40 bg-destructive/10 text-destructive'
-      : 'border-amber-400/60 bg-amber-50 text-amber-900 dark:border-amber-700/60 dark:bg-amber-950/40 dark:text-amber-100'
+      : 'border-amber-400/60 bg-amber-50 text-amber-900'
 
   const Icon = state === 'ready' ? CircleCheck : state === 'unreachable' ? TriangleAlert : CircleHelp
   const headline = state === 'ready'

@@ -764,7 +764,7 @@ export function MyOrdersPage() {
                 ) : null}
 
                 {awaitingAcceptance ? (
-                  <p className="rounded-md border border-amber-300/60 bg-amber-50 px-3 py-2 text-sm text-amber-950 dark:border-amber-500/25 dark:bg-amber-400/10 dark:text-amber-100">
+                  <p className="rounded-md border border-amber-300/60 bg-amber-50 px-3 py-2 text-sm text-amber-950">
                     {showCancelForRefund
                       ? 'Your payment went through, but the restaurant has not accepted this order yet. You can cancel it now and be refunded in full.'
                       : 'Your payment went through. The restaurant has not accepted the order yet — if it stays this way you will be able to cancel it for a full refund.'}

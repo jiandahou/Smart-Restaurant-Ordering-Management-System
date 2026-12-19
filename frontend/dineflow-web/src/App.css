@@ -907,109 +907,6 @@
   background: color-mix(in oklab, var(--brand-primary-soft) 40%, var(--panel-bg));
 }
 
-.staff-printer-dialog {
-  max-width: min(720px, calc(100vw - 28px));
-  max-height: calc(100vh - 28px);
-  max-height: calc(100dvh - 28px);
-  grid-template-rows: auto minmax(0, 1fr) auto;
-  overflow: hidden;
-}
-
-.staff-printer-settings {
-  display: grid;
-  /* A grid with no declared columns gets one auto column, and an auto column is sized to its
-     max-content — the longest unbreakable run inside it, regardless of how narrow the box is. The
-     print-task list holds order numbers and printer error sentences long enough to push that past
-     700px, so the panel simply grew and its contents ran out past the dialog edge. minmax(0, 1fr)
-     ties the column to the box and lets the text wrap instead. */
-  grid-template-columns: minmax(0, 1fr);
-  gap: 14px;
-  min-height: 0;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  scrollbar-gutter: stable;
-  -webkit-overflow-scrolling: touch;
-  padding-right: 4px;
-}
-
-.staff-printer-grid {
-  display: grid;
-  grid-template-columns: minmax(0, 1.1fr) minmax(0, 0.8fr) auto;
-  align-items: end;
-  gap: 10px;
-}
-
-.staff-printer-field {
-  min-width: 0;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 6px;
-}
-
-.staff-printer-field > span,
-.staff-printer-switch > span {
-  color: var(--muted-foreground);
-  font-size: 12px;
-  font-weight: 800;
-}
-
-.staff-printer-switch {
-  min-height: 40px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  padding: 0 11px;
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  background: var(--panel-bg);
-}
-
-.staff-printer-route-grid {
-  display: grid;
-  gap: 10px;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-}
-
-.staff-printer-route-card {
-  min-width: 0;
-  display: grid;
-  /* min-width above only lets the card itself be squeezed; without this its single auto column
-     still measures to max-content and pushes the card open from the inside. */
-  grid-template-columns: minmax(0, 1fr);
-  gap: 10px;
-  padding: 12px;
-  border: 1px solid color-mix(in oklab, var(--border) 86%, transparent);
-  border-radius: 12px;
-  background: color-mix(in oklab, var(--panel-bg) 92%, var(--subtle));
-}
-
-.staff-printer-route-card.active {
-  border-color: color-mix(in oklab, var(--brand-primary) 44%, var(--border));
-  background:
-    radial-gradient(circle at top right, color-mix(in oklab, var(--brand-primary-soft) 44%, transparent), transparent 72%),
-    var(--panel-bg);
-}
-
-.staff-printer-route-card header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-}
-
-.staff-printer-route-card header strong {
-  min-width: 0;
-  color: var(--text-h);
-  font-size: 14px;
-}
-
-.staff-printer-usb-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px;
-}
-
 .staff-order-signal-badge {
   height: 26px;
   border-radius: 999px;
@@ -1043,10 +940,6 @@
   border-color: rgba(168, 85, 247, 0.45);
   background: rgba(168, 85, 247, 0.1);
   color: #7e22ce;
-}
-
-.dark .staff-order-counter-badge {
-  color: #dabaff;
 }
 
 .staff-order-pickup-badge {
@@ -4541,10 +4434,6 @@ button.menu-metric[aria-pressed='true'] strong { color: inherit; }
   overflow-wrap: anywhere;
 }
 
-.dark .info-row-value {
-  color: #fff;
-}
-
 .identity-line {
   display: flex;
   min-width: 0;
@@ -5057,10 +4946,6 @@ button.menu-metric[aria-pressed='true'] strong { color: inherit; }
     border-color 160ms ease,
     color 160ms ease,
     background-color 160ms ease;
-}
-
-.dark .security-expand-indicator {
-  color: var(--text-h);
 }
 
 .mfa-trigger:hover .security-expand-indicator,
@@ -7350,11 +7235,6 @@ button.menu-metric[aria-pressed='true'] strong { color: inherit; }
 .json-hl-null { color: oklch(0.55 0.15 24); }
 .json-hl-num  { color: oklch(0.45 0.18 265); }
 
-.dark .json-hl-str  { color: oklch(0.72 0.13 142); }
-.dark .json-hl-bool { color: oklch(0.78 0.14 58); }
-.dark .json-hl-null { color: oklch(0.70 0.12 22); }
-.dark .json-hl-num  { color: oklch(0.72 0.15 265); }
-
 .refund-requests-table {
   min-width: 1120px;
 }
@@ -9468,12 +9348,6 @@ button.menu-metric[aria-pressed='true'] strong { color: inherit; }
 
   .staff-kitchen-card-header {
     align-items: flex-start;
-  }
-
-  .staff-printer-grid,
-  .staff-printer-route-grid,
-  .staff-printer-usb-grid {
-    grid-template-columns: 1fr;
   }
 
   .staff-orders-toolbar {
@@ -11799,7 +11673,7 @@ button.menu-metric[aria-pressed='true'] strong { color: inherit; }
 /* Receipt / tax invoice document. Shared by the front counter print and the customer's own
    order page, so both hand over an identical document. Hidden on screen unless a surface opts
    in with .receipt-print-visible; body.printing-receipt reveals it for window.print(). The
-   paper colours are deliberately fixed in both themes — this is a facsimile of the docket. */
+   paper colours are deliberately fixed — this is a facsimile of the docket. */
 .receipt-print {
   display: none;
   color: #000;

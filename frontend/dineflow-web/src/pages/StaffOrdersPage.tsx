@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { AlertCircle, Bluetooth, Cable, CalendarClock, CheckCircle2, ChefHat, CircleHelp, Clock3, Copy, CreditCard, Download, ListChecks, Loader2, Printer, RefreshCw, Search, ShieldAlert, ShieldCheck, ShieldOff, ShoppingBag, Trash2, Usb, UserRound, Utensils, X, Undo2 } from 'lucide-react'
+import { AlertCircle, Bluetooth, Cable, CalendarClock, CheckCircle2, ChefHat, ChevronDown, CircleHelp, Clock3, Copy, CreditCard, Download, ListChecks, Loader2, Printer, RefreshCw, ReceiptText, RotateCcw, Scissors, Volume2, Monitor, Check, Search, ShieldAlert, ShieldCheck, ShieldOff, ShoppingBag, Usb, UserRound, Utensils, X, Undo2 } from 'lucide-react'
 import { motion } from 'motion/react'
 import { toast } from 'sonner'
 import {
@@ -99,6 +99,8 @@ import {
   type ThermalPrinterMode,
   type ThermalPrinterSettings,
 } from '@/lib/thermalPrinter'
+import { ClearPrintQueue, PaperChoice, TicketPreview } from '@/components/printing/PrinterSetup'
+import '../styles/printer.css'
 import { PrinterReadinessPanel } from '@/components/printing/PrinterReadinessPanel'
 import type { PrinterReadiness } from '@/lib/thermalPrinter'
 import { formatServiceCode } from '@/lib/serviceCode'
@@ -636,7 +638,7 @@ export function StaffOrdersPage() {
       </header>
       <div className="staff-order-workspace">
         {isPlatformOwner && !printing.activeRestaurantId ? (
-          <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-300 bg-amber-50 p-3 text-amber-900 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-100">
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-300 bg-amber-50 p-3 text-amber-900">
             <span className="flex items-center gap-2 text-sm">
               <AlertCircle className="size-4 shrink-0" />
               Automatic printing is paused because this print station is not assigned to a restaurant.
@@ -675,7 +677,7 @@ export function StaffOrdersPage() {
           </div>
         ) : null}
         {printStationLeaseHeld ? (
-          <div className="mb-3 flex items-center gap-2 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-100">
+          <div className="mb-3 flex items-center gap-2 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
             <AlertCircle className="size-4 shrink-0" />
             Another tab or computer currently owns this print station. This page is standing by to prevent duplicate tickets.
           </div>
@@ -1327,7 +1329,7 @@ export function StaffOrdersPage() {
 function ConnectionTestBadge({ status }: { status: ConnectionTestStatus }) {
   if (status === 'testing') {
     return (
-      <Badge role="status" aria-live="polite" variant="outline" className="border-amber-300 bg-amber-50 text-amber-800 dark:border-amber-700 dark:bg-amber-950/40 dark:text-amber-200">
+      <Badge role="status" aria-live="polite" variant="outline" className="border-amber-300 bg-amber-50 text-amber-800">
         <RefreshCw className="animate-spin" />
         Testing…
       </Badge>
@@ -1336,7 +1338,7 @@ function ConnectionTestBadge({ status }: { status: ConnectionTestStatus }) {
 
   if (status === 'succeeded') {
     return (
-      <Badge role="status" aria-live="polite" variant="outline" className="border-emerald-300 bg-emerald-50 text-emerald-800 dark:border-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-200">
+      <Badge role="status" aria-live="polite" variant="outline" className="border-emerald-300 bg-emerald-50 text-emerald-800">
         <CheckCircle2 />
         Passed
       </Badge>
@@ -1450,7 +1452,10 @@ export function PrinterSettingsDialog({
       setPrinterArea('kitchen')
       setPrintTasksOpen(true)
       onPrintTasksShown()
-      printTasksRef.current?.scrollIntoView({ block: 'center', behavior: 'smooth' })
+      requestAnimationFrame(() => printTasksRef.current?.scrollIntoView({
+        block: 'center',
+        behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth',
+      }))
     }, 0)
 
     return () => window.clearTimeout(timer)
@@ -1863,14 +1868,14 @@ export function PrinterSettingsDialog({
 
   // Recovery tool for the classic spooler pile-up: cancel jobs that queued while
   // the printer was down, so bringing it back does not burst out stale tickets.
-  // `allPrinters` clears every OS queue (used from Browser mode, where the page
+  // Omitting the printer clears every OS queue (used from Browser mode, where the page
   // has no idea which printer the OS sent jobs to and cannot touch the spooler
   // itself); otherwise just the selected QZ printer. Both go through QZ Tray, so
   // when QZ is not installed we fall back to Windows manual instructions.
-  const clearQueue = useCallback(async (allPrinters = false) => {
+  const clearQueue = useCallback(async (printerName?: string) => {
     setClearingQueue(true)
     try {
-      await clearQzPrinterQueue(allPrinters ? undefined : qzPrinterNameRef.current)
+      await clearQzPrinterQueue(printerName)
       toast.success('Print queue cleared', {
         description: 'Stale queued tickets were cancelled. Safe to bring the printer back now.',
       })
@@ -2038,147 +2043,115 @@ export function PrinterSettingsDialog({
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="staff-printer-dialog">
-        <DialogHeader>
-          <DialogTitle>Printer settings</DialogTitle>
-          <DialogDescription>
-            Configure separate printers for kitchen tickets and front counter receipts.
-          </DialogDescription>
+        <DialogHeader className="printer-title">
+          <span className="printer-mark" aria-hidden="true"><Printer /></span>
+          <div>
+            <DialogTitle>Printer settings</DialogTitle>
+            <DialogDescription>Choose where kitchen tickets and counter receipts print.</DialogDescription>
+          </div>
         </DialogHeader>
+        <Tabs
+          className="printer-stations"
+          value={printerArea}
+          onValueChange={(value) => setPrinterArea(value as 'kitchen' | 'front-counter')}
+        >
+          <TabsList aria-label="Print station">
+            <TabsTrigger id="print-kitchen" value="kitchen" aria-controls="printer-options">
+              <ChefHat aria-hidden="true" /> Kitchen
+            </TabsTrigger>
+            <TabsTrigger id="print-front-counter" value="front-counter" aria-controls="printer-options">
+              <ReceiptText aria-hidden="true" /> Front counter
+            </TabsTrigger>
+          </TabsList>
+        </Tabs>
 
-        <div className="staff-printer-settings">
-          <Tabs
-            value={printerArea}
-            // Deliberately no reset: each area keeps its own recorded result, and looking at the
-            // other tab is not a statement about this printer.
-            onValueChange={(value) => setPrinterArea(value as 'kitchen' | 'front-counter')}
-          >
-            <TabsList className="grid w-full grid-cols-2" aria-label="Print station">
-              <TabsTrigger id="print-kitchen" value="kitchen" aria-controls="printer-options">Kitchen</TabsTrigger>
-              <TabsTrigger id="print-front-counter" value="front-counter" aria-controls="printer-options">Front counter</TabsTrigger>
-            </TabsList>
-          </Tabs>
-
-          {showPrintRestaurantSelector && printerArea === 'kitchen' ? (
-            <div className="space-y-2 rounded-lg border bg-muted/20 p-3">
-              <div className="staff-printer-field">
-                <span>Print restaurant</span>
-                <Select
-                  value={activePrintRestaurantId}
-                  onValueChange={(restaurantId) => onPrintRestaurantChange?.(restaurantId)}
-                >
-                  <SelectTrigger aria-label="Restaurant used for automatic printing">
-                    <SelectValue placeholder="Select a restaurant" />
-                  </SelectTrigger>
-                  <SelectContent position="popper">
-                    {printRestaurants.map((restaurant) => (
-                      <SelectItem key={restaurant.id} value={restaurant.id}>
-                        {restaurant.name}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-              {!activePrintRestaurantId ? (
-                <div className="flex items-start gap-2 rounded-md border border-amber-300 bg-amber-50 p-2.5 text-xs text-amber-900 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-100">
-                  <AlertCircle className="mt-0.5 size-3.5 shrink-0" />
-                  Select the restaurant served by this printer before enabling automatic printing.
+        <div
+          key={printerArea}
+          className="staff-printer-settings"
+          id="printer-options"
+          role="tabpanel"
+          aria-labelledby={`print-${printerArea}`}
+          tabIndex={0}
+        >
+          <div className="printer-setup">
+            <div className="printer-preferences">
+              {showPrintRestaurantSelector && printerArea === 'kitchen' && (
+                <div className="staff-printer-field printer-restaurant">
+                  <span>Print restaurant</span>
+                  <Select
+                    value={activePrintRestaurantId ?? ''}
+                    onValueChange={(restaurantId) => onPrintRestaurantChange?.(restaurantId)}
+                  >
+                    <SelectTrigger aria-label="Restaurant used for automatic printing" aria-describedby="station-scope">
+                      <SelectValue placeholder="Select a restaurant" />
+                    </SelectTrigger>
+                    <SelectContent position="popper">
+                      {printRestaurants.map((restaurant) => (
+                        <SelectItem key={restaurant.id} value={restaurant.id}>{restaurant.name}</SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                  <p id="station-scope">
+                    {activePrintRestaurantId
+                      ? 'This station’s automatic printing and Auto accept switch apply to this restaurant.'
+                      : 'Choose a restaurant to use automatic printing and Auto accept.'}
+                  </p>
                 </div>
-              ) : null}
-            </div>
-          ) : null}
+              )}
 
-          <div className="staff-printer-grid" id="printer-options" role="tabpanel" aria-labelledby={`print-${printerArea}`}>
-            <div className="staff-printer-field">
-              <span>Route</span>
-              <Select
-                value={settings.mode}
-                onValueChange={(value) => {
-                  onSettingsChange({ mode: value as ThermalPrinterMode })
-                }}
-              >
-                <SelectTrigger aria-label={`${printerArea === 'kitchen' ? 'Kitchen' : 'Front counter'} printer route`}>
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent position="popper">
-                  <SelectItem value="browser">Browser print</SelectItem>
-                  <SelectItem value="qz-tray">QZ Tray</SelectItem>
-                  <SelectItem value="web-serial">Web Serial</SelectItem>
-                  <SelectItem value="web-usb">WebUSB</SelectItem>
-                  <SelectItem value="web-bluetooth">Web Bluetooth (BLE)</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
+              <div className="staff-printer-grid">
+                <div className="staff-printer-field">
+                  <span>Print method</span>
+                  <Select value={settings.mode} onValueChange={(value) => onSettingsChange({ mode: value as ThermalPrinterMode })}>
+                    <SelectTrigger aria-label={`${printerArea === 'kitchen' ? 'Kitchen' : 'Front counter'} printer route`}>
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent position="popper">
+                      <SelectItem value="browser"><Monitor /> Browser print</SelectItem>
+                      <SelectItem value="qz-tray"><Printer /> QZ Tray</SelectItem>
+                      <SelectItem value="web-serial"><Cable /> Web Serial</SelectItem>
+                      <SelectItem value="web-usb"><Usb /> WebUSB</SelectItem>
+                      <SelectItem value="web-bluetooth"><Bluetooth /> Web Bluetooth (BLE)</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+                <PaperChoice value={settings.paperWidth} onChange={(paperWidth) => onSettingsChange({ paperWidth })} />
+              </div>
 
-            <div className="staff-printer-field">
-              <span>Paper</span>
-              <Select
-                value={settings.paperWidth}
-                onValueChange={(value) => onSettingsChange({ paperWidth: value as ThermalPaperWidth })}
-              >
-                <SelectTrigger aria-label="Thermal paper width">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent position="popper">
-                  <SelectItem value="80mm">80mm</SelectItem>
-                  <SelectItem value="58mm">58mm</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
+              <div className="printer-toggles">
+                <label className="staff-printer-switch">
+                  <Scissors aria-hidden="true" />
+                  <span>Cut paper</span>
+                  <Switch checked={settings.cutPaper} onCheckedChange={(cutPaper) => onSettingsChange({ cutPaper })} />
+                </label>
+                <label className="staff-printer-switch">
+                  <Volume2 aria-hidden="true" />
+                  <span>Beep on print</span>
+                  <Switch checked={settings.beepOnPrint} onCheckedChange={(beepOnPrint) => onSettingsChange({ beepOnPrint })} />
+                </label>
+              </div>
 
+              {settings.mode === 'browser' && (
+                <div className="printer-browser-info">
+                  <p>Your system print dialog will open for each {printerArea === 'kitchen' ? 'ticket' : 'receipt'}. For silent printing, choose a direct connection.</p>
+                  <details>
+                    <summary>Print queue</summary>
+                    <p>Use QZ Tray to cancel stuck jobs on all Windows printers on this device.</p>
+                    <ClearPrintQueue busy={clearingQueue} onConfirm={() => void clearQueue()} />
+                  </details>
+                </div>
+              )}
+            </div>
+            <TicketPreview kitchen={printerArea === 'kitchen'} width={settings.paperWidth} cut={settings.cutPaper} />
           </div>
-
-          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-            <label className="staff-printer-switch">
-              <span>Cut paper</span>
-              <Switch
-                checked={settings.cutPaper}
-                onCheckedChange={(checked) => onSettingsChange({ cutPaper: checked })}
-              />
-            </label>
-
-            <label className="staff-printer-switch">
-              <span>Beep on print</span>
-              <Switch
-                checked={settings.beepOnPrint}
-                onCheckedChange={(checked) => onSettingsChange({ beepOnPrint: checked })}
-              />
-            </label>
-          </div>
-
-          {settings.mode === 'browser' ? (
-            <section className="staff-printer-route-card active">
-              <header>
-                <strong>Browser print</strong>
-              </header>
-              <p className="text-[0.7rem] leading-snug text-muted-foreground">
-                Prints through the system print dialog — works with any installed printer, but shows a dialog for
-                every ticket. Pick another route for silent printing.
-              </p>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                className="self-start"
-                onClick={() => void clearQueue(true)}
-                disabled={clearingQueue}
-              >
-                <Trash2 size={14} className={cn(clearingQueue && 'animate-pulse')} />
-                Clear print queue
-              </Button>
-              <p className="text-[0.7rem] leading-snug text-muted-foreground">
-                Cancels stale jobs stuck in every printer's Windows queue (needs QZ Tray installed). Use it before
-                bringing a recovered printer back so it does not spew a backlog.
-              </p>
-            </section>
-          ) : null}
 
           {settings.mode === 'qz-tray' ? (
-            <section className="staff-printer-route-card active">
+            <section className="staff-printer-route-card">
               <header>
                 <div className="flex min-w-0 items-center gap-2.5">
                   <strong>QZ Tray</strong>
                   {printerArea === 'kitchen' ? (
-                    <label className="flex cursor-pointer items-center gap-1.5 text-[0.68rem] font-medium text-muted-foreground">
+                    <label className="flex cursor-pointer items-center gap-1.5 text-xs font-medium text-muted-foreground">
                       <span>Auto-print</span>
                       <Switch
                         size="sm"
@@ -2222,7 +2195,7 @@ export function PrinterSettingsDialog({
                       Download QZ Tray
                     </a>
                   </Button>
-                  <p className="text-[0.7rem] leading-snug text-muted-foreground">
+                  <p className="text-xs leading-relaxed text-muted-foreground">
                     QZ Tray is a small desktop app for silent printing. Install and launch it, then use the refresh
                     button above to connect. If QZ is running but remains unavailable in Edge/Chrome, open this
                     site's permissions and allow <strong>Local network access</strong>, then reload.
@@ -2273,7 +2246,7 @@ export function PrinterSettingsDialog({
                 </div>
 
                 {settings.qzTargetType === 'printer' ? (
-                  <div className="staff-printer-field lg:justify-items-end">
+                  <div className="staff-printer-field">
                     <span>Printer name</span>
                     {qzPrinterOptions.length > 0 ? (
                       <Select
@@ -2313,7 +2286,7 @@ export function PrinterSettingsDialog({
                                     <span
                                       className={cn(
                                         'truncate text-xs text-muted-foreground',
-                                        printer.isVirtual && 'text-amber-700 dark:text-amber-400',
+                                        printer.isVirtual && 'text-amber-700',
                                       )}
                                     >
                                       {connectionLabel}
@@ -2327,6 +2300,7 @@ export function PrinterSettingsDialog({
                       </Select>
                     ) : (
                       <Input
+                        aria-label="Printer name"
                         value={settings.qzPrinterName}
                         placeholder={qzPrintersLoading ? 'Detecting printers…' : 'Epson TM-T88VI'}
                         onChange={(event) => {
@@ -2335,23 +2309,17 @@ export function PrinterSettingsDialog({
                         }}
                       />
                     )}
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      className="justify-self-start lg:justify-self-end"
-                      onClick={() => void clearQueue()}
-                      disabled={clearingQueue}
-                    >
-                      <Trash2 size={14} className={cn(clearingQueue && 'animate-pulse')} />
-                      Clear queue
-                    </Button>
+                    <ClearPrintQueue
+                      printer={settings.qzPrinterName}
+                      busy={clearingQueue}
+                      onConfirm={() => void clearQueue(settings.qzPrinterName)}
+                    />
                   </div>
                 ) : null}
               </div>
 
               {settings.qzTargetType === 'printer' ? (
-                <p className="text-[0.7rem] leading-snug text-muted-foreground">
+                <p className="text-xs leading-relaxed text-muted-foreground">
                   Prints via the OS print queue. If jobs piled up while the printer was down, Clear queue cancels
                   them before you bring it back.
                 </p>
@@ -2363,6 +2331,7 @@ export function PrinterSettingsDialog({
                     <div className="staff-printer-field">
                       <span>Printer IP</span>
                       <Input
+                        aria-label="Printer IP"
                         value={settings.qzNetworkHost}
                         placeholder={qzHostSubnet ? `${qzHostSubnet}50` : '192.168.1.50'}
                         onChange={(event) => {
@@ -2374,6 +2343,7 @@ export function PrinterSettingsDialog({
                     <div className="staff-printer-field">
                       <span>Port</span>
                       <Input
+                        aria-label="Port"
                         type="number"
                         inputMode="numeric"
                         min={1}
@@ -2409,7 +2379,7 @@ export function PrinterSettingsDialog({
                       </button>
                     ) : null}
                   </div>
-                  <p className="text-[0.7rem] leading-snug text-muted-foreground">
+                  <p className="text-xs leading-relaxed text-muted-foreground">
                     RAW network printing straight to the printer — no Windows driver needed. Give the printer a fixed
                     IP on the router first, then Test connection to confirm it answers on port {settings.qzNetworkPort || 9100}.
                   </p>
@@ -2445,6 +2415,7 @@ export function PrinterSettingsDialog({
                         </Select>
                       ) : (
                         <Input
+                          aria-label="COM port"
                           className="w-32"
                           value={settings.qzSerialPort}
                           placeholder="COM4"
@@ -2467,7 +2438,7 @@ export function PrinterSettingsDialog({
                       <ConnectionTestBadge status={qzSerialTestStatus} />
                     </div>
                   </div>
-                  <p className="text-[0.7rem] leading-snug text-muted-foreground">
+                  <p className="text-xs leading-relaxed text-muted-foreground">
                     QZ keeps the connection open between prints (one dial-up, no per-print beep/reconnect) — best
                     route for Bluetooth printers. Baud rate: {settings.serialBaudRate}.
                   </p>
@@ -2506,15 +2477,17 @@ export function PrinterSettingsDialog({
 
               {/* Sits directly under the connection controls, because "connected" is the status
                   people were reading as "will print" — this is the one that answers that. */}
-              <PrinterReadinessPanel
-                readiness={printerReadiness}
-                lastSuccessfulPrintAt={lastSuccessfulPrintAt}
-                onRecheck={onCheckPrinterReadiness}
-              />
+              {printerArea === 'kitchen' && (
+                <PrinterReadinessPanel
+                  readiness={printerReadiness}
+                  lastSuccessfulPrintAt={lastSuccessfulPrintAt}
+                  onRecheck={onCheckPrinterReadiness}
+                />
+              )}
 
               {printerArea === 'kitchen' && settings.autoPrintNewOrders ? (
-                <div className="flex flex-col items-start gap-2 rounded-md border border-amber-300/70 bg-amber-50/70 p-2 dark:border-amber-700/70 dark:bg-amber-950/30">
-                  <p className="text-[0.7rem] leading-snug text-amber-800 dark:text-amber-200">
+                <div className="flex flex-col items-start gap-2 rounded-md border border-amber-300/70 bg-amber-50/70 p-2">
+                  <p className="text-xs leading-relaxed text-amber-800">
                     <strong>{backgroundBrowser.browserLabel}:</strong> {backgroundBrowser.notice}
                     {backgroundBrowser.settingsPath ? (
                       <> Add <strong>{window.location.origin}</strong> under {backgroundBrowser.settingsPath}.</>
@@ -2533,85 +2506,86 @@ export function PrinterSettingsDialog({
               ) : null}
 
               {printerArea === 'kitchen' ? (
-                <details
-                  ref={printTasksRef}
-                  open={printTasksOpen}
-                  onToggle={(event) => setPrintTasksOpen(event.currentTarget.open)}
-                  className="rounded-md border border-border bg-background/60 p-2"
-                >
-                  <summary className="flex cursor-pointer list-none items-center justify-between gap-3 text-xs font-medium">
-                    <span className="flex items-center gap-2">
-                      <ListChecks size={14} />
-                      Print tasks
-                      {printJobs.pendingCount > 0 ? (
-                        <Badge variant="secondary">{printJobs.pendingCount} waiting</Badge>
-                      ) : null}
-                      {printJobs.failedCount + printJobs.deadLetterCount > 0 ? (
-                        <Badge variant="destructive">
-                          {printJobs.failedCount + printJobs.deadLetterCount} failed
-                        </Badge>
-                      ) : null}
-                    </span>
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="icon-sm"
-                      aria-label="Refresh print tasks"
-                      onClick={(event) => {
-                        event.preventDefault()
-                        onRefreshPrintJobs()
-                      }}
-                      disabled={printJobsLoading}
-                    >
-                      <RefreshCw size={14} className={cn(printJobsLoading && 'animate-spin')} />
-                    </Button>
-                  </summary>
-                  <div className="mt-2 max-h-52 space-y-1.5 overflow-y-auto">
-                    {printJobs.jobs.length === 0 ? (
-                      <p className="text-[0.7rem] text-muted-foreground">No print jobs recorded for this restaurant.</p>
-                    ) : orderedPrintJobs.map((job) => (
-                      <div
-                        key={job.id}
-                        className="flex items-start justify-between gap-2 rounded-md border border-border/70 px-2 py-1.5"
-                      >
-                        <div className="min-w-0">
-                          <div className="flex flex-wrap items-center gap-1.5 text-xs">
-                            <strong>{job.order.orderNumber}</strong>
-                            <Badge
-                              variant={
-                                job.state === 'Completed'
-                                  ? 'secondary'
-                                  : job.state === 'Failed' || job.state === 'DeadLetter'
-                                    ? 'destructive'
-                                    : 'outline'
-                              }
-                            >
-                              {job.state}
-                            </Badge>
-                            <span className="text-muted-foreground">attempt {job.attempts}</span>
-                          </div>
-                          {job.lastError || job.lastStatusDetail ? (
-                            <p className="mt-0.5 truncate text-[0.68rem] text-muted-foreground" title={job.lastError ?? job.lastStatusDetail ?? undefined}>
-                              {job.lastError ?? job.lastStatusDetail}
-                            </p>
-                          ) : null}
-                          {/* Which machine, and when. "A ticket failed" is not an errand until
-                              somebody knows where to walk and whether it is still relevant. */}
-                          <p className="mt-0.5 text-[0.68rem] text-muted-foreground">
-                            {job.printerName || job.stationName || 'No printer claimed it'}
-                            {' · '}
-                            {formatDateTime(job.updatedAt)}
-                          </p>
-                        </div>
-                        {job.state === 'Failed' || job.state === 'DeadLetter' ? (
-                          <Button type="button" variant="outline" size="sm" onClick={() => onRetryPrintJob(job.id)}>
-                            Retry
-                          </Button>
+                <div className="relative">
+                  <details
+                    ref={printTasksRef}
+                    open={printTasksOpen}
+                    onToggle={(event) => setPrintTasksOpen(event.currentTarget.open)}
+                    className="group"
+                  >
+                    <summary className="flex cursor-pointer min-h-8 list-none items-center justify-between gap-3 pr-11 text-sm font-semibold">
+                      <span className="flex flex-wrap items-center gap-2">
+                        <ListChecks size={14} />
+                        Print tasks
+                        {printJobs.pendingCount > 0 ? (
+                          <Badge variant="secondary">{printJobs.pendingCount} waiting</Badge>
                         ) : null}
-                      </div>
-                    ))}
-                  </div>
-                </details>
+                        {printJobs.failedCount + printJobs.deadLetterCount > 0 ? (
+                          <Badge variant="destructive">
+                            {printJobs.failedCount + printJobs.deadLetterCount} failed
+                          </Badge>
+                        ) : null}
+                      </span>
+                      <ChevronDown className="size-4 transition-transform group-open:rotate-180" />
+                    </summary>
+                    <div className="mt-2 max-h-52 space-y-1.5 overflow-y-auto">
+                      {printJobs.jobs.length === 0 ? (
+                        <p className="text-[0.7rem] text-muted-foreground">No print jobs recorded for this restaurant.</p>
+                      ) : orderedPrintJobs.map((job) => (
+                        <div
+                          key={job.id}
+                          className="flex items-start justify-between gap-2 rounded-md border border-border/70 px-2 py-1.5"
+                        >
+                          <div className="min-w-0">
+                            <div className="flex flex-wrap items-center gap-1.5 text-xs">
+                              <strong>{job.order.orderNumber}</strong>
+                              <Badge
+                                variant={
+                                  job.state === 'Completed'
+                                    ? 'secondary'
+                                    : job.state === 'Failed' || job.state === 'DeadLetter'
+                                      ? 'destructive'
+                                      : 'outline'
+                                }
+                              >
+                                {job.state}
+                              </Badge>
+                              <span className="text-muted-foreground">attempt {job.attempts}</span>
+                            </div>
+                            {job.lastError || job.lastStatusDetail ? (
+                              <p className="mt-0.5 wrap-anywhere text-xs text-muted-foreground" title={job.lastError ?? job.lastStatusDetail ?? undefined}>
+                                {job.lastError ?? job.lastStatusDetail}
+                              </p>
+                            ) : null}
+                            {/* Which machine, and when. "A ticket failed" is not an errand until
+                                somebody knows where to walk and whether it is still relevant. */}
+                            <p className="mt-0.5 text-xs text-muted-foreground">
+                              {job.printerName || job.stationName || 'No printer claimed it'}
+                              {' · '}
+                              {formatDateTime(job.updatedAt)}
+                            </p>
+                          </div>
+                          {job.state === 'Failed' || job.state === 'DeadLetter' ? (
+                            <Button type="button" variant="outline" size="sm" onClick={() => onRetryPrintJob(job.id)}>
+                              Retry
+                            </Button>
+                          ) : null}
+                        </div>
+                      ))}
+                    </div>
+                  </details>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    className="absolute top-3 right-3"
+                    aria-label="Refresh print tasks"
+                    onClick={onRefreshPrintJobs}
+                    disabled={printJobsLoading}
+                  >
+                    <RefreshCw className={cn(printJobsLoading && 'animate-spin')} />
+                  </Button>
+                </div>
               ) : null}
 
               <div className="flex flex-wrap items-center gap-2 border-t border-border pt-2">
@@ -2624,7 +2598,7 @@ export function PrinterSettingsDialog({
                   <Download size={14} />
                   Download diagnostics
                 </Button>
-                <p className="text-[0.7rem] leading-snug text-muted-foreground">
+                <p className="text-xs leading-relaxed text-muted-foreground">
                   Saves the latest connection checks, queue timing, print results, failures and auto-print retries as JSON.
                 </p>
               </div>
@@ -2663,7 +2637,7 @@ export function PrinterSettingsDialog({
                     Download override.crt
                   </Button>
                 )}
-                <p className="text-[0.7rem] leading-snug text-muted-foreground">
+                <p className="text-xs leading-relaxed text-muted-foreground">
                   {qzTrustSupported
                     ? 'Pick the QZ Tray install folder (e.g. D:\\QZ tray) when asked, then restart QZ Tray. Install stops the security prompt on this machine; Remove undoes it.'
                     : 'Place the downloaded override.crt in the QZ Tray install folder, then restart QZ Tray.'}
@@ -2674,7 +2648,7 @@ export function PrinterSettingsDialog({
           ) : null}
 
           {settings.mode === 'web-serial' ? (
-            <section className="staff-printer-route-card active">
+            <section className="staff-printer-route-card">
               <header>
                 <strong>Web Serial</strong>
               </header>
@@ -2702,7 +2676,7 @@ export function PrinterSettingsDialog({
                   </Button>
                   <ConnectionTestBadge status={webSerialTestStatus} />
                 </div>
-                <span className="text-[0.7rem] leading-snug text-muted-foreground">
+                <span className="text-xs leading-relaxed text-muted-foreground">
                   {serialPortLabel
                     ? `Selected: ${serialPortLabel}`
                     : 'Grant a port once — the connection then stays open between prints. Bluetooth printers paired with Windows appear as COM ports (pick the outgoing one).'}
@@ -2713,7 +2687,6 @@ export function PrinterSettingsDialog({
                 <Select
                   value={String(settings.serialBaudRate)}
                   onValueChange={(value) => {
-                    setTestingTransport(null)
                     setTestingTransport(null)
                     onSettingsChange({ serialBaudRate: Number(value) })
                   }}
@@ -2733,7 +2706,7 @@ export function PrinterSettingsDialog({
                   </SelectContent>
                 </Select>
               </div>
-              <p className="text-[0.7rem] leading-snug text-muted-foreground">
+              <p className="text-xs leading-relaxed text-muted-foreground">
                 Only matters for real RS-232 serial cables (must match the printer's DIP switches). Bluetooth and USB
                 ports ignore it — leave 9600.
               </p>
@@ -2741,7 +2714,7 @@ export function PrinterSettingsDialog({
           ) : null}
 
           {settings.mode === 'web-usb' ? (
-            <section className="staff-printer-route-card active">
+            <section className="staff-printer-route-card">
               <header>
                 <strong>WebUSB</strong>
               </header>
@@ -2769,7 +2742,7 @@ export function PrinterSettingsDialog({
                   </Button>
                   <ConnectionTestBadge status={webUsbTestStatus} />
                 </div>
-                <span className="text-[0.7rem] leading-snug text-muted-foreground">
+                <span className="text-xs leading-relaxed text-muted-foreground">
                   {usbDeviceLabel
                     ? `Selected: ${usbDeviceLabel}`
                     : 'Pick your printer from the browser list — IDs below fill in automatically. For driver-free USB devices; if Windows holds the device, use QZ Tray instead.'}
@@ -2779,6 +2752,7 @@ export function PrinterSettingsDialog({
                 <div className="staff-printer-field">
                   <span>Vendor ID</span>
                   <Input
+                    aria-label="Vendor ID"
                     value={settings.usbVendorId}
                     placeholder="0x04b8"
                     onChange={(event) => {
@@ -2790,6 +2764,7 @@ export function PrinterSettingsDialog({
                 <div className="staff-printer-field">
                   <span>Product ID</span>
                   <Input
+                    aria-label="Product ID"
                     value={settings.usbProductId}
                     placeholder="optional"
                     onChange={(event) => {
@@ -2801,6 +2776,7 @@ export function PrinterSettingsDialog({
                 <div className="staff-printer-field">
                   <span>Interface</span>
                   <Input
+                    aria-label="Interface"
                     type="number"
                     inputMode="numeric"
                     min={0}
@@ -2814,6 +2790,7 @@ export function PrinterSettingsDialog({
                 <div className="staff-printer-field">
                   <span>Endpoint</span>
                   <Input
+                    aria-label="Endpoint"
                     type="number"
                     inputMode="numeric"
                     min={1}
@@ -2829,7 +2806,7 @@ export function PrinterSettingsDialog({
           ) : null}
 
           {settings.mode === 'web-bluetooth' ? (
-            <section className="staff-printer-route-card active">
+            <section className="staff-printer-route-card">
               <header>
                 <strong>Web Bluetooth</strong>
               </header>
@@ -2844,12 +2821,12 @@ export function PrinterSettingsDialog({
                   {bleSelecting ? <RefreshCw size={14} className="animate-spin" /> : <Bluetooth size={14} />}
                   Select printer
                 </Button>
-                <span className="text-[0.7rem] leading-snug text-muted-foreground">
+                <span className="text-xs leading-relaxed text-muted-foreground">
                   {settings.bleDeviceName
                     ? `Selected: ${settings.bleDeviceName}`
                     : 'For printers with a BLE mode (dual-mode modules). Connection is discovered automatically and stays open.'}
                 </span>
-                <span className="text-[0.7rem] leading-snug text-muted-foreground">
+                <span className="text-xs leading-relaxed text-muted-foreground">
                   BLE is slower than serial/USB (a ticket takes a few seconds). Chrome/Edge only; not available on iOS.
                 </span>
               </div>
@@ -2857,16 +2834,13 @@ export function PrinterSettingsDialog({
           ) : null}
         </div>
 
-        <DialogFooter>
-          <Button
-            type="button"
-            variant="outline"
-            onClick={() => onSettingsChange(defaultThermalPrinterSettings)}
-          >
-            Reset
+        <DialogFooter className="printer-footer">
+          <Button type="button" variant="ghost" onClick={() => onSettingsChange(defaultThermalPrinterSettings)}>
+            <RotateCcw aria-hidden="true" /> Reset
           </Button>
+          <span>Changes apply on this device</span>
           <Button type="button" onClick={() => onOpenChange(false)}>
-            Done
+            <Check aria-hidden="true" /> Done
           </Button>
         </DialogFooter>
       </DialogContent>

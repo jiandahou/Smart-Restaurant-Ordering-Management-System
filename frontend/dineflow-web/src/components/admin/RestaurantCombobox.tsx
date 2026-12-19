@@ -19,6 +19,7 @@ type RestaurantComboboxProps = Omit<ComponentProps<typeof Button>, 'value' | 'on
   loading?: boolean
   placeholder?: string
   loadingText?: string
+  compact?: boolean
   onValueChange: (value: string) => void
 }
 
@@ -30,6 +31,7 @@ export function RestaurantCombobox({
   placeholder = 'Select restaurant',
   loadingText = 'Loading restaurants...',
   className,
+  compact = false,
   onValueChange,
   ...buttonProps
 }: RestaurantComboboxProps) {
@@ -62,8 +64,12 @@ export function RestaurantCombobox({
           {loading ? <Loader2 size={16} className="spinner" /> : <ChevronsUpDown size={16} />}
         </Button>
       </PopoverTrigger>
-      <PopoverContent aria-label="Choose a restaurant" className="restaurant-combobox-content" align="start">
-        <Command>
+      <PopoverContent
+        aria-label="Choose a restaurant"
+        className={cn('restaurant-combobox-content', compact && 'restaurant-combobox-compact')}
+        align={compact ? 'end' : 'start'}
+      >
+        <Command label="Search restaurants">
           <CommandInput placeholder="Search restaurants..." />
           <CommandList>
             <CommandEmpty>No restaurants found.</CommandEmpty>
@@ -81,7 +87,7 @@ export function RestaurantCombobox({
                   <div className="restaurant-combobox-option">
                     <strong>{restaurant.name}</strong>
                     <span>{restaurant.address}</span>
-                    <code>{restaurant.id}</code>
+                    {(!compact || !restaurant.address) && <code>{restaurant.id}</code>}
                   </div>
                 </CommandItem>
               ))}

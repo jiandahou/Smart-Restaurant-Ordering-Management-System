@@ -8,8 +8,7 @@ const progressSteps = ['Pending', 'Accepted', 'Preparing', 'Ready', 'Completed']
 /**
  * Compact horizontal progress indicator for a customer's order, driven purely by
  * the numeric order status. Cancelled/Rejected orders render a terminal state
- * instead of the progress track. Colours use theme tokens so it works in light
- * and dark mode.
+ * instead of the progress track.
  */
 export function OrderProgressStepper({
   status,

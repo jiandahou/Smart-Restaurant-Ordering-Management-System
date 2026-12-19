@@ -2,7 +2,6 @@ import type { ReactNode } from 'react'
 import { ArrowLeft, CalendarDays } from 'lucide-react'
 import { Link, useNavigate } from 'react-router-dom'
 import { BrandLogo } from '@/components/BrandLogo'
-import { ThemePicker } from '@/components/ThemePicker'
 import { Button } from '@/components/ui/button'
 import { LEGAL_VERSIONS, legalOperator, operatorDisplayName } from '@/legal/legalConfig'
 
@@ -38,7 +37,6 @@ function LegalPage({ title, updated, children }: { title: string; updated: strin
           <ArrowLeft aria-hidden="true" />
           Back
         </Button>
-        <ThemePicker />
       </div>
       <article>
         <header>

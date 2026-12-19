@@ -119,12 +119,12 @@ const payablePaymentStatuses: readonly string[] = payablePaymentStatusList
 const refundStatusOptions = ['Pending', 'Succeeded', 'Failed'] as const
 const refundRequestStatusOptions = ['Pending', 'Processing', 'Approved', 'Rejected', 'Cancelled'] as const
 const refundStatusClasses: Partial<Record<typeof refundStatusOptions[number], string>> = {
-  Succeeded: 'border-emerald-300 bg-emerald-100 text-emerald-800 dark:border-emerald-800 dark:bg-emerald-950 dark:text-emerald-200',
+  Succeeded: 'border-emerald-300 bg-emerald-100 text-emerald-800',
 }
 const refundRequestStatusClasses: Partial<Record<AdminRefundRequestStatus, string>> = {
-  Processing: 'border-amber-300 bg-amber-100 text-amber-900 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-200',
-  Approved: 'border-emerald-300 bg-emerald-100 text-emerald-800 dark:border-emerald-800 dark:bg-emerald-950 dark:text-emerald-200',
-  Rejected: 'border-red-300 bg-red-100 text-red-800 dark:border-red-800 dark:bg-red-950 dark:text-red-200',
+  Processing: 'border-amber-300 bg-amber-100 text-amber-900',
+  Approved: 'border-emerald-300 bg-emerald-100 text-emerald-800',
+  Rejected: 'border-red-300 bg-red-100 text-red-800',
 }
 
 type PaymentTab = 'orders' | 'requests' | 'history'
