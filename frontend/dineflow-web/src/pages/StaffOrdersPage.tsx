@@ -1,32 +1,25 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { AlertCircle, Bluetooth, Cable, CalendarClock, CheckCircle2, ChefHat, ChevronDown, CircleHelp, Clock3, Copy, CreditCard, Download, ListChecks, Loader2, Printer, RefreshCw, ReceiptText, RotateCcw, Scissors, Volume2, Monitor, Check, Search, ShieldAlert, ShieldCheck, ShieldOff, ShoppingBag, Usb, UserRound, Utensils, X, Undo2 } from 'lucide-react'
-import { motion } from 'motion/react'
+import {
+  AlertCircle, Banknote, Bluetooth, Cable, CheckCircle2, ChefHat, ChevronDown, ChevronLeft, ChevronRight,
+  CircleHelp, ClipboardList, Copy, Download, ListChecks, Printer, RefreshCw, ReceiptText, RotateCcw,
+  Scissors, Volume2, Monitor, Check, ShieldCheck, ShieldOff, Usb,
+} from 'lucide-react'
 import { toast } from 'sonner'
 import {
-  getAdminOrders,
   getRestaurants,
-  getStaffOrders,
   recordCounterPayment,
   transitionAdminOrder,
   ApiError,
   type AdminOrder,
-  type OrderTransitionAction,
   type Restaurant,
 } from '@/api/auth'
 import type { PrintJob, PrintJobList } from '@/api/printing'
 import { useAuth } from '@/auth/AuthContext'
-import { OrderStatusBadge } from '@/components/orders/OrderStatusBadge'
-import { compareByAcceptanceUrgency } from '@/lib/orderAcceptance'
-import { useOverdueAcceptanceAlert } from '@/components/orders/useOverdueAcceptanceAlert'
-import { AcceptanceWaitBadge } from '@/components/orders/AcceptanceWaitBadge'
 import { OrderTransitionReasonField } from '@/components/orders/OrderTransitionReasonField'
-import { PaymentStatusBadge } from '@/components/orders/PaymentStatusBadge'
 import { RefundRequestReviewDialog } from '@/components/orders/RefundRequestReviewDialog'
 import { useRefundRequestReview } from '@/components/orders/useRefundRequestReview'
-import { describeRefundedItem } from '@/lib/refundedItemDisplay'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { Card, CardContent, CardDescription, CardHeader } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import {
   Dialog,
@@ -39,7 +32,6 @@ import {
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Switch } from '@/components/ui/switch'
-import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { getBackgroundBrowserGuidance } from '@/lib/backgroundBrowser'
 import { publishOperationalSuccess } from '@/lib/operationalNotifications'
 import { downloadPrinterDiagnostics, recordPrinterDiagnostic } from '@/lib/printerDiagnostics'
@@ -51,22 +43,19 @@ import {
   type PrinterCheckOutcome,
   type PrinterTransport,
 } from '@/lib/printerConnectionChecks'
-import {
-  canStaffProcessOrder,
-  getStaffDestructiveActions,
-  getStaffPaymentMessage,
-  getStaffPaymentState,
-  getStaffPrimaryAction,
-  getStaffRecoveryAction,
-  hasSafetyNote,
-  isCarriedOverOrder,
-  isSafetyNoteText,
-  isStaffPaymentHold,
-} from '@/lib/staffOrderManagement'
+import { ServicePaper } from '@/components/service/ServicePaper'
+import { ServiceGrid } from '@/components/service/ServiceGrid'
+import { StaffControls, KitchenColumn } from '@/components/service/StaffControls'
+import { StaffTicket, type StaffAction } from '@/components/service/StaffTicket'
+import { queueLabels, stages, useStaffFilters, useStaffOrders } from '@/components/service/useStaffOrders'
+import { transitionLabels } from '@/lib/adminOrderManagement'
+import { formatMoney } from '@/lib/formatMoney'
+import '@/styles/staff-orders.css'
 import { useRestaurantPrinting } from '@/printing/RestaurantPrintingContext'
 import {
   canManageQzTrustCertificate,
   checkQzPrinterHealth,
+  createKitchenTicket,
   clearQzPrinterQueue,
   defaultThermalPrinterSettings,
   detectWebUsbPrinter,
@@ -95,7 +84,6 @@ import {
   type QzPrintEncoding,
   type QzTrayConnectionStatus,
   type QzTrayPrinterDescriptor,
-  type ThermalPaperWidth,
   type ThermalPrinterMode,
   type ThermalPrinterSettings,
 } from '@/lib/thermalPrinter'
@@ -107,86 +95,11 @@ import { formatServiceCode } from '@/lib/serviceCode'
 import { cn } from '@/lib/utils'
 import { canSettleAtCounter } from '@/lib/orderStats'
 
-type Queue = 'active' | 'new' | 'kitchen' | 'ready' | 'late' | 'payment' | 'carried' | 'closed'
-type StaffOrdersViewMode = 'orders' | 'kitchen'
-type KitchenLane = 'new' | 'preparing' | 'ready'
-type SortOption = 'oldest' | 'newest' | 'recentlyUpdated' | 'amountHigh' | 'amountLow' | 'orderNumber'
-type OrderSignalTone = 'new' | 'ready' | 'kitchen' | 'blocked' | 'closed' | 'neutral'
 type PrintTicketRequest = {
   order: AdminOrder
   requestedAt: number
 }
 type ConnectionTestStatus = 'untested' | 'testing' | 'succeeded' | 'failed'
-
-const sortRequests: Record<SortOption, { sortBy: string; sortDirection: 'asc' | 'desc' }> = {
-  oldest: { sortBy: 'createdAt', sortDirection: 'asc' },
-  newest: { sortBy: 'createdAt', sortDirection: 'desc' },
-  recentlyUpdated: { sortBy: 'updatedAt', sortDirection: 'desc' },
-  amountHigh: { sortBy: 'totalAmount', sortDirection: 'desc' },
-  amountLow: { sortBy: 'totalAmount', sortDirection: 'asc' },
-  orderNumber: { sortBy: 'orderNumber', sortDirection: 'asc' },
-}
-
-const actionLabels: Record<OrderTransitionAction, string> = {
-  Accept: 'Accept',
-  StartPreparing: 'Start preparing',
-  MarkReady: 'Mark ready',
-  Complete: 'Complete',
-  Reject: 'Reject',
-  Cancel: 'Cancel',
-  Reopen: 'Reopen',
-}
-
-const reasonRequiredActions = new Set<OrderTransitionAction>(['Reject', 'Cancel', 'Reopen'])
-
-const queueStatuses: Record<Queue, Set<string>> = {
-  active: new Set(['Pending', 'Accepted', 'Preparing', 'Ready']),
-  new: new Set(['Pending']),
-  kitchen: new Set(['Accepted', 'Preparing']),
-  ready: new Set(['Ready']),
-  late: new Set(['Pending', 'Accepted', 'Preparing', 'Ready']),
-  payment: new Set(['Pending', 'Accepted', 'Preparing', 'Ready']),
-  carried: new Set(['Pending', 'Accepted', 'Preparing', 'Ready']),
-  closed: new Set(['Completed', 'Cancelled', 'Rejected']),
-}
-
-const queueLabels: Record<Queue, string> = {
-  active: 'Active',
-  new: 'New',
-  // "Cooking", not "Kitchen". The display toggle above these tabs is also called Kitchen and counts
-  // the whole board — everything waiting to be accepted, everything being made, everything ready —
-  // while this queue is only the middle of those three. One word, two numbers, side by side on one
-  // screen, and no way to tell from either which question it was answering. This is the narrower
-  // one, so it takes the narrower name: what the pass is actually working on now.
-  kitchen: 'Cooking',
-  ready: 'Ready',
-  late: 'Over 20 min',
-  payment: 'Payment holds',
-  carried: 'Carried over',
-  closed: 'Closed',
-}
-
-const emptyQueueCounts = Object.fromEntries(
-  (Object.keys(queueLabels) as Queue[]).map((value) => [value, 0]),
-) as Record<Queue, number>
-
-const kitchenLaneLabels: Record<KitchenLane, string> = {
-  new: 'New',
-  preparing: 'Preparing',
-  ready: 'Ready',
-}
-
-const kitchenLaneDescriptions: Record<KitchenLane, string> = {
-  new: 'Needs acceptance',
-  preparing: 'Accepted or cooking',
-  ready: 'Waiting pickup',
-}
-
-const kitchenLaneStatuses: Record<KitchenLane, Set<string>> = {
-  new: new Set(['Pending']),
-  preparing: new Set(['Accepted', 'Preparing']),
-  ready: new Set(['Ready']),
-}
 
 const printerModeLabels: Record<ThermalPrinterMode, string> = {
   browser: 'Browser',
@@ -196,1130 +109,281 @@ const printerModeLabels: Record<ThermalPrinterMode, string> = {
   'web-bluetooth': 'Web Bluetooth',
 }
 
-const orderTypeLabels: Record<AdminOrder['orderType'], string> = {
-  DineIn: 'Dine in',
-  Takeaway: 'Takeaway',
-  Scheduled: 'Scheduled',
-}
-
-function getOrderTypeLabel(orderType: AdminOrder['orderType']) {
-  return orderTypeLabels[orderType] ?? orderType
-}
-
-function getOrderScope(order: AdminOrder) {
-  if (order.orderType === 'DineIn') {
-    return order.tableNumber ? `Dine in · Table ${order.tableNumber}` : 'Dine in'
-  }
-
-  if (order.orderType === 'Scheduled') {
-    return order.tableNumber ? `Scheduled · Table ${order.tableNumber}` : 'Scheduled'
-  }
-
-  return getOrderTypeLabel(order.orderType)
-}
-
-function groupSelectedOptions(item: AdminOrder['items'][number]) {
-  const grouped = new Map<string, AdminOrder['items'][number]['selectedOptions']>()
-
-  for (const option of item.selectedOptions ?? []) {
-    const groupName = option.groupNameSnapshot || 'Options'
-    grouped.set(groupName, [...(grouped.get(groupName) ?? []), option])
-  }
-
-  return Array.from(grouped, ([groupName, options]) => ({ groupName, options }))
-}
-
-function isClosedOrder(order: AdminOrder) {
-  return queueStatuses.closed.has(order.status)
-}
-
-function needsCounterPayment(order: AdminOrder) {
-  return getStaffPaymentState(order) === 'counterDue'
-}
-
-function getOrderAgeMinutes(order: AdminOrder, now: Date) {
-  const createdAt = new Date(order.createdAt).getTime()
-  return Math.max(0, Math.floor((now.getTime() - createdAt) / 60_000))
-}
-
-function formatElapsedTime(order: AdminOrder, now: Date) {
-  const minutes = getOrderAgeMinutes(order, now)
-
-  if (minutes < 1) return '<1 min'
-  if (minutes < 60) return `${minutes} min`
-
-  const hours = Math.floor(minutes / 60)
-  const remainingMinutes = minutes % 60
-  return remainingMinutes > 0 ? `${hours}h ${remainingMinutes}m` : `${hours}h`
-}
-
-function getOrderSignal(order: AdminOrder, now: Date): {
-  label: string
-  tone: OrderSignalTone
-  isLate: boolean
-} {
-  const paymentState = getStaffPaymentState(order)
-  const paymentHold = isStaffPaymentHold(order)
-  const carriedOver = isCarriedOverOrder(order, now)
-  const isLate = getOrderAgeMinutes(order, now) >= 20 && !isClosedOrder(order) && !paymentHold && !carriedOver
-
-  // Ahead of Closed on purpose. The order is finished, so every label below would call it done —
-  // and the customer's money is the one thing still outstanding on it.
-  if (paymentState === 'unsettledClosure') {
-    return { label: 'Closed — refund owed', tone: 'blocked', isLate: false }
-  }
-
-  if (isClosedOrder(order)) {
-    return { label: 'Closed', tone: 'closed', isLate: false }
-  }
-
-  if (paymentState === 'refunded') {
-    return { label: 'Refunded — close order', tone: 'blocked', isLate: false }
-  }
-
-  if (paymentState === 'failed') {
-    return { label: 'Payment issue', tone: 'blocked', isLate: false }
-  }
-
-  if (paymentState === 'awaiting') {
-    return { label: 'Waiting payment', tone: 'blocked', isLate: false }
-  }
-
-  if (carriedOver) {
-    return { label: 'Carried over', tone: 'blocked', isLate: false }
-  }
-
-  if (order.status === 'Ready') {
-    return { label: 'Ready now', tone: 'ready', isLate }
-  }
-
-  if (order.status === 'Pending') {
-    return { label: isLate ? 'Needs accept now' : 'Needs accept', tone: 'new', isLate }
-  }
-
-  if (order.status === 'Accepted') {
-    return { label: 'Start cooking', tone: 'kitchen', isLate }
-  }
-
-  if (order.status === 'Preparing') {
-    return { label: 'In kitchen', tone: 'kitchen', isLate }
-  }
-
-  return { label: 'Review order', tone: 'neutral', isLate }
-}
+type Decision = { order: AdminOrder; action: StaffAction }
+const reasonRequired = new Set<StaffAction>(['Reject', 'Cancel', 'Reopen'])
 
 export function StaffOrdersPage() {
   const { user } = useAuth()
+  const platform = user?.roles.includes('PlatformOwner') ?? false
   const printing = useRestaurantPrinting()
-  const isPlatformOwner = user?.roles.includes('PlatformOwner') ?? false
-  const [orders, setOrders] = useState<AdminOrder[]>([])
-  // The live work, fetched as its own queue. The kitchen board and the overdue chime need it whatever
-  // tab is showing, and reading it off the current page would hide work behind the "Closed" tab.
-  const [activeOrders, setActiveOrders] = useState<AdminOrder[]>([])
-  const [queueCounts, setQueueCounts] = useState<Record<Queue, number>>(emptyQueueCounts)
-  const [totalOrderCount, setTotalOrderCount] = useState(0)
+  const { settings, printJobs, orderEventRevision, activeRestaurantId, setSettingsOpen } = printing
+  const filters = useStaffFilters(platform, activeRestaurantId)
+  const { query, kitchen, lane, queue, restaurant, change } = filters
+  const { result, lanes, loading, error, refreshing, readOnly, load, commit } = useStaffOrders(filters, orderEventRevision)
   const [restaurants, setRestaurants] = useState<Restaurant[]>([])
-  const [restaurantFilter, setRestaurantFilter] = useState(
-    () => printing.activeRestaurantId ?? 'all',
-  )
-  const [sortOption, setSortOption] = useState<SortOption>('newest')
-  const [search, setSearch] = useState('')
-  const [debouncedSearch, setDebouncedSearch] = useState('')
-  const [queue, setQueue] = useState<Queue>('active')
-  const [viewMode, setViewMode] = useState<StaffOrdersViewMode>('orders')
-  const [mobileKitchenLane, setMobileKitchenLane] = useState<KitchenLane>('new')
-  const [loading, setLoading] = useState(true)
-  const [refreshing, setRefreshing] = useState(false)
-  const [error, setError] = useState<string | null>(null)
-  const [lastUpdated, setLastUpdated] = useState<Date | null>(null)
-  const [busyOrderId, setBusyOrderId] = useState<string | null>(null)
-  const [pendingTransition, setPendingTransition] = useState<{
-    order: AdminOrder
-    action: OrderTransitionAction
-  } | null>(null)
-  const [reason, setReason] = useState('')
-  const loadOrdersRef = useRef<() => Promise<void>>(() => Promise.resolve())
-  const loadRequestIdRef = useRef(0)
+  const [venueError, setVenueError] = useState(false)
+  const [attempt, setAttempt] = useState(0)
   const [printTicket, setPrintTicket] = useState<PrintTicketRequest | null>(null)
-  const {
-    settings: printerSettings,
-    printingOrderId,
-    printJobs,
-    printStationLeaseHeld,
-    orderEventRevision,
-    printOrder,
-    setSettingsOpen,
-    openPrintTasks,
-  } = printing
+  const [decision, setDecision] = useState<Decision>()
+  const [reason, setReason] = useState('')
+  const [updating, setUpdating] = useState<Set<string>>(new Set())
+  const opener = useRef<HTMLElement | null>(null)
+  const results = useRef<HTMLDivElement>(null)
+  const refund = useRefundRequestReview(() => commit())
+  const assigned = restaurants.find((item) => item.id === activeRestaurantId)
+  const selected = restaurants.find((item) => item.id === restaurant)
+  const mismatched = platform && activeRestaurantId && restaurant !== 'all' && activeRestaurantId !== restaurant
+  const failedJobs = printJobs.failedCount + printJobs.deadLetterCount
+  const orders = result?.page.items ?? []
+  const activeStage = lane ?? stages.find((stage) => lanes[stage].length) ?? 'new'
+  const pending = decision && updating.has(decision.order.id)
+  const settle = decision?.action === 'Settle'
 
   useEffect(() => {
-    if (!printTicket) return
+    if (!platform) return
+    let active = true
+    getRestaurants().then((data) => {
+      if (active) setRestaurants(data)
+    }).catch(() => {
+      if (active) setVenueError(true)
+    })
+    return () => { active = false }
+  }, [platform, attempt])
 
-    document.body.classList.add('staff-printing-order')
+  const print = useCallback(async (order: AdminOrder) => {
+    if (await printing.printOrder(order) === 'browser') setPrintTicket({ order, requestedAt: Date.now() })
+  }, [printing])
 
-    const clearPrintTicket = () => setPrintTicket(null)
-    const printTimer = window.setTimeout(() => {
-      window.print()
-    }, 80)
+  const restore = (event: Event) => {
+    event.preventDefault()
+    const trigger = opener.current
+    const target = trigger?.isConnected && !trigger.matches(':disabled') ? trigger : results.current
+    target?.focus({ preventScroll: true })
+  }
 
-    window.addEventListener('afterprint', clearPrintTicket, { once: true })
-
-    return () => {
-      window.clearTimeout(printTimer)
-      window.removeEventListener('afterprint', clearPrintTicket)
-      document.body.classList.remove('staff-printing-order')
-    }
-  }, [printTicket])
-
-  // Answering a refund without leaving the screen the order is worked on. Shared with the order
-  // list so both say the same thing about approving standing the kitchen down.
-  const refundReview = useRefundRequestReview(() => loadOrdersRef.current())
-
-  const loadOrders = useCallback(async (showToast = false) => {
-    const requestId = loadRequestIdRef.current + 1
-    loadRequestIdRef.current = requestId
-    setRefreshing(true)
-
+  const submit = async ({ order, action }: Decision, explanation?: string) => {
+    if (updating.has(order.id) || readOnly) return
+    setUpdating((old) => new Set(old).add(order.id))
     try {
-      setError(null)
-      const sort = sortRequests[sortOption]
-      const normalizedSearch = debouncedSearch.trim()
-      const fetchQueue = (which: Queue) => {
-        const request = {
-          queue: which,
-          page: 1,
-          pageSize: 100,
-          search: normalizedSearch || undefined,
-          sortBy: sort.sortBy,
-          sortDirection: sort.sortDirection,
-          restaurantId: isPlatformOwner && restaurantFilter !== 'all' ? restaurantFilter : undefined,
-        } as const
-
-        return isPlatformOwner ? getAdminOrders(request) : getStaffOrders(request)
-      }
-
-      // The queue on screen, and the live work behind it. Asked for separately because the board and
-      // the chime have to keep seeing the kitchen while someone reads through the closed orders.
-      const [response, activeResponse] = await Promise.all([
-        fetchQueue(queue),
-        queue === 'active' ? null : fetchQueue('active'),
-      ])
-
-      if (requestId !== loadRequestIdRef.current) {
-        return
-      }
-
-      setOrders(response.items)
-      setActiveOrders(activeResponse ? activeResponse.items : response.items)
-      setQueueCounts(response.queueCounts)
-      setTotalOrderCount(response.totalItems)
-      setLastUpdated(new Date())
-      if (showToast) toast.success('Staff order queue refreshed')
-    } catch (loadError) {
-      if (requestId !== loadRequestIdRef.current) {
-        return
-      }
-
-      const message = loadError instanceof Error ? loadError.message : 'Could not load orders.'
-      setError(message)
-      if (showToast) toast.error('Could not refresh orders', { description: message })
-    } finally {
-      if (requestId === loadRequestIdRef.current) {
-        setLoading(false)
-        setRefreshing(false)
-      }
-    }
-  }, [debouncedSearch, isPlatformOwner, queue, restaurantFilter, sortOption])
-
-  useEffect(() => {
-    loadOrdersRef.current = () => loadOrders()
-  }, [loadOrders])
-
-  useEffect(() => {
-    const timer = window.setTimeout(() => {
-      setDebouncedSearch(search.trim())
-    }, 250)
-
-    return () => window.clearTimeout(timer)
-  }, [search])
-
-  const lastOrderEventRevisionRef = useRef(orderEventRevision)
-  useEffect(() => {
-    if (lastOrderEventRevisionRef.current === orderEventRevision) return
-    lastOrderEventRevisionRef.current = orderEventRevision
-    // Reload where the staff member already is. This used to jump to Active on every order event —
-    // and every event counts: an update from another till, a deletion, even the realtime connection
-    // coming back. Someone halfway through a refund on the Payment holds tab, or looking up an order
-    // in Closed, lost their place to an event that had nothing to do with them, and the till does
-    // that several times a service. What changed still surfaces on its own: the affected order moves
-    // to whichever queue now holds it, the tab counts follow, and a new order announces itself.
-    const timer = window.setTimeout(() => void loadOrdersRef.current(), 300)
-    return () => window.clearTimeout(timer)
-  }, [orderEventRevision])
-
-  useEffect(() => {
-    if (!isPlatformOwner) return
-
-    void getRestaurants()
-      .then(setRestaurants)
-      .catch((restaurantError) => {
-        toast.error('Could not load restaurant filter', {
-          description: restaurantError instanceof Error ? restaurantError.message : 'The request failed.',
-        })
-      })
-  }, [isPlatformOwner])
-
-  useEffect(() => {
-    const initialLoadTimer = window.setTimeout(() => void loadOrders(), 0)
-    const refreshTimer = window.setInterval(() => void loadOrders(), 15_000)
-    return () => {
-      window.clearTimeout(initialLoadTimer)
-      window.clearInterval(refreshTimer)
-    }
-  }, [loadOrders])
-
-  // Already the queue: the server picked these rows by the same rules it counted with.
-  const visibleOrders = orders
-
-  const kitchenLanes = useMemo(() => {
-    const now = lastUpdated ?? new Date()
-
-    return (['new', 'preparing', 'ready'] as KitchenLane[]).map((lane) => ({
-      lane,
-      orders: activeOrders
-        .filter((order) =>
-          kitchenLaneStatuses[lane].has(order.status) &&
-          canStaffProcessOrder(order) &&
-          !isCarriedOverOrder(order, now),
+      const updated = action === 'Settle'
+        ? await recordCounterPayment(order.id)
+        : await transitionAdminOrder(order.id, action, explanation, order.status)
+      if (action === 'Settle' || reasonRequired.has(action)) setDecision(undefined)
+      if (action === 'Settle') {
+        toast.success('Counter payment recorded', { description: order.orderNumber })
+      } else {
+        toast.success(`${order.orderNumber} · ${transitionLabels[action]}`, { description: `Order is now ${updated.status}.` })
+        if (action === 'Accept') publishOperationalSuccess(
+          `${formatServiceCode(updated)} accepted`, 'The order was accepted successfully and is ready for kitchen processing.',
         )
-        .sort((first, second) => {
-          // In the acceptance lane the clock that matters starts when the money settled, not when
-          // the order was raised: an order placed long ago but paid a minute ago is not the one
-          // keeping a customer waiting.
-          if (lane === 'new') {
-            const byUrgency = compareByAcceptanceUrgency(first, second, now.getTime())
-            if (byUrgency !== 0) {
-              return byUrgency
-            }
-          }
+      }
+      await commit(updated)
+    } catch (failure) {
+      const conflict = failure instanceof ApiError && failure.status === 409
+      if (conflict) {
+        setDecision((open) => open?.order.id === order.id ? undefined : open)
+        await commit()
+      }
+      toast.error(action === 'Settle' ? 'Counter payment could not be recorded' : 'Order could not be processed', {
+        description: conflict ? `${failure.message} Check the latest order status.`
+          : failure instanceof Error ? failure.message : 'The request failed.',
+      })
+    } finally {
+      setUpdating((old) => {
+        const next = new Set(old)
+        next.delete(order.id)
+        return next
+      })
+    }
+  }
 
-          const firstAge = getOrderAgeMinutes(first, now)
-          const secondAge = getOrderAgeMinutes(second, now)
-          return secondAge - firstAge
-        }),
-    }))
-  }, [activeOrders, lastUpdated])
-
-  // Re-sounds the chime while any paid order sits unaccepted, for whoever walked away from the
-  // screen between the order arriving and someone tapping Accept.
-  useOverdueAcceptanceAlert(activeOrders)
-
-  const kitchenOrderCount = useMemo(
-    () => kitchenLanes.reduce((total, lane) => total + lane.orders.length, 0),
-    [kitchenLanes],
+  function act(order: AdminOrder, action: StaffAction, trigger: HTMLButtonElement) {
+    if (action === 'Settle' || reasonRequired.has(action)) {
+      opener.current = trigger
+      setDecision({ order, action })
+      setReason('')
+    } else {
+      void submit({ order, action })
+    }
+  }
+  const ticket = (order: AdminOrder) => (
+    <StaffTicket
+      key={order.id} order={order} kitchen={kitchen} now={result?.updated ?? new Date()}
+      busy={updating.has(order.id)} readOnly={readOnly} showRestaurant={platform && restaurant === 'all'}
+      printer={printerModeLabels[settings.mode]} printing={printing.printingOrderId === order.id}
+      onPrint={() => void print(order)} onTransition={(action, trigger) => act(order, action, trigger)}
+      onSettle={canSettleAtCounter(order) ? (trigger) => act(order, 'Settle', trigger) : undefined}
+      onReview={(trigger) => { opener.current = trigger; refund.open(order) }}
+    />
   )
-
-  const priorityCounts = useMemo(() => {
-    const now = lastUpdated ?? new Date()
-
-    return {
-      needsAction: activeOrders.filter((order) => {
-        const signal = getOrderSignal(order, now)
-        return signal.tone !== 'blocked' && signal.tone !== 'closed'
-      }).length,
-      ready: activeOrders.filter((order) => order.status === 'Ready').length,
-      late: activeOrders.filter((order) => getOrderSignal(order, now).isLate).length,
-      // Counted over every order the filters match, not over the page on screen.
-      paymentHolds: queueCounts.payment,
-      carried: queueCounts.carried,
-    }
-  }, [activeOrders, lastUpdated, queueCounts])
-
-  const selectedRestaurant = restaurants.find((restaurant) => restaurant.id === restaurantFilter)
-  // Which restaurant this station prints for, which is now independent of what the list is showing.
-  const printStationRestaurantName =
-    restaurants.find((restaurant) => restaurant.id === printing.activeRestaurantId)?.name
-    ?? 'the restaurant it is assigned to'
-  const restaurantName = isPlatformOwner
-    ? selectedRestaurant?.name ?? 'All restaurants'
-    : activeOrders[0]?.restaurantName ?? orders[0]?.restaurantName ?? 'Your restaurant'
-
-  const replaceOrder = (updatedOrder: AdminOrder) => {
-    setOrders((current) => current.map((order) => order.id === updatedOrder.id ? updatedOrder : order))
+  function paginate(page: number) {
+    change({ page })
+    results.current?.focus({ preventScroll: true })
+    results.current?.scrollIntoView({ block: 'start' })
   }
 
-  const submitTransition = async (
-    order: AdminOrder,
-    action: OrderTransitionAction,
-    transitionReason?: string,
-  ) => {
-    setBusyOrderId(order.id)
-    try {
-      const updatedOrder = await transitionAdminOrder(order.id, action, transitionReason, order.status)
-      replaceOrder(updatedOrder)
-      setPendingTransition(null)
-      setReason('')
-      toast.success(`${order.orderNumber}: ${actionLabels[action]}`, {
-        description: `Order is now ${updatedOrder.status}.`,
-      })
-      if (action === 'Accept') {
-        publishOperationalSuccess(
-          `${formatServiceCode(updatedOrder)} accepted`,
-          'The order was accepted successfully and is ready for kitchen processing.',
-        )
-      }
-    } catch (transitionError) {
-      if (transitionError instanceof ApiError && transitionError.status === 409) {
-        await loadOrders()
-      }
-      toast.error('Order could not be processed', {
-        description: transitionError instanceof ApiError && transitionError.status === 409
-          ? `${transitionError.message} The queue has been refreshed.`
-          : transitionError instanceof Error ? transitionError.message : 'The request failed.',
-      })
-    } finally {
-      setBusyOrderId(null)
-    }
-  }
-
-  const beginTransition = (order: AdminOrder, action: OrderTransitionAction) => {
-    if (reasonRequiredActions.has(action)) {
-      setPendingTransition({ order, action })
-      setReason('')
-      return
-    }
-
-    void submitTransition(order, action)
-  }
-
-  const markCounterPayment = async (order: AdminOrder) => {
-    setBusyOrderId(order.id)
-    try {
-      const updatedOrder = await recordCounterPayment(order.id)
-      replaceOrder(updatedOrder)
-      toast.success('Counter payment recorded', { description: order.orderNumber })
-    } catch (paymentError) {
-      toast.error('Counter payment could not be recorded', {
-        description: paymentError instanceof Error ? paymentError.message : 'The request failed.',
-      })
-    } finally {
-      setBusyOrderId(null)
-    }
-  }
-
-  const printOrQueueOrder = useCallback(async (order: AdminOrder) => {
-    const result = await printOrder(order)
-    if (result === 'browser') {
-      setPrintTicket({ order, requestedAt: Date.now() })
-    }
-  }, [printOrder])
-
+  const page = result?.page
+  const empty = kitchen ? !stages.some((stage) => lanes[stage].length) : !orders.length
+  const visible = kitchen ? result?.active ?? [] : orders
+  const changed = decision && result && !visible.some((order) =>
+    order.id === decision.order.id && order.status === decision.order.status &&
+    (decision.action === 'Settle'
+      ? canSettleAtCounter(order) && order.totalAmount === decision.order.totalAmount && order.currency === decision.order.currency
+      : order.availableActions?.includes(decision.action)),
+  )
+  const requested = refund.order?.pendingRefundRequest
+  const latest = requested && visible.find((order) => order.id === refund.order?.id)?.pendingRefundRequest
+  const reviewBlock = readOnly ? 'Refresh the queue before deciding this request.'
+    : requested && (latest?.id !== requested.id || latest.requestedAmountCents !== requested.requestedAmountCents ||
+      latest.fullRefundWouldCancelOrder !== requested.fullRefundWouldCancelOrder)
+      ? 'The request has changed. Close this window and check the latest order.'
+      : undefined
   return (
-    <main className="content-grid staff-orders-page">
-      <RefundRequestReviewDialog
-        order={refundReview.order}
-        submitting={refundReview.submitting}
-        note={refundReview.note}
-        onNoteChange={refundReview.setNote}
-        amount={refundReview.amount}
-        onAmountChange={refundReview.setAmount}
-        onClose={refundReview.close}
-        onDecide={(decision, note, approvedCents) => void refundReview.decide(decision, note, approvedCents)}
-      />
-      <header className="workspace-heading">
-        <div>
-          <h1>Staff orders</h1>
-          <p>{restaurantName}{lastUpdated && ` · Updated ${lastUpdated.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`}</p>
+    <main className="content-grid staff-orders-page service-page">
+      <header className="workspace-heading service-heading">
+        <h1>Staff orders</h1>
+        {platform && (
+          <Select value={restaurant} onValueChange={(restaurant) => change({ restaurant })}>
+            <SelectTrigger aria-label="Filter staff orders by restaurant">
+              <SelectValue placeholder="Select restaurant" />
+            </SelectTrigger>
+            <SelectContent position="popper">
+              <SelectItem value="all">All restaurants</SelectItem>
+              {restaurants.map((venue) => <SelectItem key={venue.id} value={venue.id}>{venue.name}</SelectItem>)}
+              {restaurant !== 'all' && !selected && <SelectItem value={restaurant}>Selected restaurant</SelectItem>}
+            </SelectContent>
+          </Select>
+        )}
+        <div className="service-heading-tools">
+          {result && (
+            <time dateTime={result.updated.toISOString()}>
+              Updated {result.updated.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+            </time>
+          )}
+          <Button variant="secondary" aria-label="Refresh" disabled={refreshing} onClick={() => void load(true)}>
+            <RefreshCw className={refreshing ? 'animate-spin' : undefined} /><span>Refresh</span>
+          </Button>
         </div>
-        <Button type="button" variant="outline" disabled={refreshing} onClick={() => void loadOrders(true)}>
-          <RefreshCw className={refreshing ? 'animate-spin' : ''} size={17} />
-          Refresh
-        </Button>
       </header>
-      <div className="staff-order-workspace">
-        {isPlatformOwner && !printing.activeRestaurantId ? (
-          <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-300 bg-amber-50 p-3 text-amber-900">
-            <span className="flex items-center gap-2 text-sm">
-              <AlertCircle className="size-4 shrink-0" />
-              Automatic printing is paused because this print station is not assigned to a restaurant.
-            </span>
-            <Button type="button" variant="outline" size="sm" onClick={() => setSettingsOpen(true)}>
-              Choose print restaurant
-            </Button>
-          </div>
-        ) : null}
-        {/* Said out loud, because the list filter no longer drags the print station along with it.
-            Browsing another restaurant's orders is a normal thing for an owner to do, and tickets
-            keep coming out for whichever restaurant this station is assigned to — which is right, but
-            only obvious if someone says so. */}
-        {isPlatformOwner && printing.activeRestaurantId && restaurantFilter !== 'all'
-          && restaurantFilter !== printing.activeRestaurantId ? (
-          <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-muted/35 p-3 text-muted-foreground">
-            <span className="flex items-center gap-2 text-sm">
-              <AlertCircle className="size-4 shrink-0" />
-              You are viewing {selectedRestaurant?.name ?? 'another restaurant'}. This print station still prints for {printStationRestaurantName}.
-            </span>
-            <Button type="button" variant="outline" size="sm" onClick={() => setSettingsOpen(true)}>
-              Change print restaurant
-            </Button>
-          </div>
-        ) : null}
-        {printJobs.failedCount + printJobs.deadLetterCount > 0 ? (
-          <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-destructive">
-            <span className="flex items-center gap-2 text-sm">
-              <AlertCircle className="size-4 shrink-0" />
-              {printJobs.failedCount + printJobs.deadLetterCount} print job
-              {printJobs.failedCount + printJobs.deadLetterCount === 1 ? '' : 's'} need attention.
-            </span>
-            <Button type="button" variant="outline" size="sm" onClick={openPrintTasks}>
-              Open print tasks
-            </Button>
-          </div>
-        ) : null}
-        {printStationLeaseHeld ? (
-          <div className="mb-3 flex items-center gap-2 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
-            <AlertCircle className="size-4 shrink-0" />
-            Another tab or computer currently owns this print station. This page is standing by to prevent duplicate tickets.
-          </div>
-        ) : null}
-        <div className="staff-service-board">
-          <div className="staff-orders-priority-strip" aria-label="Staff order priority summary">
-            <Button type="button" variant="outline" className="staff-orders-priority-pill is-action" aria-pressed={queue === 'active'} onClick={() => { setViewMode('orders'); setQueue('active') }}>
-              <strong>{priorityCounts.needsAction}</strong>
-              <span>Need action</span>
-            </Button>
-            <Button type="button" variant="outline" className="staff-orders-priority-pill is-ready" aria-pressed={queue === 'ready'} onClick={() => { setViewMode('orders'); setQueue('ready') }}>
-              <strong>{priorityCounts.ready}</strong>
-              <span>Ready now</span>
-            </Button>
-            <Button type="button" variant="outline" className="staff-orders-priority-pill is-late" aria-pressed={queue === 'late'} onClick={() => { setViewMode('orders'); setQueue('late') }}>
-              <strong>{priorityCounts.late}</strong>
-              <span>Over 20 min</span>
-            </Button>
-            <Button type="button" variant="outline" className="staff-orders-priority-pill is-blocked" aria-pressed={queue === 'payment'} onClick={() => { setViewMode('orders'); setQueue('payment') }}>
-              <strong>{priorityCounts.paymentHolds}</strong>
-              <span>Payment holds</span>
-            </Button>
-          </div>
-
-          <div className="staff-orders-toolbar">
-            <Tabs value={viewMode} onValueChange={(value) => setViewMode(value as StaffOrdersViewMode)} className="staff-orders-view-tabs">
-              <TabsList aria-label="Staff order display mode">
-                <TabsTrigger value="orders" id="staff-view-orders" aria-controls="staff-results">
-                  <ListChecks size={16} />
-                  Orders
-                </TabsTrigger>
-                <TabsTrigger value="kitchen" id="staff-view-kitchen" aria-controls="staff-results">
-                  <ChefHat size={16} />
-                  Kitchen
-                  <Badge variant="secondary" className="ml-1 h-5 min-w-5 justify-center px-1.5 leading-none">
-                    {kitchenOrderCount}
-                  </Badge>
-                </TabsTrigger>
-              </TabsList>
-            </Tabs>
-
-            {isPlatformOwner ? (
-              <div className="staff-orders-filter">
-                {/* Filters the list and nothing else. It used to reassign this print station at the
-                    same time, so looking at another restaurant's orders quietly moved where tickets
-                    printed — a change nobody asked for and nothing announced. The print station is
-                    set deliberately, in the printer settings. */}
-                <Select
-                  value={restaurantFilter}
-                  onValueChange={setRestaurantFilter}
-                >
-                  <SelectTrigger aria-label="Filter staff orders by restaurant">
-                    <SelectValue placeholder="Select restaurant" />
-                  </SelectTrigger>
-                  <SelectContent position="popper">
-                    <SelectItem value="all">All restaurants</SelectItem>
-                    {restaurants.map((restaurant) => (
-                      <SelectItem key={restaurant.id} value={restaurant.id}>{restaurant.name}</SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-            ) : null}
-
-            <div className="staff-orders-search">
-              <div className="relative">
-                <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
-                <Input
-                  value={search}
-                  className="h-10 pl-9 pr-9"
-                  placeholder="Order, pickup, customer"
-                  aria-label="Search staff orders"
-                  onChange={(event) => setSearch(event.target.value)}
-                />
-                {refreshing && search.trim() ? (
-                  <Loader2
-                    className="pointer-events-none absolute right-3 top-1/2 size-4 -translate-y-1/2 animate-spin text-muted-foreground"
-                    aria-label="Searching orders"
-                  />
-                ) : search.trim() ? (
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon-sm"
-                    aria-label="Clear order search"
-                    className="absolute right-1.5 top-1.5"
-                    onClick={() => setSearch('')}
-                  >
-                    <X className="size-3.5" />
-                  </Button>
-                ) : null}
-              </div>
-            </div>
-
-            <div className="staff-orders-sort">
-              {viewMode === 'kitchen' ? (
-                <div className="flex min-h-10 items-center rounded-md border bg-card px-3 text-sm text-muted-foreground">
-                  Oldest actionable first
-                </div>
-              ) : (
-                <Select value={sortOption} onValueChange={(value) => setSortOption(value as SortOption)}>
-                  <SelectTrigger aria-label="Sort staff orders">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent position="popper">
-                    <SelectItem value="newest">Newest first</SelectItem>
-                    <SelectItem value="oldest">Oldest first</SelectItem>
-                    <SelectItem value="recentlyUpdated">Recently updated</SelectItem>
-                    <SelectItem value="amountHigh">Amount: high to low</SelectItem>
-                    <SelectItem value="amountLow">Amount: low to high</SelectItem>
-                    <SelectItem value="orderNumber">Order number</SelectItem>
-                  </SelectContent>
-                </Select>
-              )}
-            </div>
-          </div>
-
-          {viewMode === 'orders' ? (
-            <Tabs value={queue} onValueChange={(value) => setQueue(value as Queue)}>
-              <TabsList className="staff-orders-queue-tabs w-full" aria-label="Order queue">
-                {(Object.keys(queueLabels) as Queue[]).map((value) => (
-                  <TabsTrigger
-                    key={value}
-                    value={value}
-                    id={`staff-queue-${value}`}
-                    aria-controls="staff-results"
-                    className="h-full min-w-max gap-1 px-2 py-1 sm:gap-2 sm:px-3"
-                  >
-                    {queueLabels[value]}
-                    <Badge variant="secondary" className="h-5 min-w-5 justify-center px-1.5 leading-none">
-                      {queueCounts[value]}
-                    </Badge>
-                  </TabsTrigger>
-                ))}
-              </TabsList>
-            </Tabs>
-          ) : null}
-
-          {viewMode === 'kitchen' ? (
-            <Tabs
-              value={mobileKitchenLane}
-              onValueChange={(value) => setMobileKitchenLane(value as KitchenLane)}
-              className="staff-kitchen-mobile-tabs"
-            >
-              <TabsList className="grid h-11 w-full grid-cols-3" aria-label="Kitchen stage">
-                {kitchenLanes.map(({ lane, orders: laneOrders }) => (
-                  <TabsTrigger key={lane} value={lane} aria-controls="staff-results" className="gap-1">
-                    {kitchenLaneLabels[lane]}
-                    <Badge variant="secondary" className="h-5 min-w-5 justify-center px-1.5 leading-none">
-                      {laneOrders.length}
-                    </Badge>
-                  </TabsTrigger>
-                ))}
-              </TabsList>
-            </Tabs>
-          ) : null}
-
-          {error ? (
-            <div className="flex items-start gap-2 rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-destructive">
-              <AlertCircle className="mt-0.5 size-4 shrink-0" />
-              <span className="text-sm">{error}</span>
-            </div>
-          ) : null}
-
-          {/* About the list below, so it stays out of the kitchen board — which shows the live work
-              whichever queue is selected, and is never the thing being truncated here. */}
-          {viewMode === 'orders' && totalOrderCount > orders.length ? (
-            <div className="flex items-start gap-2 rounded-lg border border-border bg-muted/35 p-3 text-muted-foreground">
-              <AlertCircle className="mt-0.5 size-4 shrink-0" />
-              <span className="text-sm">
-                Showing the first {orders.length} of {totalOrderCount} orders in {queueLabels[queue]}. Refine the search or restaurant filter to find older ones.
-              </span>
-            </div>
-          ) : null}
-
-          <div
-            id="staff-results"
-            role="tabpanel"
-            aria-labelledby={viewMode === 'orders' ? `staff-view-orders staff-queue-${queue}` : 'staff-view-kitchen'}
-            tabIndex={0}
-          >
-            {loading && orders.length === 0 ? (
-              <div className="dashboard-empty-state">Loading restaurant orders...</div>
-            ) : viewMode === 'orders' && visibleOrders.length === 0 ? (
-              <div className="dashboard-empty-state">
-                {debouncedSearch ? `No orders match "${debouncedSearch}" in this queue.` : 'No orders in this queue.'}
-              </div>
-            ) : viewMode === 'kitchen' && kitchenOrderCount === 0 ? (
-              <div className="dashboard-empty-state">
-                {debouncedSearch ? `No kitchen orders match "${debouncedSearch}".` : 'No active kitchen orders.'}
-              </div>
-            ) : viewMode === 'kitchen' ? (
-              <div className="staff-kitchen-board" aria-label="Kitchen order board">
-                {kitchenLanes.map(({ lane, orders: laneOrders }) => (
-                  <section key={lane} className={cn('staff-kitchen-lane', `is-${lane}`, lane !== mobileKitchenLane && 'is-mobile-hidden')}>
-                    <header className="staff-kitchen-lane-header">
-                      <div>
-                        <h2>{kitchenLaneLabels[lane]}</h2>
-                        <span>{kitchenLaneDescriptions[lane]}</span>
-                      </div>
-                      <Badge variant="secondary">{laneOrders.length}</Badge>
-                    </header>
-
-                    {laneOrders.length === 0 ? (
-                      <div className="staff-kitchen-empty">Clear</div>
-                    ) : (
-                      <div className="staff-kitchen-card-list">
-                        {laneOrders.map((order) => {
-                          const now = lastUpdated ?? new Date()
-                          const signal = getOrderSignal(order, now)
-                          const counterPaymentNeeded = needsCounterPayment(order)
-                          const isBusy = busyOrderId === order.id
-                          const itemCount = order.items.reduce((total, item) => total + item.quantity, 0)
-                          const primaryAction = getStaffPrimaryAction(order)
-                          const destructiveActions = getStaffDestructiveActions(order)
-                          const safetyNote = hasSafetyNote(order)
-
-                          return (
-                            <article
-                              key={order.id}
-                              aria-labelledby={`staff-kitchen-order-${order.id}`}
-                              className={cn('staff-kitchen-card', `staff-kitchen-card-${signal.tone}`, signal.isLate && 'is-late')}
-                            >
-                              <div className="staff-kitchen-card-header">
-                                <div className="staff-kitchen-card-title">
-                                  <span className="staff-kitchen-order-number">{getOrderTypeLabel(order.orderType)}</span>
-                                  <strong id={`staff-kitchen-order-${order.id}`}>{formatServiceCode(order)}</strong>
-                                </div>
-                                <div className="staff-kitchen-card-tools">
-                                  <span className={cn('staff-kitchen-timer', signal.isLate && 'is-late')}>
-                                    <Clock3 size={15} />
-                                    {formatElapsedTime(order, now)}
-                                  </span>
-                                  <PrintTicketButton
-                                    disabled={printingOrderId === order.id}
-                                    modeLabel={printerModeLabels[printerSettings.mode]}
-                                    onClick={() => void printOrQueueOrder(order)}
-                                  />
-                                </div>
-                              </div>
-
-                              <div className="staff-kitchen-meta">
-                                <Badge variant="outline">{itemCount} item{itemCount === 1 ? '' : 's'}</Badge>
-                                <OrderStatusBadge status={order.status} paymentStatus={order.paymentStatus} />
-                                <AcceptanceWaitBadge order={order} />
-                                <PaymentStatusBadge status={order.paymentStatus} />
-                                {counterPaymentNeeded ? <Badge variant="outline" className="staff-order-counter-badge">Counter due</Badge> : null}
-                                {order.customerName ? <Badge variant="outline"><UserRound className="size-3" />{order.customerName}</Badge> : null}
-                                {order.scheduledTime ? <Badge variant="outline"><CalendarClock className="size-3" />{formatDateTime(order.scheduledTime)}</Badge> : null}
-                              </div>
-
-                              {order.customerNote ? (
-                                <div className={cn('staff-kitchen-note is-order-note', safetyNote && 'is-safety-note')}>
-                                  {safetyNote ? <ShieldAlert className="size-4 shrink-0" /> : null}
-                                  <div>
-                                    <strong>{safetyNote ? 'Kitchen safety note' : 'Order note'}</strong>
-                                    <span>{order.customerNote}</span>
-                                  </div>
-                                </div>
-                              ) : null}
-
-                              <div className="staff-kitchen-items">
-                                {order.items.map((item) => {
-                                  const optionGroups = groupSelectedOptions(item)
-                                  const itemName = item.itemNameSnapshot?.trim() || 'Unnamed item'
-                                  // The number here is what the kitchen acts on, so it is what is
-                                  // left to make. A line refunded in full is struck through rather
-                                  // than removed: staff who remember ordering it need to see why it
-                                  // is not being made.
-                                  const refund = describeRefundedItem(item)
-
-                                  return (
-                                    <div
-                                      key={item.id}
-                                      className={`staff-kitchen-item${refund.isFullyRefunded ? ' is-refunded-line' : ''}`}
-                                    >
-                                      <div className="staff-kitchen-item-main">
-                                        <span>{refund.remainingQuantity || item.quantity}x</span>
-                                        <strong>{itemName}</strong>
-                                        {refund.refundLabel ? (
-                                          <span className="staff-kitchen-item-refund">{refund.refundLabel}</span>
-                                        ) : null}
-                                      </div>
-                                      {optionGroups.length > 0 ? (
-                                        <div className="staff-kitchen-options">
-                                          {optionGroups.map((group) => (
-                                            <div key={group.groupName}>
-                                              <span>{group.groupName}</span>
-                                              <p>{group.options.map((option) => `${option.optionNameSnapshot}${(option.quantity ?? 1) > 1 ? ` x${option.quantity ?? 1}` : ''}`).join(', ')}</p>
-                                            </div>
-                                          ))}
-                                        </div>
-                                      ) : null}
-                                      {item.note ? (
-                                        <div className={cn('staff-kitchen-note', isSafetyNoteText(item.note) && 'is-safety-note')}>
-                                          {isSafetyNoteText(item.note) ? <ShieldAlert className="size-4 shrink-0" /> : null}
-                                          <div>
-                                          <strong>{isSafetyNoteText(item.note) ? 'Item safety note' : 'Item note'}</strong>
-                                          <span>{item.note}</span>
-                                          </div>
-                                        </div>
-                                      ) : null}
-                                    </div>
-                                  )
-                                })}
-                              </div>
-
-                              <div className="staff-kitchen-actions">
-                                {canSettleAtCounter(order) ? (
-                                  <Button type="button" variant="outline" size="sm" disabled={isBusy} onClick={() => void markCounterPayment(order)}>
-                                    Mark paid
-                                  </Button>
-                                ) : null}
-                                {primaryAction ? (
-                                  <Button
-                                    key={`${order.id}-${order.status}-${primaryAction}`}
-                                    type="button"
-                                    size="sm"
-                                    className="staff-order-primary-action"
-                                    disabled={isBusy}
-                                    onClick={() => beginTransition(order, primaryAction)}
-                                  >
-                                    {isBusy ? 'Updating' : actionLabels[primaryAction]}
-                                  </Button>
-                                ) : null}
-                                {destructiveActions.map((action) => (
-                                    <Button
-                                      key={action}
-                                      type="button"
-                                      size="sm"
-                                      variant="destructive"
-                                      disabled={isBusy}
-                                      onClick={() => beginTransition(order, action)}
-                                    >
-                                      {actionLabels[action]}
-                                    </Button>
-                                  ))}
-                                {!primaryAction && destructiveActions.length === 0 ? (
-                                  <span>No kitchen action available.</span>
-                                ) : null}
-                              </div>
-                            </article>
-                          )
-                        })}
-                      </div>
-                    )}
-                  </section>
-                ))}
-              </div>
-            ) : (
-              <div className="staff-orders-grid">
-                {visibleOrders.map((order, index) => {
-                  const now = lastUpdated ?? new Date()
-                  const signal = getOrderSignal(order, now)
-                  const paymentHold = isStaffPaymentHold(order)
-                  const paymentMessage = getStaffPaymentMessage(order)
-                  const counterPaymentNeeded = needsCounterPayment(order)
-                  const isBusy = busyOrderId === order.id
-                  const primaryAction = getStaffPrimaryAction(order)
-                  const destructiveActions = getStaffDestructiveActions(order)
-                  const recoveryAction = getStaffRecoveryAction(order)
-                  const safetyNote = hasSafetyNote(order)
-
-                  return (
-                    <motion.article
-                      key={order.id}
-                      aria-labelledby={`staff-order-${order.id}`}
-                      initial={{ opacity: 0, y: 8 }}
-                      animate={{ opacity: 1, y: 0 }}
-                      transition={{ duration: 0.18, delay: Math.min(index * 0.025, 0.15) }}
-                    >
-                      <Card className={cn(
-                        'staff-order-card',
-                        `staff-order-card-${signal.tone}`,
-                        signal.isLate && 'staff-order-card-late',
-                      )}>
-                        <CardHeader className="space-y-2 pb-0">
-                          <div className="staff-order-signal-row">
-                            <Badge
-                              variant="outline"
-                              className={cn('staff-order-signal-badge', `is-${signal.tone}`)}
-                            >
-                              {signal.label}
-                            </Badge>
-                            <div className="staff-order-card-tools">
-                              <span className={cn('staff-order-wait-time', signal.isLate && 'is-late')}>
-                                <Clock3 size={13} />
-                                Waiting {formatElapsedTime(order, now)}
-                              </span>
-                              <PrintTicketButton
-                                disabled={printingOrderId === order.id || paymentHold}
-                                modeLabel={printerModeLabels[printerSettings.mode]}
-                                onClick={() => void printOrQueueOrder(order)}
-                              />
-                            </div>
-                          </div>
-                          <div className="flex items-start justify-between gap-3">
-                            <div>
-                              <h2 id={`staff-order-${order.id}`} className="staff-order-service-code">{formatServiceCode(order)}</h2>
-                              <CardDescription className="mt-1 flex flex-wrap items-center gap-1.5">
-                                {order.orderType === 'DineIn' ? <Utensils size={14} /> : <ShoppingBag size={14} />}
-                                {getOrderScope(order)}
-                                <span>·</span>
-                                <Clock3 size={14} />
-                                {formatTime(order.createdAt)}
-                              </CardDescription>
-                            </div>
-                            <strong>{formatMoney(order.totalAmount, order.currency)}</strong>
-                          </div>
-                          <div className="flex flex-wrap gap-2">
-                            <OrderStatusBadge status={order.status} paymentStatus={order.paymentStatus} />
-                            <AcceptanceWaitBadge order={order} />
-                            <PaymentStatusBadge status={order.paymentStatus} />
-                            {isPlatformOwner && restaurantFilter === 'all' && (
-                              <Badge variant="secondary">{order.restaurantName ?? 'Assigned restaurant'}</Badge>
-                            )}
-                            {counterPaymentNeeded ? (
-                              <Badge variant="outline" className="staff-order-counter-badge">
-                                Counter payment due
-                              </Badge>
-                            ) : null}
-                            {order.customerName ? (
-                              <Badge variant="outline">
-                                <UserRound className="size-3" />
-                                {order.customerName}
-                              </Badge>
-                            ) : null}
-                            {order.scheduledTime ? (
-                              <Badge variant="outline">
-                                <CalendarClock className="size-3" />
-                                {formatDateTime(order.scheduledTime)}
-                              </Badge>
-                            ) : null}
-                            <Badge variant="outline">
-                              <CreditCard size={12} />
-                              {order.paymentMethod === 'PayAtCounter' ? 'Counter' : 'Online'}
-                            </Badge>
-                          </div>
-                        </CardHeader>
-                        <CardContent className="space-y-4">
-                          {order.customerNote ? (
-                            <div className={cn('staff-order-priority-note', safetyNote && 'is-safety-note')}>
-                              {safetyNote ? <ShieldAlert className="mt-0.5 size-4 shrink-0" /> : null}
-                              <div>
-                                <strong>{safetyNote ? 'Kitchen safety note' : 'Order note'}</strong>
-                                <p>{order.customerNote}</p>
-                              </div>
-                            </div>
-                          ) : null}
-
-                          <div className="space-y-2">
-                            {order.items.map((item) => {
-                              const optionGroups = groupSelectedOptions(item)
-                              const itemName = item.itemNameSnapshot?.trim() || 'Unnamed item'
-                              const refund = describeRefundedItem(item)
-
-                              return (
-                                <div
-                                  key={item.id}
-                                  className={`rounded-lg border bg-muted/20 p-3${
-                                    refund.isFullyRefunded ? ' is-refunded-line' : ''}`}
-                                >
-                                  <div className="flex justify-between gap-3 text-sm">
-                                    <span className="font-medium text-foreground">
-                                      <strong>{refund.remainingQuantity || item.quantity}x</strong> {itemName}
-                                      {refund.refundLabel ? (
-                                        <span className="staff-kitchen-item-refund">{refund.refundLabel}</span>
-                                      ) : null}
-                                    </span>
-                                    <span className="font-medium">{formatMoney(item.totalPrice, order.currency)}</span>
-                                  </div>
-
-                                  {optionGroups.length > 0 ? (
-                                    <div className="mt-2 space-y-1.5 border-l pl-3">
-                                      {optionGroups.map((group) => (
-                                        <div key={group.groupName} className="flex flex-wrap items-center gap-1.5 text-xs">
-                                          <span className="font-semibold text-muted-foreground">{group.groupName}</span>
-                                          {group.options.map((option) => (
-                                            <Badge key={option.id} variant="outline" className="h-auto rounded-md px-2 py-0.5 text-[11px] font-medium">
-                                              {option.optionNameSnapshot}
-                                              {(option.quantity ?? 1) > 1 ? ` ×${option.quantity ?? 1}` : ''}
-                                              {option.priceAdjustmentSnapshot !== 0 ? (
-                                                <span className="ml-1 text-muted-foreground">
-                                                  {formatOptionAdjustment(option.priceAdjustmentSnapshot * (option.quantity ?? 1), order.currency)}
-                                                </span>
-                                              ) : null}
-                                            </Badge>
-                                          ))}
-                                        </div>
-                                      ))}
-                                    </div>
-                                  ) : null}
-
-                                  {item.note ? (
-                                    <div className={cn(
-                                      'staff-order-item-note',
-                                      isSafetyNoteText(item.note) && 'is-safety-note',
-                                    )}>
-                                      {isSafetyNoteText(item.note) ? <ShieldAlert className="size-3.5 shrink-0" /> : null}
-                                      <span><strong>{isSafetyNoteText(item.note) ? 'Item safety note: ' : 'Item note: '}</strong>{item.note}</span>
-                                    </div>
-                                  ) : null}
-                                </div>
-                              )
-                            })}
-                          </div>
-
-                          {/* One line, and only when it exists — the kitchen screen earns its keep by
-                              being scannable. It is a button because the person who sees the request
-                              is the person who should be able to answer it, without leaving the
-                              screen they are working. */}
-                          {order.pendingRefundRequest ? (
-                            <button
-                              type="button"
-                              className="staff-order-payment-message is-refunded staff-order-refund-request"
-                              onClick={() => refundReview.open(order)}
-                            >
-                              <Undo2 className="mt-0.5 size-4 shrink-0" />
-                              <span className="text-sm">Customer has asked for a refund</span>
-                              <span className="staff-order-refund-cta">Review</span>
-                            </button>
-                          ) : null}
-                          {paymentMessage ? (
-                            <div className={cn(
-                              'staff-order-payment-message',
-                              // Money that has moved, or is owed, reads louder than money that has
-                              // yet to arrive.
-                              (getStaffPaymentState(order) === 'refunded'
-                                || getStaffPaymentState(order) === 'unsettledClosure') && 'is-refunded',
-                            )}>
-                              {getStaffPaymentState(order) === 'refunded'
-                                || getStaffPaymentState(order) === 'unsettledClosure'
-                                ? <ShieldAlert className="mt-0.5 size-4 shrink-0" />
-                                : <AlertCircle className="mt-0.5 size-4 shrink-0" />}
-                              <span className="text-sm">{paymentMessage}</span>
-                            </div>
-                          ) : null}
-
-                          <div className="staff-order-action-row">
-                            {canSettleAtCounter(order) ? (
-                              <Button type="button" variant="outline" size="sm" disabled={isBusy} onClick={() => void markCounterPayment(order)}>
-                                Mark paid
-                              </Button>
-                            ) : null}
-                            {primaryAction && !paymentHold ? (
-                              <Button
-                                key={`${order.id}-${order.status}-${primaryAction}`}
-                                type="button"
-                                size="sm"
-                                className="staff-order-primary-action"
-                                disabled={isBusy}
-                                onClick={() => beginTransition(order, primaryAction)}
-                              >
-                                {isBusy ? 'Updating' : actionLabels[primaryAction]}
-                              </Button>
-                            ) : null}
-                            {destructiveActions.map((action) => (
-                              <Button
-                                key={action}
-                                type="button"
-                                size="sm"
-                                variant="destructive"
-                                disabled={isBusy}
-                                onClick={() => beginTransition(order, action)}
-                              >
-                                {actionLabels[action]}
-                              </Button>
-                            ))}
-                            {/* Outline rather than the primary style: putting an order back into
-                                service is a correction, and a page of finished orders should not read
-                                as an invitation to undo them. It asks for a reason like the other
-                                corrections do. */}
-                            {recoveryAction ? (
-                              <Button
-                                type="button"
-                                size="sm"
-                                variant="outline"
-                                disabled={isBusy}
-                                onClick={() => beginTransition(order, recoveryAction)}
-                              >
-                                {actionLabels[recoveryAction]}
-                              </Button>
-                            ) : null}
-                            {!primaryAction && !recoveryAction && destructiveActions.length === 0 && !counterPaymentNeeded ? (
-                              <span className="text-sm text-muted-foreground">No action available.</span>
-                            ) : null}
-                          </div>
-                        </CardContent>
-                      </Card>
-                    </motion.article>
-                  )
-                })}
-              </div>
-            )}
-          </div>
+      {venueError && (
+        <div className="service-notice" role="alert">
+          <AlertCircle /><span>Could not load the restaurant filter.</span>
+          <Button variant="outline" onClick={() => { setVenueError(false); setAttempt(attempt + 1) }}>Retry restaurants</Button>
         </div>
+      )}
+      {platform && (!activeRestaurantId || mismatched) && (
+        <div className="service-notice">
+          <Printer />
+          <span>{mismatched
+            ? `You are viewing ${selected?.name ?? 'another restaurant'}. This print station still prints for ${assigned?.name ?? 'the restaurant it is assigned to'}.`
+            : 'Automatic printing is paused because this print station is not assigned to a restaurant.'}</span>
+          <Button variant="outline" onClick={() => setSettingsOpen(true)}>
+            {mismatched ? 'Change print restaurant' : 'Choose print restaurant'}
+          </Button>
+        </div>
+      )}
+      {failedJobs > 0 && (
+        <div className="service-notice" role="alert">
+          <AlertCircle />
+          <span>{failedJobs} print {failedJobs === 1 ? 'job needs' : 'jobs need'} attention.</span>
+          <Button variant="outline" onClick={printing.openPrintTasks}>Open print tasks</Button>
+        </div>
+      )}
+      {printing.printStationLeaseHeld && (
+        <div className="service-notice">
+          <Printer /><span>Another tab or computer currently owns this print station. This page is standing by to prevent duplicate tickets.</span>
+        </div>
+      )}
+      <StaffControls filters={filters} counts={page?.queueCounts} stage={activeStage} lanes={lanes} />
+      {error && (
+        <div role="alert" className="service-notice">
+          <AlertCircle /><span>{error} {result && 'Showing the last update. Refresh to resume actions.'}</span>
+          <Button variant="outline" disabled={refreshing} onClick={() => void load()}>Retry</Button>
+        </div>
+      )}
+      <div id="staff-results" ref={results} tabIndex={0} role="tabpanel"
+        aria-busy={loading || filters.typing}
+        aria-labelledby={kitchen ? 'staff-view-kitchen' : `staff-view-orders staff-queue-${queue}`}>
+        {loading ? (
+          <div role="status" className="service-loading">
+            <span className="sr-only">Loading restaurant orders</span><div /><div /><div />
+          </div>
+        ) : empty ? !error && (
+          <div className="service-empty">
+            <ClipboardList aria-hidden="true" />
+            <h2>{query ? 'No matching orders' : kitchen ? 'No active kitchen orders' : 'No orders in this queue'}</h2>
+            {query && <Button variant="secondary" onClick={() => filters.setSearch('')}>Clear search</Button>}
+          </div>
+        ) : kitchen ? (
+          <div className="staff-kitchen-board" role="group" aria-label="Kitchen order board">
+            {stages.map((stage) => (
+              <KitchenColumn key={stage} stage={stage} count={lanes[stage].length} active={activeStage === stage}>
+                {lanes[stage].map(ticket)}
+              </KitchenColumn>
+            ))}
+          </div>
+        ) : (
+          <>
+            <ServiceGrid>{orders.map(ticket)}</ServiceGrid>
+            {page && page.totalPages > 1 && (
+              <nav className="staff-paging" aria-label="Staff order pages">
+                <Button variant="outline" disabled={readOnly || page.page === 1} onClick={() => paginate(page.page - 1)}>
+                  <ChevronLeft />Previous
+                </Button>
+                <span>{queueLabels[queue]} · Page {page.page} of {page.totalPages}</span>
+                <Button variant="outline" disabled={readOnly || page.page >= page.totalPages} onClick={() => paginate(page.page + 1)}>
+                  Next<ChevronRight />
+                </Button>
+              </nav>
+            )}
+          </>
+        )}
       </div>
 
-      {printTicket ? (
-        <OrderPrintTicket
-          order={printTicket.order}
-          paperWidth={printerSettings.paperWidth}
-          printedAt={new Date(printTicket.requestedAt)}
-        />
-      ) : null}
-
-      <Dialog open={pendingTransition !== null} onOpenChange={(open) => {
-        if (!open && busyOrderId === null) {
-          setPendingTransition(null)
-          setReason('')
-        }
-      }}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>{pendingTransition ? actionLabels[pendingTransition.action] : 'Update order'}</DialogTitle>
-            <DialogDescription>
-              {pendingTransition ? `${pendingTransition.order.orderNumber}: explain this status change.` : 'Explain this status change.'}
-            </DialogDescription>
-          </DialogHeader>
-          {pendingTransition ? (
-            <OrderTransitionReasonField
-              key={`${pendingTransition.order.id}-${pendingTransition.action}`}
-              action={pendingTransition.action}
-              value={reason}
-              onChange={setReason}
-            />
-          ) : null}
-          <DialogFooter>
-            <Button type="button" variant="outline" disabled={busyOrderId !== null} onClick={() => setPendingTransition(null)}>
-              Keep current status
-            </Button>
-            <Button
-              type="button"
-              variant={pendingTransition?.action === 'Reject' || pendingTransition?.action === 'Cancel' ? 'destructive' : 'default'}
-              disabled={!reason.trim() || busyOrderId !== null || pendingTransition === null}
-              onClick={() => {
-                if (pendingTransition) void submitTransition(pendingTransition.order, pendingTransition.action, reason.trim())
-              }}
-            >
-              {busyOrderId ? 'Updating' : 'Confirm change'}
-            </Button>
-          </DialogFooter>
+      {printTicket && (
+        <ServicePaper key={printTicket.requestedAt} paperWidth={settings.paperWidth} onFinish={() => setPrintTicket(null)}>
+          <OrderPrintTicket order={printTicket.order} printedAt={new Date(printTicket.requestedAt)} />
+        </ServicePaper>
+      )}
+      <RefundRequestReviewDialog
+        blockedReason={reviewBlock} order={refund.order} submitting={refund.submitting} note={refund.note} onNoteChange={refund.setNote}
+        amount={refund.amount} onAmountChange={refund.setAmount} onClose={refund.close} onCloseAutoFocus={restore}
+        onDecide={(decision, note, cents) => void refund.decide(decision, note, cents)}
+      />
+      <Dialog open={!!decision} onOpenChange={(open) => { if (!open && !pending) setDecision(undefined) }}>
+        <DialogContent className="order-decision orders-dialog" showCloseButton={!pending} onCloseAutoFocus={restore}>
+          {decision && <>
+            <DialogHeader>
+              <DialogTitle>
+                {decision.action === 'Settle'
+                  ? <><Banknote aria-hidden="true" />Record counter payment</>
+                  : <><ReceiptText aria-hidden="true" />{transitionLabels[decision.action]} order</>}
+              </DialogTitle>
+              <DialogDescription>{decision.order.orderNumber}</DialogDescription>
+            </DialogHeader>
+            <div className="order-decision-balance">
+              <strong>{formatServiceCode(decision.order)}</strong>
+              <strong>{formatMoney(decision.order.totalAmount, decision.order.currency)}</strong>
+              {settle && <p>Confirm that you have received the full amount at the counter.</p>}
+            </div>
+            {decision.action !== 'Settle' && (
+              <OrderTransitionReasonField action={decision.action} value={reason} onChange={setReason} />
+            )}
+            {changed && !pending && <p role="alert" className="order-decision-help">The order has changed. Close this window and check its latest status.</p>}
+            {error && <p role="alert" className="order-decision-help">Refresh the queue before confirming this change.</p>}
+            <DialogFooter>
+              <Button variant="outline" disabled={pending} onClick={() => setDecision(undefined)}>
+                {settle ? 'Cancel' : 'Keep current status'}
+              </Button>
+              <Button
+                variant={decision.action === 'Reject' || decision.action === 'Cancel' ? 'destructive' : 'default'}
+                disabled={pending || readOnly || changed || (!settle && !reason.trim())}
+                onClick={() => void submit(decision, reason.trim())}
+              >
+                {pending ? 'Updating' : settle ? 'Confirm payment' : 'Confirm change'}
+              </Button>
+            </DialogFooter>
+          </>}
         </DialogContent>
       </Dialog>
     </main>
@@ -2848,132 +1912,80 @@ export function PrinterSettingsDialog({
   )
 }
 
-function OrderPrintTicket({ order, paperWidth, printedAt }: { order: AdminOrder; paperWidth: ThermalPaperWidth; printedAt: Date }) {
-  const itemCount = order.items.reduce((total, item) => total + item.quantity, 0)
+function OrderPrintTicket({ order, printedAt }: { order: AdminOrder; printedAt: Date }) {
+  const ticket = createKitchenTicket(order, printedAt)
 
   return (
-    <section className={cn('staff-order-print-ticket', paperWidth === '58mm' && 'is-58mm')} aria-label="Kitchen print ticket">
+    <section className="staff-order-print-ticket" aria-label="Kitchen print ticket">
       <header className="staff-order-print-header">
         <span>Kitchen ticket</span>
-        <h1>{formatServiceCode(order)}</h1>
-        <p>{order.restaurantName ?? 'Assigned restaurant'}</p>
+        <h1>{ticket.serviceCode}</h1>
+        <p>{ticket.restaurantName}</p>
       </header>
 
       <dl className="staff-order-print-meta">
+        {ticket.orderNumber !== ticket.serviceCode && (
+          <div><dt>Number</dt><dd>{ticket.orderNumber}</dd></div>
+        )}
         <div>
-          <dt>Order</dt>
-          <dd>{getPrintOrderScope(order)}</dd>
+          <dt>Service</dt>
+          <dd>{ticket.orderScope}</dd>
         </div>
         <div>
           <dt>Status</dt>
-          <dd>{order.status}</dd>
+          <dd>{ticket.status}</dd>
         </div>
         <div>
           <dt>Created</dt>
-          <dd>{formatDateTime(order.createdAt)}</dd>
+          <dd>{formatDateTime(ticket.createdAt)}</dd>
         </div>
         <div>
           <dt>Printed</dt>
-          <dd>{formatDateTime(printedAt)}</dd>
+          <dd>{formatDateTime(ticket.printedAt)}</dd>
         </div>
         <div>
           <dt>Items</dt>
-          <dd>{itemCount}</dd>
+          <dd>{ticket.itemCount}</dd>
         </div>
       </dl>
 
       <div className="staff-order-print-items">
-        {order.items.map((item) => {
-          const optionGroups = groupSelectedOptions(item)
-          const itemName = item.itemNameSnapshot?.trim() || 'Unnamed item'
+        {ticket.items.map((item, index) => (
+          <article key={order.items[index].id} className="staff-order-print-item">
+            <div className="staff-order-print-item-main">
+              <strong>{item.quantity}x</strong>
+              {item.quantity === 0 ? <del>{item.name}</del> : <span>{item.name}</span>}
+            </div>
 
-          return (
-            <article key={item.id} className="staff-order-print-item">
-              <div className="staff-order-print-item-main">
-                <strong>{item.quantity}x</strong>
-                <span>{itemName}</span>
+            {item.refundLabel && <strong>{item.refundLabel}</strong>}
+            {item.optionGroups.length > 0 ? (
+              <div className="staff-order-print-options">
+                {item.optionGroups.map((group, groupIndex) => (
+                  <div key={groupIndex}>
+                    <strong>{group.groupName}</strong>
+                    <span>{group.options.join(', ')}</span>
+                  </div>
+                ))}
               </div>
+            ) : null}
 
-              {optionGroups.length > 0 ? (
-                <div className="staff-order-print-options">
-                  {optionGroups.map((group) => (
-                    <div key={group.groupName}>
-                      <strong>{group.groupName}</strong>
-                      <span>
-                        {group.options
-                          .map((option) => `${option.optionNameSnapshot}${(option.quantity ?? 1) > 1 ? ` x${option.quantity ?? 1}` : ''}`)
-                          .join(', ')}
-                      </span>
-                    </div>
-                  ))}
-                </div>
-              ) : null}
-
-              {item.note ? (
-                <p className="staff-order-print-note">
-                  <strong>Item note:</strong> {item.note}
-                </p>
-              ) : null}
-            </article>
-          )
-        })}
+            {item.note ? (
+              <p className="staff-order-print-note">
+                <strong>Item note:</strong> {item.note}
+              </p>
+            ) : null}
+          </article>
+        ))}
       </div>
 
-      {order.customerNote ? (
+      {ticket.orderNote ? (
         <section className="staff-order-print-order-note">
           <strong>Order note</strong>
-          <p>{order.customerNote}</p>
+          <p>{ticket.orderNote}</p>
         </section>
       ) : null}
     </section>
   )
-}
-
-function PrintTicketButton({ disabled, modeLabel, onClick }: { disabled: boolean; modeLabel: string; onClick: () => void }) {
-  return (
-    <Tooltip>
-      <TooltipTrigger asChild>
-        <Button
-          type="button"
-          variant="outline"
-          size="icon-sm"
-          className="staff-order-print-button"
-          aria-label="Print kitchen ticket"
-          disabled={disabled}
-          onClick={onClick}
-        >
-          {disabled ? <RefreshCw className="animate-spin" size={15} /> : <Printer size={15} />}
-        </Button>
-      </TooltipTrigger>
-      <TooltipContent side="top" align="end" sideOffset={6}>
-        Print kitchen ticket via {modeLabel}
-      </TooltipContent>
-    </Tooltip>
-  )
-}
-
-function getPrintOrderScope(order: AdminOrder) {
-  const label = getOrderTypeLabel(order.orderType)
-  return order.tableNumber ? `${label} - Table ${order.tableNumber}` : label
-}
-
-function formatMoney(amount: number, currency: string) {
-  return new Intl.NumberFormat(undefined, {
-    style: 'currency',
-    currency: currency || 'AUD',
-  }).format(amount)
-}
-
-function formatOptionAdjustment(amount: number, currency: string) {
-  const formattedAmount = formatMoney(Math.abs(amount), currency)
-  return amount > 0 ? `+${formattedAmount}` : `-${formattedAmount}`
-}
-
-function formatTime(value: string) {
-  return new Intl.DateTimeFormat(undefined, {
-    hour: '2-digit',
-    minute: '2-digit',
-  }).format(new Date(value))
 }
 
 function formatDateTime(value: string | Date) {

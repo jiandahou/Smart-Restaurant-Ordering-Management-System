@@ -422,631 +422,48 @@
   scroll-margin-top: calc(90px + var(--offline-height, 0px));
 }
 
-.staff-service-board {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 1rem;
-}
-
-.staff-orders-page .workspace-heading {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-}
-
-.staff-orders-toolbar {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: .75rem;
-}
-
-.staff-orders-filter, .staff-orders-sort { min-width: 0; }
-.staff-orders-filter { flex: 0 1 16rem; }
-
-.staff-orders-toolbar [data-slot='select-trigger'] {
-  min-width: 9rem;
-  width: 100%;
-  min-height: 2.5rem;
-}
-
-.staff-orders-search {
-  flex: 1 1 17rem;
-  min-width: min(100%, 14rem);
-  max-width: 28rem;
-  margin-left: auto;
-}
-
-.staff-orders-grid {
-  display: grid;
-  align-items: start;
-  justify-content: start;
-  gap: 16px;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 25rem), 1fr));
-}
-
-.staff-orders-view-tabs [data-slot='tabs-list'] {
-  height: 2.75rem;
-  width: fit-content;
-  max-width: 100%;
-}
-
-.staff-orders-view-tabs [data-slot='tabs-trigger'] {
-  min-height: 2.375rem;
-  padding-inline: 1rem;
-  gap: 7px;
-}
-
-.staff-orders-queue-tabs {
-  display: grid;
-  grid-auto-flow: column;
-  grid-auto-columns: minmax(max-content, 1fr);
-  justify-content: start;
-  align-items: stretch;
-  overflow-x: auto;
-  overscroll-behavior-inline: contain;
-  scrollbar-width: thin;
-  /* The strip scrolls sideways, and its scrollbar is laid out inside it rather than drawn over it.
-     A fixed height had to cover the tabs and that scrollbar together and only ever covered the
-     tabs: every label was clipped from below, the scrollbar sat across the text, and the selected
-     tab's chip stood proud of the strip. Height comes from the content now, with the gutter
-     reserved underneath it — eight queues never fit on a phone, so this strip always scrolls and
-     the gutter is never wasted space. */
-  height: auto;
-  padding-bottom: 10px;
-}
-
-.staff-orders-queue-tabs [data-slot='tabs-trigger'] {
-  /* Keeps a touch target once the height is the content's to decide. */
-  min-height: 34px;
-}
-
-.staff-kitchen-mobile-tabs {
+.service-paper {
   display: none;
-}
-
-.staff-kitchen-board {
-  display: grid;
-  align-items: start;
-  gap: 14px;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-}
-
-.staff-kitchen-lane {
-  min-width: 0;
-  display: grid;
-  gap: 12px;
-  padding: 12px;
-  border: 1px solid color-mix(in oklab, var(--border) 84%, transparent);
-  border-radius: 16px;
-  background: var(--muted);
-  grid-template-columns: minmax(0, 1fr);
-}
-
-.staff-kitchen-lane.is-new {
-  box-shadow: inset 0 3px 0 rgba(245, 158, 11, 0.7);
-}
-
-.staff-kitchen-lane.is-preparing {
-  box-shadow: inset 0 3px 0 rgba(59, 130, 246, 0.65);
-}
-
-.staff-kitchen-lane.is-ready {
-  box-shadow: inset 0 3px 0 rgba(16, 185, 129, 0.68);
-}
-
-.staff-kitchen-lane-header {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 10px;
-}
-
-.staff-kitchen-lane-header h2 {
-  margin: 0;
-  color: var(--text-h);
-  font-size: 20px;
-}
-
-.staff-kitchen-lane-header span {
-  color: var(--muted-foreground);
-  font-size: 12px;
-  font-weight: 760;
-}
-
-.staff-kitchen-empty {
-  display: grid;
-  min-height: 110px;
-  place-items: center;
-  border: 1px dashed var(--border);
-  border-radius: 12px;
-  color: var(--muted-foreground);
-  font-size: 13px;
-  font-weight: 760;
-}
-
-.staff-kitchen-card-list {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 12px;
-}
-
-.staff-kitchen-card {
-  --staff-kitchen-accent: #94a3b8;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 12px;
-  padding: 14px;
-  border: 1px solid color-mix(in oklab, var(--border) 84%, transparent);
-  border-left: 5px solid var(--staff-kitchen-accent);
-  border-radius: 14px;
-  background: var(--card);
-  box-shadow: 0 16px 32px -28px rgba(15, 23, 42, 0.5);
-}
-
-.staff-kitchen-card-new {
-  --staff-kitchen-accent: #f59e0b;
-}
-
-.staff-kitchen-card-kitchen {
-  --staff-kitchen-accent: #3b82f6;
-}
-
-.staff-kitchen-card-ready {
-  --staff-kitchen-accent: #10b981;
-}
-
-.staff-kitchen-card-blocked,
-.staff-kitchen-card-neutral {
-  --staff-kitchen-accent: #94a3b8;
-}
-
-.staff-kitchen-card.is-late {
-  --staff-kitchen-accent: #f97316;
-  box-shadow: 0 18px 36px -24px rgba(249, 115, 22, 0.45);
-}
-
-.staff-kitchen-card-header {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 12px;
-}
-
-.staff-kitchen-card-title {
-  min-width: 0;
-  display: grid;
-  gap: 4px;
-}
-
-.staff-kitchen-card-tools,
-.staff-order-card-tools {
-  display: inline-flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 7px;
-  flex: 0 0 auto;
-}
-
-.staff-kitchen-order-number {
-  color: var(--muted-foreground);
-  font-size: 12px;
-  font-weight: 850;
-}
-
-.staff-kitchen-card-header strong {
-  color: var(--text-h);
-  font-size: clamp(22px, 2.2vw, 34px);
-  line-height: 1;
-}
-
-.staff-kitchen-timer {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding: 6px 8px;
-  border-radius: 999px;
-  color: var(--text-h);
-  background: var(--subtle);
-  font-size: 13px;
-  font-weight: 900;
-  white-space: nowrap;
-}
-
-.staff-kitchen-timer.is-late {
-  color: var(--brand-warning);
-  background: rgba(249, 115, 22, 0.14);
-}
-
-.staff-kitchen-meta,
-.staff-kitchen-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-
-.staff-kitchen-meta > * {
-  max-width: 100%;
-  white-space: normal;
-  overflow-wrap: anywhere;
-}
-
-.staff-kitchen-warning {
-  display: flex;
-  align-items: flex-start;
-  gap: 8px;
-  padding: 10px;
-  border: 1px solid rgba(245, 158, 11, 0.38);
-  border-radius: 10px;
-  color: var(--brand-warning);
-  background: rgba(245, 158, 11, 0.12);
-  font-size: 13px;
-  font-weight: 760;
-}
-
-.staff-kitchen-items {
-  display: grid;
-  gap: 10px;
-}
-
-.staff-kitchen-item {
-  display: grid;
-  gap: 8px;
-  padding: 10px;
-  border-radius: 12px;
-  background: color-mix(in oklab, var(--subtle) 56%, transparent);
-}
-
-.staff-kitchen-item-main {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  gap: 9px;
-  color: var(--text-h);
-  font-size: 18px;
-  line-height: 1.2;
-}
-
-.staff-kitchen-item-main span {
-  font-weight: 950;
-}
-
-.staff-kitchen-item-main strong {
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-
-.staff-kitchen-options {
-  display: grid;
-  gap: 6px;
-  padding-left: 12px;
-  border-left: 2px solid color-mix(in oklab, var(--border) 82%, var(--text-h));
-}
-
-.staff-kitchen-options div {
-  display: grid;
-  gap: 2px;
-}
-
-.staff-kitchen-options span,
-.staff-kitchen-note strong {
-  color: var(--muted-foreground);
-  font-size: 11px;
-  font-weight: 900;
-  text-transform: uppercase;
-  letter-spacing: 0.03em;
-}
-
-.staff-kitchen-options p,
-.staff-kitchen-note span {
-  margin: 0;
-  overflow-wrap: anywhere;
-  color: var(--text);
-  font-size: 14px;
-}
-
-.staff-kitchen-note {
-  display: flex;
-  align-items: flex-start;
-  gap: 8px;
-  padding: 9px 10px;
-  border-radius: 10px;
-  color: var(--text-h);
-  background: color-mix(in oklab, #f59e0b 13%, var(--panel-bg));
-}
-
-.staff-kitchen-note > div {
-  min-width: 0;
-  display: grid;
-  gap: 3px;
-}
-
-.staff-kitchen-note.is-order-note {
-  border: 1px solid color-mix(in oklab, #f59e0b 32%, var(--border));
-}
-
-.staff-kitchen-note.is-safety-note {
-  border: 1px solid color-mix(in oklab, var(--destructive) 46%, var(--border));
-  color: var(--destructive);
-  background: color-mix(in oklab, var(--destructive) 10%, var(--panel-bg));
-}
-
-.staff-kitchen-note.is-safety-note strong,
-.staff-kitchen-note.is-safety-note span {
-  color: inherit;
-}
-
-.staff-kitchen-actions {
-  padding-top: 4px;
-}
-
-.staff-kitchen-actions [data-slot='button'] {
-  flex: 1 1 136px;
-  min-height: 40px;
-}
-
-.staff-kitchen-actions > span {
-  color: var(--muted-foreground);
-  font-size: 13px;
-  font-weight: 760;
-}
-
-.staff-orders-priority-strip {
-  display: grid;
-  gap: 10px;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-}
-
-.staff-orders-priority-pill {
-  --priority: var(--primary);
-  display: flex;
-  align-items: center;
-  justify-content: flex-start;
-  gap: .875rem;
-  height: auto;
-  min-height: 4.5rem;
-  padding: .875rem 1.125rem;
-  border: 1px solid var(--border);
-  border-radius: .875rem;
-  background: var(--card);
-  box-shadow: var(--shadow);
-  white-space: normal;
-  text-align: left;
-}
-
-.staff-orders-priority-pill strong {
-  display: grid;
-  place-items: center;
-  min-width: 2.625rem;
-  min-height: 2.625rem;
-  padding-inline: .25rem;
-  border-radius: .75rem;
-  color: var(--priority);
-  background: color-mix(in srgb, var(--priority) 11%, var(--card));
-  font: 750 1.375rem/1.15 var(--display);
-  font-variant-numeric: tabular-nums;
-}
-
-.staff-orders-priority-pill span { font-size: .875rem; }
-.staff-orders-priority-pill.is-action { --priority: var(--brand-warning); }
-.staff-orders-priority-pill.is-ready { --priority: var(--brand-success); }
-.staff-orders-priority-pill.is-late { --priority: var(--destructive); }
-.staff-orders-priority-pill.is-blocked { --priority: var(--brand-info); }
-
-.staff-orders-priority-pill:hover,
-.staff-orders-priority-pill[aria-pressed='true'] {
-  border-color: var(--priority);
-  background: color-mix(in srgb, var(--priority) 6%, var(--card));
-}
-
-.staff-order-card {
-  --staff-order-accent: #94a3b8;
-  position: relative;
-  background: var(--card);
-  border-radius: 1rem;
-}
-
-.staff-order-card::before {
-  position: absolute;
-  inset: 0 auto 0 0;
-  width: 5px;
-  content: '';
-  background: var(--staff-order-accent);
-}
-
-.staff-order-card-new {
-  --staff-order-accent: #f59e0b;
-}
-
-.staff-order-card-ready {
-  --staff-order-accent: #10b981;
-}
-
-.staff-order-card-kitchen {
-  --staff-order-accent: #3b82f6;
-}
-
-.staff-order-card-blocked {
-  --staff-order-accent: #94a3b8;
-}
-
-.staff-order-card-closed {
-  --staff-order-accent: #64748b;
-}
-
-.staff-order-card-late {
-  --staff-order-accent: #f97316;
-  box-shadow: 0 16px 34px rgba(249, 115, 22, 0.16);
-}
-
-.staff-order-service-code {
-  color: var(--text-h);
-  font-family: var(--display);
-  font-size: clamp(30px, 3vw, 38px);
-  font-weight: 800;
-  font-variant-numeric: tabular-nums;
-  letter-spacing: -.025em;
-  line-height: 1.08;
-}
-
-.staff-order-signal-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-
-.staff-order-print-button {
-  color: var(--muted-foreground);
-  border-color: color-mix(in oklab, var(--border) 86%, transparent);
-  background: color-mix(in oklab, var(--panel-bg) 84%, transparent);
-}
-
-.staff-order-print-button:hover {
-  color: var(--text-h);
-  border-color: color-mix(in oklab, var(--brand-primary) 34%, var(--border));
-  background: color-mix(in oklab, var(--brand-primary-soft) 40%, var(--panel-bg));
-}
-
-.staff-order-signal-badge {
-  height: 26px;
-  border-radius: 999px;
-  padding-inline: 10px;
-  font-size: 12px;
-  font-weight: 800;
-  letter-spacing: 0.01em;
-  color: var(--signal, var(--muted-foreground));
-  border-color: transparent;
-  background: color-mix(in srgb, currentColor 10%, var(--card));
-}
-
-.staff-order-signal-badge.is-new { --signal: var(--brand-warning); }
-.staff-order-signal-badge.is-ready { --signal: var(--brand-success); }
-.staff-order-signal-badge.is-kitchen { --signal: var(--brand-info); }
-
-.staff-order-wait-time {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  color: var(--muted-foreground);
-  font-size: 12px;
-  font-weight: 700;
-}
-
-.staff-order-wait-time.is-late {
-  color: var(--brand-warning);
-}
-
-.staff-order-counter-badge {
-  border-color: rgba(168, 85, 247, 0.45);
-  background: rgba(168, 85, 247, 0.1);
-  color: #7e22ce;
-}
-
-.staff-order-pickup-badge {
-  border-color: color-mix(in oklab, var(--primary) 68%, var(--border));
-  background: var(--primary);
-  color: var(--primary-foreground);
-  font-weight: 850;
-}
-
-.staff-order-priority-note,
-.staff-order-item-note,
-.staff-order-payment-message {
-  overflow-wrap: anywhere;
-  display: flex;
-  align-items: flex-start;
-  gap: 8px;
-  border-radius: 10px;
-}
-
-.staff-order-priority-note {
-  padding: 11px 12px;
-  border: 1px solid color-mix(in oklab, #f59e0b 34%, var(--border));
-  background: color-mix(in oklab, #f59e0b 11%, var(--card));
-  font-size: 14px;
-}
-
-.staff-order-priority-note > div {
-  min-width: 0;
-}
-
-.staff-order-priority-note p {
-  margin: 2px 0 0;
-}
-
-.staff-order-priority-note.is-safety-note,
-.staff-order-item-note.is-safety-note {
-  border-color: color-mix(in oklab, var(--destructive) 42%, var(--border));
-  color: var(--destructive);
-  background: color-mix(in oklab, var(--destructive) 9%, var(--card));
-}
-
-.staff-order-item-note {
-  margin-top: 8px;
-  padding: 6px 8px;
-  border: 1px solid transparent;
-  color: var(--muted-foreground);
-  background: color-mix(in oklab, var(--background) 84%, transparent);
-  font-size: 12px;
-}
-
-.staff-order-payment-message {
-  padding: 11px 12px;
-  border: 1px solid color-mix(in oklab, #f59e0b 42%, var(--border));
-  color: var(--brand-warning);
-  background: color-mix(in oklab, #f59e0b 11%, var(--card));
-}
-
-.staff-order-payment-message.is-refunded {
-  border-color: color-mix(in oklab, var(--destructive) 40%, var(--border));
-  color: var(--destructive);
-  background: color-mix(in oklab, var(--destructive) 8%, var(--card));
-}
-
-.staff-order-action-row {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  padding-top: 16px;
-  border-top: 1px solid var(--border);
-}
-
-.staff-order-print-ticket {
-  display: none;
-}
-
-.staff-order-primary-action {
-  min-width: 7rem;
-  min-height: 2.5rem;
 }
 
 @media print {
-  body.staff-printing-order * {
-    visibility: hidden !important;
+  body:has(> .service-paper) {
+    min-width: 0;
+    min-height: 0;
+    background: white;
+    overflow: visible !important;
   }
 
-  body.staff-printing-order .staff-order-print-ticket,
-  body.staff-printing-order .staff-order-print-ticket * {
-    visibility: visible !important;
+  body:has(> .service-paper) > :not(.service-paper) {
+    display: none !important;
   }
 
-  body.staff-printing-order .staff-order-print-ticket {
-    position: fixed;
-    inset: 0 auto auto 0;
-    display: block !important;
-    width: 80mm;
-    max-width: 80mm;
+  .service-paper {
+    display: block;
+    width: min(80mm, 100%);
+    overflow-wrap: anywhere;
+  }
+
+  .service-paper[data-width="58mm"] { width: min(58mm, 100%); }
+
+  .service-paper :is(.staff-order-print-ticket, .receipt-print) {
+    display: block;
+    width: 100%;
+    margin: 0;
     padding: 0;
-    color: #000 !important;
-    background: #fff !important;
+    border: 0;
+    color: #000;
+    background: #fff;
+  }
+
+  .service-paper .receipt-print :is(.receipt-meta, .receipt-total) div {
+    grid-template-columns: min(22mm, 32%) minmax(0, 1fr);
+  }
+
+  .staff-order-print-ticket {
     font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace;
     font-size: 11px;
     line-height: 1.28;
-  }
-
-  body.staff-printing-order .staff-order-print-ticket.is-58mm {
-    width: 58mm;
-    max-width: 58mm;
   }
 
   .staff-order-print-ticket h1,
@@ -1090,7 +507,7 @@
 
   .staff-order-print-meta div {
     display: grid;
-    grid-template-columns: 21mm minmax(0, 1fr);
+    grid-template-columns: min(21mm, 32%) minmax(0, 1fr);
     gap: 4px;
   }
 
@@ -4651,72 +4068,6 @@
   background: var(--subtle);
 }
 
-/* A line whose every unit has been refunded. Struck through rather than removed: staff who
-   remember taking the order need to see why it is not being made, and a ticket that silently loses
-   a line looks like a printing fault. */
-.is-refunded-line {
-  opacity: 0.55;
-}
-
-.is-refunded-line .staff-kitchen-item-main strong,
-.is-refunded-line > .flex > span:first-child > strong,
-.is-refunded-line > .flex > span:first-child {
-  text-decoration: line-through;
-  text-decoration-thickness: 2px;
-}
-
-.staff-kitchen-item-refund {
-  margin-left: 6px;
-  padding: 1px 6px;
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--danger) 14%, transparent);
-  color: var(--danger);
-  font-size: 0.72rem;
-  font-weight: 700;
-  text-decoration: none;
-  white-space: nowrap;
-}
-
-/* The affordance. A coloured strip reads as a status; these read as something to press. */
-.staff-order-refund-cta {
-  display: inline-flex;
-  gap: 2px;
-  align-items: center;
-  margin-left: auto;
-  padding-left: 8px;
-  font-size: 0.78rem;
-  font-weight: 600;
-  text-decoration: underline;
-  text-underline-offset: 2px;
-  white-space: nowrap;
-}
-
-.staff-order-refund-cta {
-  margin-left: 6px;
-}
-
-.staff-order-refund-request:hover .staff-order-refund-cta {
-  text-decoration-thickness: 2px;
-}
-
-.staff-order-refund-request:focus-visible {
-  outline: 2px solid var(--ring, currentColor);
-  outline-offset: 2px;
-}
-
-/* The kitchen-screen version: the same line, made pressable. */
-.staff-order-refund-request {
-  width: 100%;
-  text-align: left;
-  cursor: pointer;
-  font: inherit;
-  color: inherit;
-}
-
-.staff-order-refund-request:hover {
-  filter: brightness(0.97);
-}
-
 .my-order-refund-state {
   display: grid;
   gap: 10px;
@@ -5418,10 +4769,6 @@
 }
 
 @media (max-width: 1180px) {
-  .staff-kitchen-board {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
   .order-refund-summary {
     grid-template-columns: 1fr;
   }
@@ -5646,73 +4993,6 @@
   .operational-notification-banner > [data-size='icon-sm'] {
     grid-column: 3;
     grid-row: 1;
-  }
-
-  .staff-orders-filter,
-  .staff-orders-search,
-  .staff-orders-sort {
-    width: 100%;
-    flex-basis: 100%;
-    max-width: none;
-    margin-left: 0;
-  }
-
-  .staff-orders-priority-strip {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .staff-orders-view-tabs [data-slot='tabs-list'] {
-    width: 100%;
-  }
-
-  .staff-kitchen-mobile-tabs {
-    display: block;
-  }
-
-  .staff-kitchen-board {
-    grid-template-columns: 1fr;
-  }
-
-  .staff-kitchen-lane.is-mobile-hidden {
-    display: none;
-  }
-
-  .staff-kitchen-card-header {
-    align-items: flex-start;
-  }
-
-  .staff-orders-toolbar {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    gap: .625rem;
-  }
-
-  .staff-orders-view-tabs, .staff-orders-filter { grid-column: 1 / -1; }
-  .staff-orders-search { min-width: 0; }
-  .staff-orders-toolbar [data-slot='select-trigger'] { min-width: 0; }
-  .staff-orders-sort { max-width: 8.25rem; }
-  .staff-orders-toolbar input { font-size: .9375rem; }
-  .staff-orders-sort > div { font-size: .75rem; line-height: 1.3; }
-  .staff-orders-priority-strip { gap: .5rem; }
-  .staff-service-board { gap: .75rem; }
-  .staff-service-board .staff-kitchen-mobile-tabs [role=tab] { font-size: .8125rem; padding-inline: .25rem; }
-  .staff-orders-priority-pill span { font-size: .8125rem; }
-
-  .staff-orders-priority-pill {
-    gap: .5rem;
-    min-height: 3rem;
-    padding: .5rem;
-  }
-
-  .staff-orders-priority-pill strong {
-    min-width: 2rem;
-    min-height: 2rem;
-    border-radius: .5rem;
-    font-size: 18px;
-  }
-
-  .staff-order-action-row [data-slot='button'] {
-    flex: 1 1 140px;
   }
 
   .section-header {
@@ -6433,10 +5713,6 @@
 }
 
 @media (max-width: 480px) {
-  .staff-orders-toolbar { grid-template-columns: minmax(0, 1fr); }
-  .staff-orders-sort { max-width: none; }
-  .staff-orders-toolbar input { font-size: 1rem; }
-
   .restaurant-form-scroll {
     gap: 8px;
     padding-bottom: 14px;

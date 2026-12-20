@@ -1,0 +1,98 @@
+.staff-controls {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: .875rem;
+}
+.ticket-age {
+  display: flex;
+  align-items: center;
+  gap: .25rem;
+  color: var(--muted-foreground);
+  font-size: .8125rem;
+  font-weight: 610;
+}
+.ticket-age svg { width: .9375rem; height: .9375rem; }
+.staff-ticket[data-late="true"] .ticket-age {
+  background: var(--danger-bg);
+  color: var(--destructive);
+  border-radius: .625rem;
+  padding: .25rem .5rem;
+}
+.ticket-wait { height: auto; white-space: normal; }
+.ticket-tools .ticket-print { width: 2.5rem; height: 2.5rem; border-radius: .8125rem; }
+.ticket-actions .staff-order-primary-action { flex: 1 1 9rem; }
+.ticket-actions button { min-width: 0; max-width: 100%; }
+.ticket-actions .staff-order-recover-action { flex: 1; }
+.ticket-actions .staff-order-danger-action { color: var(--destructive); }
+.ticket-actions .staff-order-danger-action:hover { background: var(--danger-bg); }
+.staff-paging, .kitchen-shortcuts { display: flex; align-items: center; gap: .5rem; }
+.staff-paging {
+  flex-wrap: wrap;
+  justify-content: center;
+  padding: 1rem 0;
+  color: var(--muted-foreground);
+  font-size: .875rem;
+}
+.staff-paging button { min-height: 2.75rem; }
+.kitchen-shortcuts button { height: 2.75rem; border-radius: .875rem; }
+.kitchen-stage-picker { display: none; }
+.kitchen-stage-picker .service-queues { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.staff-kitchen-board {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: .875rem;
+  align-items: start;
+}
+.kitchen-column {
+  --stage: #2c5792;
+  border-radius: 1.5rem;
+  padding: .625rem;
+  background: color-mix(in srgb, var(--stage) 6%, var(--background));
+}
+.kitchen-column[data-stage="preparing"] { --stage: #604895; }
+.kitchen-column[data-stage="ready"] { --stage: var(--primary); }
+.kitchen-column > header {
+  display: flex;
+  align-items: center;
+  gap: .5rem;
+  color: var(--stage);
+  padding: .25rem .5rem .875rem;
+}
+.kitchen-column > header h2 { font: 770 1.0625rem/1.35 var(--display); }
+.kitchen-column > header svg { width: 1.25rem; height: 1.25rem; }
+.kitchen-column > header strong {
+  background: var(--stage);
+  color: white;
+  margin-left: auto;
+  padding: .125rem .625rem;
+  font-size: .875rem;
+  border-radius: .625rem;
+}
+.kitchen-column > div { display: grid; grid-template-columns: minmax(0, 1fr); gap: .75rem; align-items: start; }
+.kitchen-column > p {
+  padding: 1.25rem .5rem;
+  font-size: .875rem;
+  color: var(--muted-foreground);
+  text-align: center;
+}
+.kitchen-column .ticket-line {
+  grid-template-columns: auto minmax(0, 1fr);
+}
+.kitchen-column .ticket-id h2:not([data-fallback="true"]) { font-size: 1.75rem; }
+.kitchen-column .ticket-line strong { font-size: 1.1875rem; }
+.kitchen-column .ticket-quantity { font-size: 1.0625rem; }
+.kitchen-column :is(.ticket-note, .my-order-options, .my-order-allergens) { font-size: .9375rem; }
+.kitchen-column .ticket-actions button { min-height: 3rem; }
+@container service (width < 56rem) {
+  .staff-kitchen-board { grid-template-columns: 1fr; }
+  .kitchen-stage-picker { display: flex; }
+  .kitchen-column:not([data-active="true"]), .kitchen-column > header { display: none; }
+  .kitchen-column { background: transparent; padding: 0; }
+  .kitchen-column > div { grid-template-columns: repeat(auto-fill, minmax(min(100%, 21rem), 1fr)); }
+}
+@container service (width < 39rem) {
+  .staff-controls { gap: .625rem; }
+  .kitchen-shortcuts { flex: 1 0 100%; }
+  .kitchen-shortcuts button { flex: 1 1 auto; padding: .5rem; font-size: .8125rem; white-space: normal; }
+  .staff-paging span { order: -1; flex-basis: 100%; text-align: center; }
+}

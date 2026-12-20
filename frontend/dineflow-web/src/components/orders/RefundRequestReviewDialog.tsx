@@ -32,6 +32,7 @@ export type RefundRequestReviewDialogProps = {
   /** The order under review, or null when the dialog is closed. */
   order: AdminOrder | null
   submitting: boolean
+  blockedReason?: string
   onCloseAutoFocus?: (event: Event) => void
   onClose: () => void
   onDecide: (decision: 'approve' | 'reject', note: string, approvedCents: number | null) => void
@@ -45,6 +46,7 @@ export type RefundRequestReviewDialogProps = {
 export function RefundRequestReviewDialog({
   order,
   submitting,
+  blockedReason,
   onCloseAutoFocus,
   onClose,
   onDecide,
@@ -126,6 +128,7 @@ export function RefundRequestReviewDialog({
           />
         </div>
 
+        {blockedReason && !submitting && <p role="alert" className="order-decision-help">{blockedReason}</p>}
         <DialogFooter>
           <div className="order-decision-total" aria-live="polite">
             Refund total
@@ -134,14 +137,14 @@ export function RefundRequestReviewDialog({
           <Button
             type="button"
             variant="outline"
-            disabled={submitting}
+            disabled={submitting || !!blockedReason}
             onClick={() => onDecide('reject', note, null)}
           >
             Decline
           </Button>
           <Button
             type="button"
-            disabled={submitting || resolved.approvedCents === null}
+            disabled={submitting || !!blockedReason || resolved.approvedCents === null}
             onClick={() => onDecide('approve', note, resolved.approvedCents)}
           >
             {submitting ? <Loader2 className="animate-spin" size={16} /> : null}

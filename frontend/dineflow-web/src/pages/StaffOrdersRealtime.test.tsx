@@ -1,3 +1,4 @@
+import { MemoryRouter } from 'react-router-dom'
 import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -20,6 +21,7 @@ import { StaffOrdersPage } from './StaffOrdersPage'
 
 const getStaffOrders = vi.hoisted(() => vi.fn())
 const getRestaurants = vi.hoisted(() => vi.fn())
+const recordCounterPayment = vi.hoisted(() => vi.fn())
 const transitionAdminOrder = vi.hoisted(() => vi.fn())
 const printing = vi.hoisted(() => ({ orderEventRevision: 0 }))
 
@@ -95,7 +97,7 @@ vi.mock('@/api/auth', async (importOriginal) => ({
   getAdminOrders: vi.fn(),
   getRestaurants,
   transitionAdminOrder,
-  recordCounterPayment: vi.fn(),
+  recordCounterPayment,
 }))
 
 vi.mock('@/auth/AuthContext', () => ({
@@ -197,12 +199,12 @@ describe('an order event arriving while someone is using the screen', () => {
     })]))
     transitionAdminOrder.mockResolvedValue(order({ status: 'Ready' }))
 
-    const { rerender } = render(<TooltipProvider><StaffOrdersPage /></TooltipProvider>)
+    const { rerender } = render(<TooltipProvider><MemoryRouter><StaffOrdersPage /></MemoryRouter></TooltipProvider>)
     const oldButton = await screen.findByRole('button', { name: 'Start preparing' })
 
     status = 'Preparing'
     printing.orderEventRevision = 1
-    rerender(<TooltipProvider><StaffOrdersPage /></TooltipProvider>)
+    rerender(<TooltipProvider><MemoryRouter><StaffOrdersPage /></MemoryRouter></TooltipProvider>)
     const newButton = await screen.findByRole('button', { name: 'Mark ready' })
 
     expect(newButton).not.toBe(oldButton)
@@ -217,7 +219,7 @@ describe('an order event arriving while someone is using the screen', () => {
 
   it('leaves them on the queue they chose', async () => {
     const user = userEvent.setup()
-    const { rerender } = render(<TooltipProvider><StaffOrdersPage /></TooltipProvider>)
+    const { rerender } = render(<TooltipProvider><MemoryRouter><StaffOrdersPage /></MemoryRouter></TooltipProvider>)
 
     await screen.findAllByRole('tablist')
     await user.click(queueTab(/^Closed/))
@@ -225,7 +227,7 @@ describe('an order event arriving while someone is using the screen', () => {
 
     const before = getStaffOrders.mock.calls.length
     printing.orderEventRevision = 1
-    rerender(<TooltipProvider><StaffOrdersPage /></TooltipProvider>)
+    rerender(<TooltipProvider><MemoryRouter><StaffOrdersPage /></MemoryRouter></TooltipProvider>)
 
     // The event still refreshes what is on screen — it just refreshes it where they are.
     await waitFor(() => expect(queuesAskedForSince(before)).toContain('closed'))
@@ -235,13 +237,13 @@ describe('an order event arriving while someone is using the screen', () => {
 
   it('leaves a search they were in the middle of alone', async () => {
     const user = userEvent.setup()
-    const { rerender } = render(<TooltipProvider><StaffOrdersPage /></TooltipProvider>)
+    const { rerender } = render(<TooltipProvider><MemoryRouter><StaffOrdersPage /></MemoryRouter></TooltipProvider>)
 
     const search = await screen.findByPlaceholderText(/order, pickup, customer/i)
     await user.type(search, 'Customer One')
 
     printing.orderEventRevision = 1
-    rerender(<TooltipProvider><StaffOrdersPage /></TooltipProvider>)
+    rerender(<TooltipProvider><MemoryRouter><StaffOrdersPage /></MemoryRouter></TooltipProvider>)
 
     await waitFor(() => expect(getStaffOrders.mock.calls.length).toBeGreaterThan(1))
     expect(search).toHaveValue('Customer One')
@@ -249,16 +251,95 @@ describe('an order event arriving while someone is using the screen', () => {
 
   it('leaves the kitchen board up when that is what they were watching', async () => {
     const user = userEvent.setup()
-    const { rerender } = render(<TooltipProvider><StaffOrdersPage /></TooltipProvider>)
+    const { rerender } = render(<TooltipProvider><MemoryRouter><StaffOrdersPage /></MemoryRouter></TooltipProvider>)
 
     const viewTabs = await screen.findByRole('tablist', { name: 'Staff order display mode' })
     await user.click(within(viewTabs).getByRole('tab', { name: /Kitchen/ }))
     expect(await screen.findByLabelText('Kitchen order board')).toBeInTheDocument()
 
     printing.orderEventRevision = 1
-    rerender(<TooltipProvider><StaffOrdersPage /></TooltipProvider>)
+    rerender(<TooltipProvider><MemoryRouter><StaffOrdersPage /></MemoryRouter></TooltipProvider>)
 
     await waitFor(() => expect(getStaffOrders.mock.calls.length).toBeGreaterThan(1))
     expect(screen.getByLabelText('Kitchen order board')).toBeInTheDocument()
+  })
+})
+
+describe('staff queue navigation and actions', () => {
+  const active = (props: Partial<AdminOrder> = {}) => order({
+    status: 'Accepted', paymentStatus: 'Unpaid', paymentMethod: 'PayAtCounter',
+    createdAt: new Date().toISOString(), canProcess: true,
+    availableActions: ['StartPreparing', 'Cancel'], ...props,
+  })
+  function board(path = '/staff/orders') {
+    return (
+      <TooltipProvider>
+        <MemoryRouter initialEntries={[path]}><StaffOrdersPage /></MemoryRouter>
+      </TooltipProvider>
+    )
+  }
+
+  it('opens the closed queue from a notification and keeps a staff member scoped to their assigned restaurant', async () => {
+    render(board('/staff/orders?queue=closed&restaurant=another&q=ORD-1&sort=oldest'))
+    await screen.findByRole('button', { name: 'Reopen' })
+    expect(queueTab(/^Closed/)).toHaveAttribute('aria-selected', 'true')
+    expect(getStaffOrders).toHaveBeenCalledWith(expect.objectContaining({
+      queue: 'closed', search: 'ORD-1', restaurantId: undefined, sortBy: 'createdAt', sortDirection: 'asc',
+    }))
+  })
+
+  it('includes later active pages in the kitchen, without repeating an order that moved between pages', async () => {
+    const first = active()
+    const next = active({ id: 'order-2', pickupNumber: 2, orderNumber: 'ORD-2', status: 'Ready', availableActions: ['Complete'] })
+    getStaffOrders.mockImplementation(async ({ page }) => ({
+      ...pageOf(page === 1 ? [first] : [first, next]), page, totalPages: 2,
+    }))
+    render(board('/staff/orders?view=kitchen'))
+    await screen.findByRole('button', { name: 'Complete' })
+    expect(screen.getAllByRole('article')).toHaveLength(2)
+    expect(getStaffOrders).toHaveBeenCalledTimes(2)
+    expect(getStaffOrders).toHaveBeenCalledWith(expect.objectContaining({ page: 2, queue: 'active' }))
+  })
+
+  it('moves a ticket into Ready immediately while reconciliation is still pending', async () => {
+    const user = userEvent.setup()
+    const item = active({ status: 'Preparing', availableActions: ['MarkReady'] })
+    getStaffOrders.mockResolvedValueOnce(pageOf([item])).mockReturnValueOnce(new Promise(() => {}))
+    transitionAdminOrder.mockResolvedValueOnce({ ...item, status: 'Ready', availableActions: ['Complete'] })
+    render(board('/staff/orders?view=kitchen'))
+    await user.click(await screen.findByRole('button', { name: 'Mark ready' }))
+    const ready = screen.getByRole('region', { name: 'Ready' })
+    expect(await within(ready).findByRole('button', { name: 'Complete' })).toBeDisabled()
+    expect(screen.queryByRole('button', { name: 'Mark ready' })).not.toBeInTheDocument()
+  })
+
+  it('leaves the last snapshot visible and read-only after a failed refresh, until Retry succeeds', async () => {
+    const user = userEvent.setup()
+    render(board())
+    await screen.findByRole('button', { name: 'Mark ready' })
+    getStaffOrders.mockRejectedValueOnce(new Error('Offline'))
+    await user.click(screen.getByRole('button', { name: 'Refresh' }))
+    const retry = await screen.findByRole('button', { name: 'Retry' })
+    expect(screen.getByRole('button', { name: 'Mark ready' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Print kitchen ticket' })).toBeDisabled()
+    await user.click(retry)
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Mark ready' })).toBeEnabled())
+  })
+
+  it('requires a confirmation and blocks it when another till has already collected the money', async () => {
+    const user = userEvent.setup()
+    let paid = false
+    getStaffOrders.mockImplementation(async () => pageOf([active({ paymentStatus: paid ? 'Paid' : 'Unpaid' })]))
+    const { rerender } = render(board())
+    await user.click(await screen.findByRole('button', { name: 'Mark paid' }))
+    expect(recordCounterPayment).not.toHaveBeenCalled()
+    const confirm = screen.getByRole('button', { name: 'Confirm payment' })
+    expect(confirm).toBeEnabled()
+    paid = true
+    printing.orderEventRevision++
+    rerender(board())
+    await waitFor(() => expect(confirm).toBeDisabled())
+    await user.click(confirm)
+    expect(recordCounterPayment).not.toHaveBeenCalled()
   })
 })

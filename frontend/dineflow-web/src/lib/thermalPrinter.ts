@@ -3,6 +3,7 @@ import { getStoredToken, refreshAccessToken, type AdminOrder } from '@/api/auth'
 import { recordPrinterDiagnostic } from '@/lib/printerDiagnostics'
 import { formatReceiptMoney, type ReceiptDocument } from '@/lib/receipt'
 import { formatServiceCode } from '@/lib/serviceCode'
+import { describeRefundedItem, remainingItemCount } from '@/lib/refundedItemDisplay'
 
 const printerBridgeBaseUrl = (
   import.meta.env.VITE_PRINTER_BRIDGE_URL || 'http://127.0.0.1:17891'
@@ -95,6 +96,7 @@ export type KitchenTicket = {
   items: Array<{
     quantity: number
     name: string
+    refundLabel?: string | null
     note?: string | null
     optionGroups: Array<{
       groupName: string
@@ -187,14 +189,18 @@ export function createKitchenTicket(order: AdminOrder, printedAt = new Date()): 
     status: order.status,
     createdAt: new Date(order.createdAt),
     printedAt,
-    itemCount: order.items.reduce((total, item) => total + item.quantity, 0),
+    itemCount: remainingItemCount(order),
     orderNote: order.customerNote,
-    items: order.items.map((item) => ({
-      quantity: item.quantity,
-      name: item.itemNameSnapshot?.trim() || 'Unnamed item',
-      note: item.note,
-      optionGroups: groupTicketOptions(item),
-    })),
+    items: order.items.map((item) => {
+      const { remainingQuantity, refundLabel } = describeRefundedItem(item)
+      return {
+        quantity: remainingQuantity,
+        name: item.itemNameSnapshot?.trim() || 'Unnamed item',
+        refundLabel,
+        note: item.note,
+        optionGroups: groupTicketOptions(item),
+      }
+    }),
   }
 }
 
@@ -251,6 +257,12 @@ export function buildEscPosKitchenTicket(
     lines.push(escposSizeDoubleHeight + escposBoldOn + `${itemPrefix}  ${wrappedName[0] ?? item.name}` + escposBoldOff + escposSizeNormal)
     for (const extraNameLine of wrappedName.slice(1)) {
       lines.push(escposSizeDoubleHeight + escposBoldOn + `${itemIndent}${extraNameLine}` + escposBoldOff + escposSizeNormal)
+    }
+
+    if (item.refundLabel) {
+      for (const line of wrapText(item.refundLabel.toUpperCase(), columns)) {
+        lines.push(escposReverseOn + line + escposReverseOff)
+      }
     }
 
     for (const group of item.optionGroups) {
@@ -513,6 +525,7 @@ function makeDocumentPrinterSafe(job: ThermalDocument, encoding: QzPrintEncoding
         items: job.ticket.items.map((item) => ({
           ...item,
           name: safe(item.name),
+          refundLabel: safeNullable(item.refundLabel),
           note: safeNullable(item.note),
           optionGroups: item.optionGroups.map((group) => ({
             groupName: safe(group.groupName),
@@ -2860,6 +2873,15 @@ function getTicketOrderScope(order: AdminOrder): string {
   return order.tableNumber ? `${orderType} - Table ${order.tableNumber}` : orderType
 }
 
+function ticketDisclosure(item: Pick<AdminOrder['items'][number],
+  'allergensSnapshot' | 'mayContainAllergensSnapshot' | 'crossContactStatementSnapshot'>) {
+  return [
+    item.allergensSnapshot?.trim() ? `CONTAINS ${item.allergensSnapshot.trim().toUpperCase()}` : null,
+    item.mayContainAllergensSnapshot?.trim() ? `MAY CONTAIN ${item.mayContainAllergensSnapshot.trim().toUpperCase()}` : null,
+    item.crossContactStatementSnapshot?.trim(),
+  ].filter(Boolean).join(' / ')
+}
+
 function groupTicketOptions(item: AdminOrder['items'][number]): KitchenTicket['items'][number]['optionGroups'] {
   const grouped = new Map<string, string[]>()
 
@@ -2868,16 +2890,16 @@ function groupTicketOptions(item: AdminOrder['items'][number]): KitchenTicket['i
     const quantity = option.quantity ?? 1
     // The kitchen ticket is what the person assembling the plate reads. A modifier that brings its
     // own allergen has to say so here, not only on the menu the customer saw.
-    const declared = [
-      option.allergensSnapshot?.trim() ? `CONTAINS ${option.allergensSnapshot.trim().toUpperCase()}` : null,
-      option.mayContainAllergensSnapshot?.trim() ? `MAY CONTAIN ${option.mayContainAllergensSnapshot.trim().toUpperCase()}` : null,
-    ].filter(Boolean).join(' / ')
+    const declared = ticketDisclosure(option)
     const label = `${option.optionNameSnapshot}${quantity > 1 ? ` x${quantity}` : ''}`
       + (declared ? ` [${declared}]` : '')
     grouped.set(groupName, [...(grouped.get(groupName) ?? []), label])
   }
 
-  return Array.from(grouped, ([groupName, options]) => ({ groupName, options }))
+  const groups = Array.from(grouped, ([groupName, options]) => ({ groupName, options }))
+  const dish = ticketDisclosure(item)
+  if (dish) groups.unshift({ groupName: 'Dish allergens', options: [dish] })
+  return groups
 }
 
 function twoColumn(label: string, value: string, columns: number): string {

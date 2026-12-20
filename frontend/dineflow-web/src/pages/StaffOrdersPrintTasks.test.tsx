@@ -1,3 +1,4 @@
+import { MemoryRouter } from 'react-router-dom'
 import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -102,7 +103,7 @@ describe('the print attention banner', () => {
   it('sends people to the task list rather than just opening settings', async () => {
     const { StaffOrdersPage } = await import('./StaffOrdersPage')
     const user = userEvent.setup()
-    render(<StaffOrdersPage />)
+    render(<MemoryRouter><StaffOrdersPage /></MemoryRouter>)
 
     await user.click(await screen.findByRole('button', { name: /open print tasks/i }))
 

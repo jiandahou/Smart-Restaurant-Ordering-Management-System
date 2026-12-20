@@ -1,3 +1,4 @@
+import { MemoryRouter } from 'react-router-dom'
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -137,7 +138,7 @@ afterEach(() => {
 async function openClosedQueue(order: AdminOrder) {
   getStaffOrders.mockResolvedValue(pageOf([order]))
   const { StaffOrdersPage } = await import('./StaffOrdersPage')
-  render(<TooltipProvider><StaffOrdersPage /></TooltipProvider>)
+  render(<TooltipProvider><MemoryRouter><StaffOrdersPage /></MemoryRouter></TooltipProvider>)
 
   const user = userEvent.setup()
   await user.click(await screen.findByRole('tab', { name: /^Closed/ }))

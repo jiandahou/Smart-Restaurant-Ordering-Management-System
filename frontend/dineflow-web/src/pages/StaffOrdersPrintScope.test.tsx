@@ -1,3 +1,4 @@
+import { MemoryRouter } from 'react-router-dom'
 import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -90,7 +91,7 @@ afterEach(() => {
 
 async function openOrdersPage() {
   const { StaffOrdersPage } = await import('./StaffOrdersPage')
-  render(<StaffOrdersPage />)
+  render(<MemoryRouter><StaffOrdersPage /></MemoryRouter>)
   await screen.findByRole('combobox', { name: /filter staff orders by restaurant/i })
 }
 
