@@ -38,7 +38,7 @@ export function SortButton({ column, sort, onSort }: SortProps & { column: Admin
   )
 }
 
-function CompactSort({ sort, onSort }: SortProps) {
+export function CompactSort({ sort, onSort }: SortProps) {
   const [open, setOpen] = useState(false)
   return (
     <Popover open={open} onOpenChange={setOpen}>
@@ -195,7 +195,8 @@ export function AdminOrderToolbar({
   )
 }
 
-export function OrderPagination({ total, pages, page, pageSize, loading, onPage, onSize }: {
+export function OrderPagination({ label = 'Orders', total, pages, page, pageSize, loading, onPage, onSize }: {
+  label?: string
   total: number
   pages: number
   page: number
@@ -207,10 +208,10 @@ export function OrderPagination({ total, pages, page, pageSize, loading, onPage,
   const start = (page - 1) * pageSize + 1
   const end = Math.min(page * pageSize, total)
   return (
-    <nav className="orders-pagination" aria-label="Order pages">
+    <nav className="orders-pagination" aria-label={label === 'Orders' ? 'Order pages' : `${label} pages`}>
       <span>{start}–{end} of {total}</span>
       <Select value={String(pageSize)} onValueChange={(value) => onSize(Number(value))}>
-        <SelectTrigger aria-label="Orders per page"><SelectValue /></SelectTrigger>
+        <SelectTrigger aria-label={`${label} per page`}><SelectValue /></SelectTrigger>
         <SelectContent position="popper">
           {adminOrderPageSizes.map((size) => <SelectItem key={size} value={String(size)}>{size} / page</SelectItem>)}
         </SelectContent>

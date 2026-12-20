@@ -381,12 +381,12 @@
 .directory-panel .filter-select { min-height: 2.625rem; }
 .directory-panel .directory-search svg { pointer-events: none; }
 .directory-panel .directory-search input { padding-left: 2.375rem; }
-.directory-panel :is(.admin-reports-tabs, .admin-payments-tabs) { gap: 1rem; grid-template-columns: minmax(0, 1fr); }
+.directory-panel .admin-reports-tabs { gap: 1rem; grid-template-columns: minmax(0, 1fr); }
 
 @media (max-width: 48rem) {
   .directory-panel { background: none; box-shadow: none; padding: 0; border-radius: 0; overflow: visible; }
   .directory-panel > [data-slot='card-content'] { padding: 0; }
-  .directory-panel :is(.admin-reports-summary-panel, .admin-payments-summary-panel) { background: var(--card); }
+  .directory-panel .admin-reports-summary-panel { background: var(--card); }
 }
 
 @media (max-width: 36rem) {

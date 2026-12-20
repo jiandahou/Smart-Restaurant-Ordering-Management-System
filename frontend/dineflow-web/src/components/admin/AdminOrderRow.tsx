@@ -120,7 +120,7 @@ function OrderActions({ order, expanded, busy, onToggle, onTransition, onRefund 
   )
 }
 
-function OrderIdentity({ order, expanded, onToggle }: Pick<RowProps, 'order' | 'expanded' | 'onToggle'>) {
+export function OrderIdentity({ order, expanded, onToggle, payment = false }: Pick<RowProps, 'order' | 'expanded' | 'onToggle'> & { payment?: boolean }) {
   const quantity = order.items.reduce((total, item) => total + item.quantity, 0)
   const pickup = formatPickupNumber(order.pickupNumber)
   const scope = order.tableNumber ? `Table ${order.tableNumber}` : adminOrderTypeLabels[order.orderType]
@@ -128,7 +128,7 @@ function OrderIdentity({ order, expanded, onToggle }: Pick<RowProps, 'order' | '
     <button
       type="button"
       className="orders-toggle"
-      aria-label={`${expanded ? 'Collapse' : 'Expand'} details for ${order.orderNumber}`}
+      aria-label={`${expanded ? 'Collapse' : 'Expand'} ${payment ? 'payment' : 'details'} for ${order.orderNumber}`}
       aria-expanded={expanded}
       aria-describedby={`order-scope-${order.id}`}
       aria-controls={expanded ? `order-detail-${order.id}` : undefined}

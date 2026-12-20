@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { ArrowRight, ChevronDown, CreditCard, History, MessageSquareText, ReceiptText, ShieldAlert, Undo2, UserRound } from 'lucide-react'
 import { getAdminOrderStatusHistory, type AdminOrder, type AdminOrderItem, type AdminOrderStatusHistory } from '@/api/auth'
 import { adminOrderTypeLabels } from '@/lib/adminOrderManagement'
@@ -124,7 +124,7 @@ function OrderHistory({ order }: { order: AdminOrder }) {
   )
 }
 
-function PaymentDetail({ order }: { order: AdminOrder }) {
+export function PaymentDetail({ order, children }: { order: AdminOrder; children?: ReactNode }) {
   const payment = order.latestPayment
   const counter = order.paymentMethod === 'PayAtCounter'
   return (
@@ -146,6 +146,7 @@ function PaymentDetail({ order }: { order: AdminOrder }) {
           </>
         )}
       </dl>
+      {children}
       {payment?.failureReason && <p className="orders-payment-failure">{payment.failureReason}</p>}
       {payment && (
         <>
@@ -157,11 +158,21 @@ function PaymentDetail({ order }: { order: AdminOrder }) {
   )
 }
 
-export function AdminOrderDetail({ order }: { order: AdminOrder }) {
-  // With no recorded transaction the payment is just two lines. Keep it below the receipt
-  // in the two-column layout, so the customer and timeline can sit together opposite it.
-  const payment = <PaymentDetail order={order} />
-  const customer = (
+export function OrderReceipt({ order }: { order: AdminOrder }) {
+  return (
+    <section className="orders-panel orders-receipt">
+      <h3><ReceiptText aria-hidden="true" />Items</h3>
+      {order.customerNote && <OrderNote label="Order" note={order.customerNote} />}
+      <ul>
+        {order.items.map((item) => <OrderLine key={item.id} item={item} currency={order.currency} />)}
+      </ul>
+      <p className="orders-receipt-total">Order total <strong>{formatMoney(order.totalAmount, order.currency)}</strong></p>
+    </section>
+  )
+}
+
+export function OrderCustomer({ order }: { order: AdminOrder }) {
+  return (
     <section className="orders-panel orders-customer">
       <h3><UserRound aria-hidden="true" />Customer</h3>
       <p>{order.customerName || (order.customerEmail || order.customerId ? 'Customer' : 'Guest')}</p>
@@ -174,6 +185,13 @@ export function AdminOrderDetail({ order }: { order: AdminOrder }) {
       </dl>
     </section>
   )
+}
+
+export function AdminOrderDetail({ order }: { order: AdminOrder }) {
+  // With no recorded transaction the payment is just two lines. Keep it below the receipt
+  // in the two-column layout, so the customer and timeline can sit together opposite it.
+  const payment = <PaymentDetail order={order} />
+  const customer = <OrderCustomer order={order} />
 
   return (
     <div
@@ -185,14 +203,7 @@ export function AdminOrderDetail({ order }: { order: AdminOrder }) {
     >
       <h2 className="sr-only">Order details for {order.orderNumber}</h2>
       <div className="orders-panel-stack">
-        <section className="orders-panel orders-receipt">
-          <h3><ReceiptText aria-hidden="true" />Items</h3>
-          {order.customerNote && <OrderNote label="Order" note={order.customerNote} />}
-          <ul>
-            {order.items.map((item) => <OrderLine key={item.id} item={item} currency={order.currency} />)}
-          </ul>
-          <p className="orders-receipt-total">Order total <strong>{formatMoney(order.totalAmount, order.currency)}</strong></p>
-        </section>
+        <OrderReceipt order={order} />
         {order.latestPayment ? customer : payment}
       </div>
       <div className="orders-panel-stack">
