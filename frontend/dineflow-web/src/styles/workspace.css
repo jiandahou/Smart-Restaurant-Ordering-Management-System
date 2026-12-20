@@ -387,22 +387,15 @@
   .directory-panel { background: none; box-shadow: none; padding: 0; border-radius: 0; overflow: visible; }
   .directory-panel > [data-slot='card-content'] { padding: 0; }
   .directory-panel :is(.admin-reports-summary-panel, .admin-payments-summary-panel) { background: var(--card); }
-  .menu-heading-actions [data-size='icon-lg'] { flex: 0 0 2.5rem; min-width: 2.5rem; }
 }
 
 @media (max-width: 36rem) {
   :is(.restaurant-admin-tabs-list, .admin-reports-tabs-list) [role='tab'] { flex-direction: column; }
-
-  .menu-heading-actions { display: grid; grid-template-columns: minmax(0, .9fr) minmax(0, 1.3fr) 2.5rem; gap: .375rem; }
-  .menu-heading-actions > [data-slot='button'] { white-space: normal; height: auto; padding: .5rem; min-width: 0; line-height: 1.25; }
 }
 
 @media (max-width: 26rem) {
   .restaurant-admin-tabs-list, .admin-reports-tabs-list { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   :is(.restaurant-admin-tabs-list, .admin-reports-tabs-list) [role='tab'] { flex-direction: row; }
-  .menu-heading-actions > [data-slot='button'] { font-size: .8125rem; padding: .375rem; gap: .375rem; }
-  .menu-metrics { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-  .menu-metric:last-child { grid-column: 1 / -1; flex-direction: row; align-items: center; justify-content: space-between; }
 }
 
 @media (max-width: 22rem) {

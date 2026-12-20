@@ -2,8 +2,12 @@ import { cleanup, render, screen, waitFor } from '@testing-library/react'
 import { userEvent } from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { MenuItem } from '../api/auth'
 import { AdminMenuPage } from './AdminMenuPage'
 
+const updateMenuItemsState = vi.hoisted(() => vi.fn())
+const updateMenuItemStock = vi.hoisted(() => vi.fn())
+const reorderMenuItems = vi.hoisted(() => vi.fn())
 const getRestaurants = vi.hoisted(() => vi.fn())
 const getAdminMenuCategories = vi.hoisted(() => vi.fn())
 const getAdminMenuItems = vi.hoisted(() => vi.fn())
@@ -13,6 +17,9 @@ vi.mock('sonner', () => ({ toast: Object.assign(vi.fn(), { success: vi.fn(), err
 vi.mock('../api/auth', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../api/auth')>()),
   getRestaurants,
+  updateMenuItemsState,
+  updateMenuItemStock,
+  reorderMenuItems,
   getAdminMenuCategories,
   getAdminMenuItems,
 }))
@@ -161,5 +168,110 @@ describe('the refresh button', () => {
     expect(refreshButton()).toBeDisabled()
     second.resolve([])
     await waitFor(() => expect(refreshButton()).toBeEnabled())
+  })
+})
+
+describe('managing dishes and categories', () => {
+  const starters = { id: 'group', name: 'Starters', isActive: true, displayOrder: 10, restaurantId }
+  const drinks = { ...starters, id: 'drinks', name: 'Drinks', isActive: false, displayOrder: 20 }
+  const base = {
+    restaurantId, categoryId: starters.id, categoryName: starters.name, displayOrder: 10, optionGroups: [],
+    isAvailable: true, isSoldOut: false, price: 10, description: null, imageUrl: null,
+    allergens: null, stockQuantity: null, isWatched: false,
+  }
+  const dishes = [
+    { ...base, id: 'soup', name: 'Daily soup', stockQuantity: 3, isWatched: true },
+    { ...base, id: 'bread', name: 'Bread', displayOrder: 20, crossContactStatement: 'Shared with sesame' },
+    { ...base, id: 'tea', name: 'Tea', categoryId: drinks.id, categoryName: drinks.name },
+  ] satisfies Partial<MenuItem>[]
+  const scroll = HTMLElement.prototype.scrollIntoView
+
+  beforeEach(() => {
+    vi.stubGlobal('ResizeObserver', class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    })
+    vi.stubGlobal('matchMedia', () => ({ matches: true }))
+    HTMLElement.prototype.scrollIntoView = vi.fn()
+    getRestaurants.mockResolvedValue([restaurant])
+    getAdminMenuCategories.mockResolvedValue([drinks, starters])
+    getAdminMenuItems.mockResolvedValue(dishes)
+    updateMenuItemsState.mockResolvedValue({ message: 'Updated' })
+    updateMenuItemStock.mockResolvedValue({ message: 'Updated' })
+    reorderMenuItems.mockResolvedValue({ message: 'Reordered' })
+  })
+
+  afterEach(() => {
+    HTMLElement.prototype.scrollIntoView = scroll
+    vi.unstubAllGlobals()
+  })
+
+  it('opens the dishes directly, searches disclosures, and limits bulk changes to current matches', async () => {
+    const user = userEvent.setup()
+    renderPage('/admin/menu#menu-items')
+    await user.click(await screen.findByRole('checkbox', { name: 'Select Daily soup' }))
+    await user.type(screen.getByRole('textbox', { name: 'Search the full menu' }), 'sesame')
+    expect(screen.queryByRole('button', { name: 'Hide' })).not.toBeInTheDocument()
+    expect(screen.queryByText('Daily soup')).not.toBeInTheDocument()
+    await user.click(screen.getByRole('checkbox', { name: 'Select all visible items' }))
+    await user.click(screen.getByRole('button', { name: 'Mark sold out' }))
+    expect(updateMenuItemsState).toHaveBeenCalledWith({
+      restaurantId, itemIds: ['bread'], isAvailable: true, isSoldOut: true,
+    })
+  })
+
+  it('changes visibility in one request and preserves an expanded editor on refresh', async () => {
+    const user = userEvent.setup()
+    renderPage('/admin/menu?itemStatus=watched')
+    await user.click(await screen.findByRole('button', { name: 'Manage options for Daily soup' }))
+    expect(screen.queryByText('Bread')).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Status for Daily soup, Live' }))
+    await user.click(screen.getByRole('button', { name: /Hidden.*Off the menu/ }))
+    expect(updateMenuItemsState).toHaveBeenCalledWith({
+      restaurantId, itemIds: ['soup'], isAvailable: false, isSoldOut: false,
+    })
+    await waitFor(() => expect(getAdminMenuItems).toHaveBeenCalledTimes(2))
+    expect(screen.getByRole('group', { name: 'Daily soup option groups' })).toBeVisible()
+  })
+
+  it('distinguishes zero portions from unlimited stock', async () => {
+    const user = userEvent.setup()
+    renderPage('/admin/menu?itemStatus=low-stock')
+    const stock = await screen.findByRole('button', { name: 'Stock for Daily soup, 3 left' })
+    await user.click(stock)
+    const count = screen.getByRole('spinbutton', { name: 'Remaining portions' })
+    await user.clear(count)
+    await user.type(count, '0')
+    await user.click(screen.getByRole('button', { name: 'Save stock' }))
+    expect(updateMenuItemStock).toHaveBeenCalledWith('soup', 0)
+    await waitFor(() => expect(stock).toHaveAttribute('aria-expanded', 'false'))
+    await user.click(stock)
+    await user.click(screen.getByRole('button', { name: 'Stop tracking' }))
+    expect(updateMenuItemStock).toHaveBeenLastCalledWith('soup', null)
+  })
+
+  it('keeps empty-category restrictions and only reorders the full list within the chosen category', async () => {
+    const user = userEvent.setup()
+    renderPage('/admin/menu#menu-categories')
+    expect(await screen.findByRole('button', { name: 'Delete Starters' })).toBeDisabled()
+    await user.click(screen.getByRole('link', { name: 'View items in Starters' }))
+    expect(screen.queryByText('Tea')).not.toBeInTheDocument()
+    await user.click(await screen.findByRole('button', { name: 'Reorder' }))
+    await user.click(screen.getByRole('button', { name: 'Move Bread up' }))
+    expect(reorderMenuItems).toHaveBeenCalledWith({ categoryId: starters.id, itemIds: ['bread', 'soup'] })
+  })
+
+  it('keeps the last complete snapshot read-only if one half of a refresh fails, then retries', async () => {
+    const user = userEvent.setup()
+    renderPage('/admin/menu')
+    const edit = await screen.findByRole('button', { name: 'Edit Bread' })
+    getAdminMenuCategories.mockResolvedValueOnce([])
+    getAdminMenuItems.mockRejectedValueOnce(new Error('Menu unavailable'))
+    await user.click(refreshButton())
+    expect(await screen.findByRole('alert')).toHaveTextContent('Menu unavailable')
+    expect(edit).toBeDisabled()
+    await user.click(screen.getByRole('button', { name: 'Try again' }))
+    await waitFor(() => expect(edit).toBeEnabled())
   })
 })
