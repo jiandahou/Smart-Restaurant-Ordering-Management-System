@@ -121,7 +121,7 @@ export function ReportFeed({ rows, restaurants, timeZone, platform, filter }: {
                     <div className="report-description">
                       <div>
                         <button
-                          type="button" className="report-entry-toggle"
+                          type="button" className="report-entry-toggle" title={entry.event}
                           aria-expanded={expanded} aria-controls={expanded ? `report-${entry.id}` : undefined}
                           onClick={() => setOpenId(expanded ? undefined : entry.id)}
                         >
@@ -141,8 +141,8 @@ export function ReportFeed({ rows, restaurants, timeZone, platform, filter }: {
                         <Link to={`/admin/orders?q=${encodeURIComponent(entry.orderNumber)}`}>
                           <span title={entry.orderNumber}>{entry.orderNumber}</span><ArrowUpRight aria-hidden="true" />
                         </Link>
-                      ) : entry.entity ? (
-                        <><strong>{entry.entity}</strong>{entry.entityId && <span>{shortReportId(entry.entityId)}</span>}</>
+                      ) : entry.reference ? (
+                        <><strong>{entry.reference.label}</strong>{entry.reference.id && <span>{shortReportId(entry.reference.id)}</span>}</>
                       ) : <span>{entry.subject || (!entry.amount && entry.actorType)}</span>}
                     </div>
                   </div>

@@ -2,8 +2,8 @@ import { act, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { ActivityLog, AuditLog } from '@/api/auth'
-import { formatMinorCurrency } from '@/lib/reportActivity'
+import type { ActivityLog, AuditLog, PaymentEventLog } from '@/api/auth'
+import { formatMinorCurrency, shortReportId } from '@/lib/reportActivity'
 import { AdminReportsPage } from './AdminReportsPage'
 
 const api = vi.hoisted(() => ({
@@ -123,7 +123,8 @@ describe('Admin reports', () => {
   it('shows both audit snapshots on demand and uses the exact action as a filter', async () => {
     const actor = userEvent.setup()
     show('?section=audit')
-    await actor.click(await screen.findByRole('button', { name: audit.action }))
+    await actor.click(await screen.findByRole('button', { name: 'Menu item updated' }))
+    expect(screen.getByText(audit.action)).toBeVisible()
     await actor.click(button('Technical details'))
     const dialog = screen.getByRole('dialog', { name: 'Technical details' })
     expect(dialog).toHaveTextContent('"stock": 12')
@@ -132,6 +133,54 @@ describe('Admin reports', () => {
     await actor.click(button('Filter by this event'))
     await waitFor(() => expect(api.getAuditLogs.mock.lastCall?.[0].action).toBe(audit.action))
     expect(api.getActivitySummary).not.toHaveBeenCalled()
+  })
+
+  it('labels refund events without an order number and keeps their exact key for filtering', async () => {
+    const refund: PaymentEventLog = {
+      id: 'provider-record', restaurantId: venue.id, orderNumber: null, orderId: null, createdAt: timestamp,
+      actorUserId: null, actorDisplayName: null, actorRoles: null, actorType: 'Provider', source: 'Webhook',
+      correlationId: null, provider: 'Stripe', paymentRefundId: 'refund-reference-12345678', paymentId: 'payment',
+      providerEventId: 'event', eventType: 'refund_request.approved', status: 'Approved', message: 'Approved', dataJson: null,
+    }
+    api.getPaymentEventLogs.mockResolvedValue(page([refund]))
+    show('?section=payments')
+    const toggle = await screen.findByRole('button', { name: 'Refund request approved' })
+    expect(toggle).toHaveAttribute('title', refund.eventType)
+    expect(screen.getByText(shortReportId(refund.paymentRefundId))).toBeVisible()
+    expect(screen.queryByRole('link')).not.toBeInTheDocument()
+    await userEvent.click(toggle)
+    expect(screen.getByText(refund.eventType)).toBeVisible()
+    expect(button('Copy refund id')).toBeEnabled()
+    await userEvent.click(button('Filter by this event'))
+    await waitFor(() => expect(api.getPaymentEventLogs.mock.lastCall?.[0].eventType).toBe(refund.eventType))
+  })
+
+  it('shows the affected item and a single copy action when the activity subject is the order', async () => {
+    const subjectId = 'menu-item-12345678'
+    api.getActivityLogs.mockResolvedValue(page([activity, {
+      ...activity, id: 'item-edit', actionLabel: 'Item updated', category: 'Menu', subjectType: 'MenuItem',
+      subjectId, subjectLabel: subjectId, orderId: null, orderNumber: null, paymentId: null, amountCents: null,
+    }]))
+    show()
+    await userEvent.click(await loaded())
+    expect(button('Copy order id')).toBeEnabled()
+    expect(screen.queryByRole('button', { name: 'Copy subject id' })).not.toBeInTheDocument()
+    expect(screen.getByText('Menu item')).toBeVisible()
+    expect(screen.getByText(shortReportId(subjectId))).toBeVisible()
+    await userEvent.click(button('Item updated'))
+    expect(button('Copy subject id')).toBeEnabled()
+  })
+
+  it('identifies the parent payment when a refund activity has no separate refund reference', async () => {
+    api.getActivityLogs.mockResolvedValue(page([{
+      ...activity, category: 'Refund', actionLabel: 'Refund requested', orderId: null, orderNumber: null,
+      subjectType: 'Refund', subjectId: 'payment', subjectLabel: 'payment', correlationId: 'payment',
+    }]))
+    show()
+    await userEvent.click(await screen.findByRole('button', { name: 'Refund requested' }))
+    expect(screen.getByText('Payment')).toBeVisible()
+    expect(button('Copy payment id')).toBeEnabled()
+    expect(screen.queryByText('Correlation ID')).not.toBeInTheDocument()
   })
 
   it('keeps the list and policy available if the daily summary fails', async () => {
@@ -151,7 +200,7 @@ describe('Admin reports', () => {
     expect(api.getAuditLogs).not.toHaveBeenCalled()
     expect(button('Export CSV')).toBeDisabled()
     await userEvent.click(clear)
-    await screen.findByText(audit.action)
+    await screen.findByText('Menu item updated')
     expect(button('Export CSV')).toBeEnabled()
   })
 
@@ -161,10 +210,10 @@ describe('Admin reports', () => {
     show()
     const { signal } = api.getActivityLogs.mock.calls[0][1]
     await userEvent.click(screen.getByRole('tab', { name: 'Audit' }))
-    await screen.findByText(audit.action)
+    await screen.findByText('Menu item updated')
     expect(signal.aborted).toBe(true)
     await act(async () => resolve(page([activity])))
-    expect(button(audit.action)).toBeVisible()
+    expect(button('Menu item updated')).toBeVisible()
     expect(screen.queryByText('Payment received')).not.toBeInTheDocument()
   })
 
@@ -177,7 +226,7 @@ describe('Admin reports', () => {
     })
     api.downloadReportLogsCsv.mockResolvedValue({ blob: new Blob(['report']), truncated: true, rowLimit: 5000 })
     show('?section=audit&restaurant=venue&type=MenuItem.Updated&pageSize=50&q=Garlic')
-    await screen.findByText(audit.action)
+    await screen.findByText('Menu item updated')
     await userEvent.click(button('Export CSV'))
     const exported = api.downloadReportLogsCsv.mock.calls[0]
     expect(exported[0]).toBe('audit')

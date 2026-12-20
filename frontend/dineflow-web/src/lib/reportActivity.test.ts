@@ -29,6 +29,7 @@ describe('report activity helpers', () => {
   })
 
   it('shortens technical identifiers and labels providers', () => {
+    expect(shortReportId('pay-id-test-2')).toBe('pay-id-test-2')
     expect(shortReportId('1234567890abcdefgh')).toBe('12345678...efgh')
     expect(humanActorType('Provider')).toBe('Payment provider')
   })

@@ -49,7 +49,7 @@ export function toUtcDateBoundary(value: string, endOfDay = false, timeZone?: st
 export function formatReportDate(value: string, timeZone?: string | null) {
   const options: Intl.DateTimeFormatOptions = {
     dateStyle: 'medium',
-    timeStyle: 'short',
+    timeStyle: 'medium',
     ...(timeZone ? { timeZone } : {}),
   }
 
@@ -58,7 +58,7 @@ export function formatReportDate(value: string, timeZone?: string | null) {
   } catch {
     return new Intl.DateTimeFormat('en-AU', {
       dateStyle: 'medium',
-      timeStyle: 'short',
+      timeStyle: 'medium',
     }).format(new Date(value))
   }
 }
@@ -76,7 +76,8 @@ export function formatMinorCurrency(amountCents: number, currency = 'AUD') {
 
 export function shortReportId(value: string | null | undefined) {
   if (!value) return 'None'
-  return value.length <= 12 ? value : `${value.slice(0, 8)}...${value.slice(-4)}`
+  // Eight leading characters, an ellipsis and four trailing characters take 15 places.
+  return value.length <= 15 ? value : `${value.slice(0, 8)}...${value.slice(-4)}`
 }
 
 export function humanActorType(value: string) {
