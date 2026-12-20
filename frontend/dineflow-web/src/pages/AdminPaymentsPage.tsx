@@ -12,6 +12,7 @@ import { Button } from '@/components/ui/button'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import type { AdminOrderSortKey } from '@/lib/adminOrderManagement'
 import '@/styles/admin-orders.css'
+import '@/styles/admin-records.css'
 import '@/styles/admin-payments.css'
 
 const tabs = {
@@ -54,15 +55,15 @@ export function AdminPaymentsPage() {
           </Button>
         </div>
       </header>
-      <Tabs className="ledger-tabs" value={view} onValueChange={(view) => change({ view: view as PaymentView })}>
-        <TabsList className="ledger-views" aria-label="Payment views" variant="line">
+      <Tabs className="records-tabs" value={view} onValueChange={(view) => change({ view: view as PaymentView })}>
+        <TabsList className="records-views" aria-label="Payment views" variant="line">
           {views.map((key) => {
             const { label, Icon } = tabs[key]
             return <TabsTrigger key={key} value={key}><Icon />{label}</TabsTrigger>
           })}
         </TabsList>
         {views.map((key) => (
-          <TabsContent key={key} value={key} className="ledger-content">
+          <TabsContent key={key} value={key} className="records-content">
             <PaymentSummary result={result} view={key} />
             <div className="ledger-directory">
               <PaymentToolbar

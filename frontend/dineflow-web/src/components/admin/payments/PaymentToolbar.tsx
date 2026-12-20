@@ -67,9 +67,9 @@ export function PaymentToolbar({ query, search, setSearch, change, restaurants, 
   if (view === 'history' && refundStatus !== 'all') chips.push({ text: refundStatus, clear: () => change({ refundStatus: 'all' }) })
 
   return (
-    <div className="ledger-toolbar">
-      <div className="ledger-filters" data-platform={platform} data-view={view}>
-        <div className="ledger-search">
+    <div className="records-toolbar">
+      <div className="records-filters" data-platform={platform} data-view={view}>
+        <div className="records-search">
           <Search aria-hidden="true" />
           <Input
             aria-label="Search payments" maxLength={paymentSearchMaxLength}
@@ -107,14 +107,14 @@ export function PaymentToolbar({ query, search, setSearch, change, restaurants, 
           )}
         </div>
         <Button
-          variant="outline" className="ledger-more" aria-label="Payment filters" aria-expanded={expanded}
+          variant="outline" className="records-more" aria-label="Payment filters" aria-expanded={expanded}
           aria-controls={id} onClick={() => setExpanded(!expanded)}
         >
           <SlidersHorizontal /><span>Filters</span>{extraFilters > 0 && <strong>{extraFilters}</strong>}
         </Button>
         {orders && <CompactSort sort={sort} onSort={onSort} />}
       </div>
-      <div className="ledger-extra" hidden={!expanded} id={id}>
+      <div className="records-extra" hidden={!expanded} id={id}>
         {orders && <>
           <Filter
             label="Order status" all="All order statuses" value={orderStatus}
@@ -143,7 +143,7 @@ export function PaymentToolbar({ query, search, setSearch, change, restaurants, 
         )}
       </div>
       {(chips.length > 0 || customSort) && (
-        <div className="ledger-chips" role="group" aria-label="Active payment filters">
+        <div className="records-chips" role="group" aria-label="Active payment filters">
           {chips.map(({ text, clear }) => (
             <Button key={text} variant="secondary" size="sm" onClick={clear} aria-label={`Remove ${text}`}>
               <span>{text}</span><X />

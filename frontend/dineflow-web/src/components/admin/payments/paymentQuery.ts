@@ -4,6 +4,7 @@ import { paymentStatusOptions } from '@/components/orders/PaymentStatusBadge'
 import {
   adminOrderSortKeys, getAdminOrderArrayValue, getAdminOrderPage, getAdminOrderPageSize,
 } from '@/lib/adminOrderManagement'
+import { readCalendarDate } from '@/lib/calendarDate'
 import { payablePaymentStatuses } from '@/lib/orderStats'
 import { normalizePaymentSearch } from '@/lib/paymentSearch'
 
@@ -13,12 +14,6 @@ export const requestStatuses = ['Pending', 'Processing', 'Approved', 'Rejected',
 export const orderTypes = ['DineIn', 'Takeaway', 'Scheduled'] as const
 export const payableStatuses: readonly string[] = payablePaymentStatuses
 
-function readDate(value: string | null) {
-  if (!value || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return ''
-  const parsed = new Date(value)
-  return Number.isFinite(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value ? value : ''
-}
-
 export function readPaymentQuery(params: URLSearchParams, platform: boolean) {
   const allowed = getAdminOrderArrayValue
   const payable = allowed(params.get('payable'), ['yes', 'no'] as const, 'no')
@@ -27,8 +22,8 @@ export function readPaymentQuery(params: URLSearchParams, platform: boolean) {
     view: allowed(params.get('view'), views, 'orders'),
     restaurant: platform ? params.get('restaurant') || 'all' : 'all',
     q: normalizePaymentSearch(params.get('q') ?? '').trim(),
-    from: readDate(params.get('from')),
-    to: readDate(params.get('to')),
+    from: readCalendarDate(params.get('from')),
+    to: readCalendarDate(params.get('to')),
     payable,
     payment: payable === 'yes' && !payableStatuses.includes(status) ? 'all' as const : status,
     orderStatus: allowed(params.get('orderStatus'), ['all', ...orderStatusOptions] as const, 'all'),

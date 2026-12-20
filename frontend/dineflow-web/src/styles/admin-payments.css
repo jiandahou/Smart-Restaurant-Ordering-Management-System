@@ -8,7 +8,7 @@
 .admin-payments-page :is(button, input, a) {
   scroll-margin-top: calc(var(--header-height) + var(--offline-height, 0px) + 1rem);
 }
-.ledger-title, .ledger-title span, .ledger-chips, .ledger-error, .ledger-review-actions,
+.ledger-title, .ledger-title span, .ledger-error, .ledger-review-actions,
 .ledger-warning, .ledger-reference button {
   display: flex;
   align-items: center;
@@ -29,33 +29,6 @@
 .ledger-title span::before { content: ""; border-radius: 50%; width: .4375rem; height: .4375rem; background: currentColor; }
 .ledger-title [data-mode="Live"] { color: #a02a3b; background: #fce8eb; }
 .ledger-title :is([data-mode="Checking"], [data-mode="Unconfigured"]) { background: #e9ede8; color: #485a54; }
-.admin-payments-page .workspace-heading-actions button { min-height: 2.625rem; border-radius: .8125rem; }
-.admin-payments-page .ledger-tabs { gap: 1rem; min-width: 0; }
-.ledger-tabs .ledger-views {
-  width: 100%;
-  min-height: 2.875rem;
-  height: auto;
-  padding: 0;
-  gap: 1.625rem;
-  align-items: stretch;
-  justify-content: flex-start;
-  border-bottom: 1px solid var(--border);
-}
-.ledger-views [role="tab"] {
-  flex: none;
-  min-width: 0;
-  height: auto;
-  white-space: normal;
-  text-align: center;
-  gap: .5rem;
-  padding: .375rem .25rem .75rem;
-  font: 690 .9375rem/1.3 var(--display);
-  letter-spacing: -.015em;
-}
-.ledger-views [role="tab"]:is([aria-selected=true], :hover) { color: var(--primary); }
-.ledger-views [role="tab"]::after { height: 3px; bottom: -2px; background: currentColor; }
-.ledger-views [role="tab"] svg { width: 1.125rem; height: 1.125rem; }
-.ledger-content:not([hidden]) { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1rem; }
 .ledger-summary {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -101,53 +74,7 @@
   color: var(--ink);
 }
 .ledger-directory { border-radius: 1.25rem; }
-.ledger-toolbar { padding: var(--orders-inset); }
-.ledger-filters, .ledger-extra:not([hidden]) {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 22%) auto;
-  align-items: center;
-  gap: .625rem;
-}
-.ledger-filters[data-platform="true"] { grid-template-columns: minmax(0, 1fr) minmax(0, 25%) minmax(0, 20%) auto; }
-.ledger-filters > *, .ledger-extra > * { min-width: 0; }
-.ledger-search { position: relative; }
-.ledger-search > svg, .ledger-search button { position: absolute; top: 50%; transform: translateY(-50%); }
-.ledger-search > svg { width: 1.125rem; height: 1.125rem; left: .875rem; color: var(--muted-foreground); }
-.ledger-search button { right: .375rem; }
-.ledger-search input { padding-inline: 2.5rem 2.25rem; }
-.ledger-toolbar :is([data-slot="select-trigger"], input, .restaurant-combobox-trigger, .ledger-more, .orders-compact-sort),
-.ledger-extra > button {
-  width: 100%;
-  min-width: 0;
-  border-radius: .8125rem;
-  background: var(--card);
-  min-height: 2.6875rem;
-  font-size: .875rem;
-}
-.ledger-toolbar [data-slot="select-value"] { white-space: normal; -webkit-line-clamp: unset; line-clamp: unset; text-align: left; }
-.ledger-toolbar [data-slot="select-trigger"] { height: auto; font-weight: 550; }
-.ledger-toolbar .restaurant-combobox-trigger { color: var(--pine); }
-.ledger-more strong { font-size: .75rem; padding: .125rem .375rem; background: var(--primary); color: white; border-radius: 1rem; }
-.ledger-toolbar .ledger-more[aria-expanded=true], .ledger-extra [aria-pressed=true] {
-  color: var(--primary);
-  background: var(--secondary);
-  border-color: #aacdbc;
-}
-.ledger-extra:not([hidden]) {
-  grid-template-columns: repeat(auto-fit, minmax(min(11rem, 100%), 1fr));
-  align-items: end;
-  background: var(--background);
-  padding: .875rem;
-  border-radius: 1rem;
-  margin-top: .875rem;
-}
-.ledger-extra label { display: grid; gap: .375rem; font-size: .8125rem; font-weight: 590; }
-.ledger-extra label span { display: inline-flex; gap: .375rem; align-items: center; }
-.ledger-extra label svg { width: 1rem; height: 1rem; color: var(--primary); }
-.ledger-extra input[type=date] { display: block; max-width: 100%; }
-.ledger-chips { gap: .5rem; margin-top: .875rem; }
-.ledger-chips button { max-width: 100%; white-space: normal; text-align: left; height: auto; min-height: 2rem; padding-block: .25rem; }
-.ledger-chips button span { min-width: 0; overflow-wrap: anywhere; }
+.records-filters[data-platform="true"] { grid-template-columns: minmax(0, 1fr) minmax(0, 25%) minmax(0, 20%) auto; }
 .ledger-error {
   gap: .625rem;
   padding: .625rem .875rem;
@@ -389,9 +316,9 @@
 
 @container ledger (width < 64rem) {
   .ledger-columns { display: none; }
-  .ledger-filters[data-view=orders] { grid-template-columns: minmax(0, 1fr) minmax(0, 24%) auto auto; }
-  .ledger-filters[data-platform=true][data-view=orders] { grid-template-columns: minmax(0, 1fr) minmax(0, 25%) minmax(0, 21%) auto auto; }
-  .ledger-toolbar .orders-compact-sort { display: inline-flex; }
+  .records-filters[data-view=orders] { grid-template-columns: minmax(0, 1fr) minmax(0, 24%) auto auto; }
+  .records-filters[data-platform=true][data-view=orders] { grid-template-columns: minmax(0, 1fr) minmax(0, 25%) minmax(0, 21%) auto auto; }
+  .records-toolbar .orders-compact-sort { display: inline-flex; }
   .ledger-order:first-of-type { border-top: 1px solid var(--border); }
   .ledger-row {
     grid-template-columns: minmax(13.5rem, 1.5fr) minmax(0, 1.1fr) minmax(0, 1fr) minmax(6rem, .7fr) 7rem;
@@ -415,9 +342,9 @@
   .ledger-summary > div { padding: .75rem; gap: .1875rem .625rem; }
   .ledger-summary svg { width: 2.125rem; height: 2.125rem; border-radius: .6875rem; padding: .5rem; }
   .ledger-summary dd { font-size: 1.375rem; }
-  .ledger-toolbar :is(.ledger-more, .orders-compact-sort) { width: 2.6875rem; padding: .25rem; gap: .25rem; }
-  .ledger-toolbar .ledger-more:has(strong) { width: auto; }
-  .ledger-toolbar :is(.ledger-more, .orders-compact-sort) span { display: none; }
+  .records-toolbar :is(.records-more, .orders-compact-sort) { width: 2.6875rem; padding: .25rem; gap: .25rem; }
+  .records-toolbar .records-more:has(strong) { width: auto; }
+  .records-toolbar :is(.records-more, .orders-compact-sort) span { display: none; }
   .ledger-row { grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr) minmax(0, 1fr) 7rem; grid-template-areas:
     "identity venue payment amount"
     "identity venue progress action"
@@ -428,26 +355,26 @@
 }
 @container ledger (width < 44rem) {
   .ledger-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .5rem; }
-  .ledger-views [role="tab"] { flex: 1; gap: .375rem; font-size: .875rem; padding-inline: .125rem; }
-  .ledger-tabs .ledger-views { gap: .625rem; }
-  .ledger-filters, .ledger-filters[data-platform=true] { grid-template-columns: minmax(0, 1fr) auto; gap: .5rem; }
-  .ledger-filters[data-view=orders], .ledger-filters[data-platform=true][data-view=orders] {
+  .records-views [role="tab"] { flex: 1; gap: .375rem; font-size: .875rem; padding-inline: .125rem; }
+  .records-tabs .records-views { gap: .625rem; }
+  .records-filters, .records-filters[data-platform=true] { grid-template-columns: minmax(0, 1fr) auto; gap: .5rem; }
+  .records-filters[data-view=orders], .records-filters[data-platform=true][data-view=orders] {
     grid-template-columns: minmax(0, 1fr) auto auto;
   }
-  .ledger-search { grid-column: 1; }
-  .ledger-filters .ledger-more { grid-row: 1; grid-column: 2; }
-  .ledger-filters .orders-compact-sort { grid-row: 1; grid-column: 3; }
-  .ledger-filters .restaurant-combobox-trigger { grid-column: 1 / -1; grid-row: 2; }
+  .records-search { grid-column: 1; }
+  .records-filters .records-more { grid-row: 1; grid-column: 2; }
+  .records-filters .orders-compact-sort { grid-row: 1; grid-column: 3; }
+  .records-filters .restaurant-combobox-trigger { grid-column: 1 / -1; grid-row: 2; }
   .ledger-status-filter { grid-column: 1 / -1; }
-  .ledger-filters[data-platform=true] .restaurant-combobox-trigger, .ledger-filters[data-platform=true] .ledger-status-filter {
+  .records-filters[data-platform=true] .restaurant-combobox-trigger, .records-filters[data-platform=true] .ledger-status-filter {
     grid-column: 1 / -1;
     grid-row: 2;
     width: calc(50% - .25rem);
   }
-  .ledger-filters[data-platform=true] .ledger-status-filter { justify-self: end; }
-  .ledger-extra:not([hidden]) { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .5rem; padding: .625rem; }
-  .ledger-extra > button:last-child { grid-column: 1 / -1; }
-  .ledger-toolbar [data-slot="select-trigger"], .ledger-toolbar .restaurant-combobox-trigger { padding-inline: .625rem; font-size: .8125rem; }
+  .records-filters[data-platform=true] .ledger-status-filter { justify-self: end; }
+  .records-extra:not([hidden]) { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .5rem; padding: .625rem; }
+  .records-extra > button:last-child { grid-column: 1 / -1; }
+  .records-toolbar [data-slot="select-trigger"], .records-toolbar .restaurant-combobox-trigger { padding-inline: .625rem; font-size: .8125rem; }
   .ledger-row {
     grid-template-columns: minmax(0, 1fr) auto;
     grid-template-areas: "identity amount" "venue venue" "payment progress" "created action";
@@ -478,14 +405,14 @@
 }
 @container ledger (width < 35rem) {
   .ledger-title { flex: 1; gap: .5rem; justify-content: space-between; }
-  .ledger-views [role="tab"] { font-size: .8125rem; }
-  .ledger-views [role="tab"] svg { display: none; }
+  .records-views [role="tab"] { font-size: .8125rem; }
+  .records-views [role="tab"] svg { display: none; }
   .ledger-summary > div { padding: .625rem .75rem; border-radius: .875rem; }
   .ledger-summary dt span { font-size: .75rem; }
   .ledger-summary small { font-size: .75rem; }
   .ledger-summary dd { font-size: 1.25rem; }
-  .ledger-toolbar input { font-size: 1rem; }
-  .ledger-toolbar input::placeholder { font-size: .875rem; }
+  .records-toolbar input { font-size: 1rem; }
+  .records-toolbar input::placeholder { font-size: .875rem; }
   .ledger-refund-row .ledger-reference h2 button { font-size: .875rem; }
   .ledger-refund-row .ledger-reference h2 svg:first-child { display: none; }
   .ledger-row .orders-art { width: 2rem; height: 2rem; }
@@ -497,19 +424,19 @@
   }
   .ledger-detail .payment-settlement-actions > * { flex: 1 0 45%; font-size: .75rem; gap: .25rem; }
   .ledger-detail .payment-settlement { padding: .625rem; }
-  .ledger-views [role="tab"]::after { bottom: -2px; }
+  .records-views [role="tab"]::after { bottom: -2px; }
 }
 @container ledger (width < 25rem) {
   .ledger-row .orders-toggle strong { font-size: .84375rem; }
   .ledger-row .orders-art { width: 1.75rem; height: 1.75rem; }
   .ledger-row .ledger-amount { font-size: .9375rem; }
-  .ledger-tabs .ledger-views { gap: .375rem; }
-  .ledger-views [role="tab"] { font-size: .78125rem; }
+  .records-tabs .records-views { gap: .375rem; }
+  .records-views [role="tab"] { font-size: .78125rem; }
   .ledger-refund-row[data-request=true] { grid-template-areas: "reference amount" "reason reason" "state state" "action action"; }
   .ledger-refund-state { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; }
   .ledger-review-actions, .ledger-refund-row .ledger-action { width: 100%; }
   .ledger-review-actions button { flex: 1; }
-  .ledger-extra:not([hidden]) { grid-template-columns: minmax(0, 1fr); }
+  .records-extra:not([hidden]) { grid-template-columns: minmax(0, 1fr); }
 }
 @container ledger (21rem <= width < 44rem) {
   .ledger-row {
@@ -519,18 +446,18 @@
   .ledger-progress .status-badge { text-align: right; }
 }
 @container ledger (width < 21rem) {
-  .ledger-views [role="tab"] { font-size: .75rem; }
+  .records-views [role="tab"] { font-size: .75rem; }
   .ledger-summary > div { gap: .25rem; padding: .625rem .5rem; }
   .ledger-summary svg { width: 1.625rem; height: 1.625rem; padding: .375rem; border-radius: .5625rem; }
-  .ledger-row .orders-art, .ledger-search > svg { display: none; }
+  .ledger-row .orders-art, .records-search > svg { display: none; }
   .ledger-row .orders-toggle { grid-template-columns: minmax(0, 1fr); }
-  .ledger-search input { padding-left: .625rem; }
+  .records-search input { padding-left: .625rem; }
   .ledger-row { grid-template-areas: "identity amount" "venue venue" "payment payment" "progress action" "created action"; gap: .5rem; }
   .ledger-row .ledger-progress { justify-content: start; text-align: left; }
   .ledger-refund-amount strong { font-size: 1rem; }
   .ledger-refund-row, .ledger-refund-row[data-request=true] { gap: .625rem; }
   .ledger-refund-amount { max-width: 6.25rem; }
-  .ledger-filters[data-platform=true] .restaurant-combobox-trigger, .ledger-filters[data-platform=true] .ledger-status-filter { width: 100%; grid-row: auto; }
+  .records-filters[data-platform=true] .restaurant-combobox-trigger, .records-filters[data-platform=true] .ledger-status-filter { width: 100%; grid-row: auto; }
 }
 @container ledger (width < 17rem) {
   .ledger-row, .ledger-refund-row, .ledger-refund-row[data-request=true] {
@@ -548,5 +475,5 @@
   .ledger-detail .my-order-options > div { display: flex; flex-wrap: wrap; justify-content: space-between; }
 }
 @media (width < 36rem) {
-  .admin-payments-page, .admin-payments-page .ledger-tabs, .ledger-content:not([hidden]) { gap: .75rem; }
+  .admin-payments-page, .admin-payments-page .records-tabs, .records-content:not([hidden]) { gap: .75rem; }
 }

@@ -381,21 +381,19 @@
 .directory-panel .filter-select { min-height: 2.625rem; }
 .directory-panel .directory-search svg { pointer-events: none; }
 .directory-panel .directory-search input { padding-left: 2.375rem; }
-.directory-panel .admin-reports-tabs { gap: 1rem; grid-template-columns: minmax(0, 1fr); }
 
 @media (max-width: 48rem) {
   .directory-panel { background: none; box-shadow: none; padding: 0; border-radius: 0; overflow: visible; }
   .directory-panel > [data-slot='card-content'] { padding: 0; }
-  .directory-panel .admin-reports-summary-panel { background: var(--card); }
 }
 
 @media (max-width: 36rem) {
-  :is(.restaurant-admin-tabs-list, .admin-reports-tabs-list) [role='tab'] { flex-direction: column; }
+  .restaurant-admin-tabs-list [role='tab'] { flex-direction: column; }
 }
 
 @media (max-width: 26rem) {
-  .restaurant-admin-tabs-list, .admin-reports-tabs-list { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  :is(.restaurant-admin-tabs-list, .admin-reports-tabs-list) [role='tab'] { flex-direction: row; }
+  .restaurant-admin-tabs-list { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .restaurant-admin-tabs-list [role='tab'] { flex-direction: row; }
 }
 
 @media (max-width: 22rem) {
