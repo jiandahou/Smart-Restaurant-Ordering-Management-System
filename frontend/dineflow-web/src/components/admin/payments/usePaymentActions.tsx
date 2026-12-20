@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useRef, useState, type RefObject } from 'react'
 import { CheckCircle2, CircleX, ExternalLink, RefreshCw, Undo2, X } from 'lucide-react'
 import { toast } from 'sonner'
 import {
@@ -19,7 +19,21 @@ import { publishOperationalStatusInvalidated } from '@/lib/operationalNotificati
 import { isOrderPayable } from '@/lib/orderStats'
 import { canRefundOrder } from '@/lib/paymentRefunds'
 
-export function usePaymentActions(paymentEnvironment: PaymentEnvironment | undefined, refresh: () => void, disabled: boolean) {
+export function usePaymentActions(
+  paymentEnvironment: PaymentEnvironment | undefined,
+  refresh: () => void,
+  disabled: boolean,
+  directory: RefObject<HTMLDivElement | null>,
+) {
+  const origin = useRef<HTMLButtonElement | null>(null)
+  // A successful review may remove the entire request from the pending list.
+  const restoreFocus = (event: Event) => {
+    event.preventDefault()
+    const opener = origin.current
+    const target = opener?.isConnected && !opener.disabled ? opener : directory.current
+    target?.focus()
+    origin.current = null
+  }
   const [submittingOrderId, setSubmittingOrderId] = useState<string | null>(null)
   const [refundingOrderId, setRefundingOrderId] = useState<string | null>(null)
   const [syncingPaymentId, setSyncingPaymentId] = useState<string | null>(null)
@@ -229,6 +243,7 @@ export function usePaymentActions(paymentEnvironment: PaymentEnvironment | undef
           aria-label={`Refund ${order.orderNumber}`}
           onClick={(event) => {
             event.stopPropagation()
+            origin.current = event.currentTarget
             setRefundReason('')
             setRefundMode('full')
             setRefundAmount('')
@@ -269,7 +284,8 @@ export function usePaymentActions(paymentEnvironment: PaymentEnvironment | undef
           type="button"
           size="sm"
           aria-label={`Approve refund for ${refundRequest.orderNumber}`}
-          onClick={() => {
+          onClick={(event) => {
+            origin.current = event.currentTarget
             setRefundApprovalNote('')
             setRefundApprovalItemAmounts({})
             setRefundApprovalMode(refundRequest.requestedAmountCents > refundRequest.refundableAmountCents ? 'partial' : 'full')
@@ -287,7 +303,8 @@ export function usePaymentActions(paymentEnvironment: PaymentEnvironment | undef
           size="sm"
           variant="destructive"
           aria-label={`Reject refund for ${refundRequest.orderNumber}`}
-          onClick={() => {
+          onClick={(event) => {
+            origin.current = event.currentTarget
             setRefundRequestRejectNote('')
             setRejectingRefundRequest(refundRequest)
           }}
@@ -303,6 +320,7 @@ export function usePaymentActions(paymentEnvironment: PaymentEnvironment | undef
   const dialogs = (
     <>
       <ApproveRefundRequestDialog
+        onCloseAutoFocus={restoreFocus}
         request={approvingRefundRequest}
         environmentMode={paymentEnvironment?.mode ?? null}
         note={refundApprovalNote}
@@ -351,7 +369,7 @@ export function usePaymentActions(paymentEnvironment: PaymentEnvironment | undef
           }
         }}
       >
-        <DialogContent className="order-decision" showCloseButton={reviewingRefundRequestId === null}>
+        <DialogContent className="order-decision" showCloseButton={reviewingRefundRequestId === null} onCloseAutoFocus={restoreFocus}>
           <DialogHeader>
             <DialogTitle><CircleX />Reject refund request</DialogTitle>
             <DialogDescription>
@@ -398,6 +416,7 @@ export function usePaymentActions(paymentEnvironment: PaymentEnvironment | undef
       </Dialog>
 
       <OrderRefundDialog
+        onCloseAutoFocus={restoreFocus}
         order={pendingRefundOrder}
         environmentMode={paymentEnvironment?.mode ?? null}
         reason={refundReason}

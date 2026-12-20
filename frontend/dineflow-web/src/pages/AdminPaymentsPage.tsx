@@ -1,3 +1,4 @@
+import { useRef } from 'react'
 import { CreditCard, Download, History, Inbox, RefreshCw, SearchX } from 'lucide-react'
 import { useAuth } from '@/auth/AuthContext'
 import { OrderPagination } from '@/components/admin/AdminOrderToolbar'
@@ -31,7 +32,13 @@ export function AdminPaymentsPage() {
   const { result, error, refresh, loading, invalidRange } = usePaymentResults(query, change)
   const { exporting, exportCsv } = usePaymentExport(query)
   const disabled = loading || !!error || pendingSearch
-  const actions = usePaymentActions(environment, refresh, disabled)
+  const directory = useRef<HTMLDivElement>(null)
+  const actions = usePaymentActions(environment, refresh, disabled, directory)
+  const paginate = (next: { page: number } | { pageSize: number }) => {
+    change(next)
+    directory.current?.focus({ preventScroll: true })
+    directory.current?.scrollIntoView({ block: 'start' })
+  }
   const sort = { key: query.sortBy, direction: query.direction }
   const onSort = (key: AdminOrderSortKey) => change({
     sortBy: key, direction: sort.key === key && sort.direction === 'asc' ? 'desc' : 'asc',
@@ -65,7 +72,7 @@ export function AdminPaymentsPage() {
         {views.map((key) => (
           <TabsContent key={key} value={key} className="records-content">
             <PaymentSummary result={result} view={key} />
-            <div className="ledger-directory">
+            <div className="ledger-directory" ref={directory} tabIndex={-1}>
               <PaymentToolbar
                 {...controls} platform={platform} restaurants={restaurants} onSort={onSort}
                 loadingRestaurants={platform && !restaurants && !restaurantError}
@@ -116,7 +123,7 @@ export function AdminPaymentsPage() {
                 <OrderPagination
                   label={tabs[view].label} total={page.totalItems} pages={page.totalPages}
                   page={query.page} pageSize={query.pageSize} loading={disabled}
-                  onPage={(page) => change({ page })} onSize={(pageSize) => change({ pageSize })}
+                  onPage={(page) => paginate({ page })} onSize={(pageSize) => paginate({ pageSize })}
                 />
               )}
             </div>

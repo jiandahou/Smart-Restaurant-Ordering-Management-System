@@ -5,7 +5,7 @@
   font-variant-numeric: tabular-nums;
   overflow-wrap: anywhere;
 }
-.admin-payments-page :is(button, input, a) {
+.admin-payments-page :is(button, input, a, .ledger-directory) {
   scroll-margin-top: calc(var(--header-height) + var(--offline-height, 0px) + 1rem);
 }
 .ledger-title, .ledger-title span, .ledger-error, .ledger-review-actions,

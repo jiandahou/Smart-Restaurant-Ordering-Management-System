@@ -56,6 +56,7 @@ export function ApproveRefundRequestDialog({
   onItemAmountChange,
   onConfirmationChange,
   onOpenChange,
+  onCloseAutoFocus,
   onConfirm,
 }: {
   request: AdminRefundRequest | null
@@ -72,6 +73,7 @@ export function ApproveRefundRequestDialog({
   onItemAmountChange: (key: string, value: string) => void
   onConfirmationChange: (value: string) => void
   onOpenChange: (open: boolean) => void
+  onCloseAutoFocus?: (event: Event) => void
   onConfirm: () => void
 }) {
   const isLive = environmentMode === 'Live'
@@ -94,7 +96,7 @@ export function ApproveRefundRequestDialog({
 
   return (
     <Dialog open={request !== null} onOpenChange={onOpenChange}>
-      <DialogContent className="order-decision ledger-approval" showCloseButton={!submitting}>
+      <DialogContent className="order-decision ledger-approval" showCloseButton={!submitting} onCloseAutoFocus={onCloseAutoFocus}>
         <DialogHeader>
           <DialogTitle><ShieldCheck />Approve refund</DialogTitle>
           <DialogDescription>{request?.orderNumber} · {request?.restaurantName || 'Unknown restaurant'}</DialogDescription>

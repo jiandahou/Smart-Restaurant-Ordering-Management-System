@@ -175,6 +175,18 @@ describe('Admin payments', () => {
     expect(api.approveAdminRefundRequest).toHaveBeenCalledWith(request.id, { amountCents: 495 })
   })
 
+  it('returns keyboard focus to the initiating row when a review is cancelled', async () => {
+    const user = userEvent.setup()
+    payments('?view=requests')
+    const trigger = await approve()
+    trigger.focus()
+    await user.keyboard('{Enter}')
+    expect(screen.getByRole('dialog')).toBeVisible()
+    await user.keyboard('{Escape}')
+    await waitFor(() => expect(trigger).toHaveFocus())
+    expect(api.approveAdminRefundRequest).not.toHaveBeenCalled()
+  })
+
   it('requires a non-empty customer explanation before rejecting a request', async () => {
     const user = userEvent.setup()
     payments('?view=requests')
