@@ -387,15 +387,6 @@
   .directory-panel > [data-slot='card-content'] { padding: 0; }
 }
 
-@media (max-width: 36rem) {
-  .restaurant-admin-tabs-list [role='tab'] { flex-direction: column; }
-}
-
-@media (max-width: 26rem) {
-  .restaurant-admin-tabs-list { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .restaurant-admin-tabs-list [role='tab'] { flex-direction: row; }
-}
-
 @media (max-width: 22rem) {
-  .user-mobile-meta-grid, .restaurant-mobile-meta-grid { grid-template-columns: minmax(0, 1fr); }
+  .user-mobile-meta-grid { grid-template-columns: minmax(0, 1fr); }
 }

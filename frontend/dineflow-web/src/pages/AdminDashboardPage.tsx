@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState, useRef } from 'react'
 import { ArrowUpRight, ChefHat, MonitorSmartphone, RefreshCw, Store } from 'lucide-react'
+import { usePrimaryRestaurant } from '../components/admin/usePrimaryRestaurant'
 import { RestaurantCombobox } from '../components/admin/RestaurantCombobox'
 import { MetricCard } from '../components/dashboard/MetricCard'
 import '../styles/dashboard.css'
@@ -68,15 +69,8 @@ function RestaurantDashboard({ user }: { user: AuthUser | null }) {
   const isPlatformOwner = hasRole(user, 'PlatformOwner')
   const isStaff = hasRole(user, 'Staff') && !hasRole(user, 'Admin') && !hasRole(user, 'RestaurantOwner') && !isPlatformOwner
   const canLoadRestaurantDirectory = !isStaff
-  // This preference belongs to the dashboard, independently of the physical print station.
-  const preferenceKey = isPlatformOwner && user ? `dineflow.dashboard.primaryRestaurant.${user.id}` : null
-  const [preferredId, setPreferredId] = useState(() => {
-    try {
-      return preferenceKey ? localStorage.getItem(preferenceKey) : null
-    } catch {
-      return null
-    }
-  })
+  const { availableRestaurants, primaryRestaurant, preferredId, choose } =
+    usePrimaryRestaurant(isPlatformOwner ? user?.id : undefined, restaurants)
   const [hoursDirty, setHoursDirty] = useState(false)
   const [calendarDirty, setCalendarDirty] = useState(false)
 
@@ -128,13 +122,6 @@ function RestaurantDashboard({ user }: { user: AuthUser | null }) {
     void Promise.resolve().then(() => loadDashboard())
   }, [loadDashboard])
 
-  const availableRestaurants = useMemo(
-    () => restaurants.filter((restaurant) => restaurant.isActive)
-      .toSorted((first, second) => first.name.localeCompare(second.name)),
-    [restaurants],
-  )
-  const primaryRestaurant = availableRestaurants.find((restaurant) => restaurant.id === preferredId)
-    ?? availableRestaurants[0] ?? null
   const activeRestaurants = useMemo(() => {
     if (!primaryRestaurant) return []
     const others = availableRestaurants.filter((restaurant) => restaurant.id !== primaryRestaurant.id)
@@ -146,16 +133,11 @@ function RestaurantDashboard({ user }: { user: AuthUser | null }) {
     : restaurants, [isPlatformOwner, primaryRestaurant, restaurants])
 
   const choosePrimary = (restaurantId: string) => {
-    if (!preferenceKey || restaurantId === preferredId) return
+    if (!isPlatformOwner || restaurantId === preferredId) return
     if (restaurantId !== primaryRestaurant?.id && (hoursDirty || calendarDirty)
       && !window.confirm('Switch restaurants and discard unsaved opening hours or calendar changes?')) return
 
-    setPreferredId(restaurantId)
-    try {
-      localStorage.setItem(preferenceKey, restaurantId)
-    } catch {
-      toast.warning('This browser could not save your restaurant choice. It only applies to this visit.')
-    }
+    choose(restaurantId)
   }
 
   const scopedCurrency = activeRestaurants[0]?.currency || orders[0]?.currency || 'AUD'
