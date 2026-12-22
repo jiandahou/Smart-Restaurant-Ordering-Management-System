@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   AlertCircle, Banknote, Bluetooth, Cable, CheckCircle2, ChefHat, ChevronDown, ChevronLeft, ChevronRight,
-  CircleHelp, ClipboardList, Copy, Download, ListChecks, Printer, RefreshCw, ReceiptText, RotateCcw,
+  CircleHelp, Copy, Download, ListChecks, Printer, RefreshCw, ReceiptText, RotateCcw,
   Scissors, Volume2, Monitor, Check, ShieldCheck, ShieldOff, Usb,
 } from 'lucide-react'
 import { toast } from 'sonner'
@@ -43,6 +43,8 @@ import {
   type PrinterCheckOutcome,
   type PrinterTransport,
 } from '@/lib/printerConnectionChecks'
+import ticketRail from '@/assets/service-rail.svg'
+import chefHat from '@/assets/service-chef.svg'
 import { ServicePaper } from '@/components/service/ServicePaper'
 import { ServiceGrid } from '@/components/service/ServiceGrid'
 import { StaffControls, KitchenColumn } from '@/components/service/StaffControls'
@@ -241,7 +243,7 @@ export function StaffOrdersPage() {
   return (
     <main className="content-grid staff-orders-page service-page">
       <header className="workspace-heading service-heading">
-        <h1>Staff orders</h1>
+        <h1><img alt="" src={chefHat} />Staff orders</h1>
         {platform && (
           <Select value={restaurant} onValueChange={(restaurant) => change({ restaurant })}>
             <SelectTrigger aria-label="Filter staff orders by restaurant">
@@ -310,9 +312,11 @@ export function StaffOrdersPage() {
           </div>
         ) : empty ? !error && (
           <div className="service-empty">
-            <ClipboardList aria-hidden="true" />
+            <img src={ticketRail} alt="" />
             <h2>{query ? 'No matching orders' : kitchen ? 'No active kitchen orders' : 'No orders in this queue'}</h2>
-            {query && <Button variant="secondary" onClick={() => filters.setSearch('')}>Clear search</Button>}
+            {query ? <Button variant="secondary" onClick={() => filters.setSearch('')}>Clear search</Button>
+              : !kitchen && queue !== 'active' && !!page?.queueCounts.active &&
+                <Button variant="secondary" onClick={() => change({ queue: 'active' })}>Show active orders</Button>}
           </div>
         ) : kitchen ? (
           <div className="staff-kitchen-board" role="group" aria-label="Kitchen order board">

@@ -9,6 +9,12 @@
   .service-page { container: service / inline-size; }
 }
 .service-page .service-heading { justify-content: flex-start; gap: .75rem 1rem; }
+.service-heading h1:has(img) {
+  display: flex;
+  align-items: center;
+  gap: .625rem;
+}
+.service-heading h1 img { width: 3.5rem; flex: none; }
 .service-heading > [data-slot='select-trigger'] {
   width: min(100%, 17rem);
   min-height: 2.625rem;
@@ -179,6 +185,7 @@
   border: 1px dashed var(--input);
   text-align: center;
 }
+.service-empty > img { width: min(7.5rem, 100%); }
 .service-empty > svg { width: 2rem; height: 2rem; color: var(--primary); }
 .service-empty h2 { font: 730 1.0625rem/1.3 var(--display); }
 @container service (width < 72rem) {
@@ -201,6 +208,8 @@
 @container service (width < 35rem) {
   .service-page .service-heading { gap: .625rem; }
   .service-heading h1 { font-size: 1.75rem; }
+  .service-heading h1:has(img) { gap: .4375rem; }
+  .service-heading h1 img { width: 2.75rem; }
   .service-heading-tools button { width: 2.75rem; height: 2.75rem; padding: 0; }
   .service-heading-tools button span { display: none; }
   .service-sort { width: 2.75rem; padding: 0; justify-content: center; }
@@ -222,6 +231,9 @@
   .service-modes [role="tab"] { padding-inline: .5rem; }
   .service-queues [role="tab"] { gap: 0; }
   .service-queues [role="tab"] strong { font-size: .8125rem; }
+}
+@container service (width < 21rem) {
+  .service-heading h1 img { display: none; }
 }
 @container service (width < 17rem) {
   .service-queues { grid-template-columns: 1fr 1fr; }
