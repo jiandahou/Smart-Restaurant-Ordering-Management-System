@@ -1,0 +1,123 @@
+.counter-dialog { font-variant-numeric: tabular-nums; }
+.counter-dialog[data-mode="recent"][data-slot="dialog-content"] {
+  width: min(35rem, 100vw - 1.5rem);
+  padding-bottom: 1.25rem;
+}
+.counter-dialog > .service-search { width: 100%; max-width: none; }
+.counter-amount { border-radius: 1rem; padding: 1rem 1.125rem; }
+.counter-amount > div { gap: .1875rem; }
+.counter-amount > div strong { font-size: .9375rem; }
+.counter-amount p { color: #d5eadf; font-size: .8125rem; flex-basis: 100%; }
+.counter-amount[data-reversal="true"] { color: #852c32; background: #fbece7; }
+.counter-amount[data-reversal="true"] :is(span, strong) { color: #852c32; }
+.counter-tender, .cash-presets { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .5rem; }
+.counter-tender button {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: .5rem;
+  padding: .75rem;
+  border: 1px solid var(--input);
+  border-radius: .8125rem;
+  color: var(--muted-foreground);
+  font-size: 1rem;
+  font-weight: 650;
+}
+.counter-tender button[aria-pressed="true"] {
+  background: var(--secondary);
+  color: var(--primary);
+  border-color: var(--primary);
+  box-shadow: inset 0 0 0 1px var(--primary);
+}
+.counter-tender button:enabled:hover { background: var(--accent); }
+.counter-tender svg { width: 1.25rem; height: 1.25rem; }
+.cash-entry { display: grid; gap: .625rem; grid-template-columns: minmax(0, 1fr); }
+.cash-entry input { font-size: 1.25rem; height: 3.125rem; font-weight: 680; }
+.cash-presets { grid-template-columns: repeat(auto-fit, minmax(min(100%, 4.375rem), 1fr)); }
+.cash-presets button, .recent-actions button {
+  min-width: 0;
+  padding: .5rem;
+  height: auto;
+  min-height: 2.625rem;
+  white-space: normal;
+}
+.cash-change {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: .5rem;
+  padding: .625rem .875rem;
+  background: #ebf6f0;
+  color: #105844;
+  border-radius: .75rem;
+  font-weight: 600;
+}
+.cash-change strong { font: 780 1.375rem/1.2 var(--display); }
+.payment-taken {
+  display: flex;
+  gap: .5rem;
+  font-size: .875rem;
+  color: var(--primary);
+  padding: .875rem;
+  background: var(--secondary);
+  border-radius: .875rem;
+}
+.payment-taken svg { width: 1.125rem; height: 1.125rem; flex: none; }
+.payment-taken p { margin-top: .25rem; }
+.recent-ledger {
+  display: grid;
+  align-content: start;
+  grid-template-columns: minmax(0, 1fr);
+  overflow: auto;
+  max-height: 55dvh;
+  min-height: min(10rem, 35dvh);
+  scrollbar-width: thin;
+}
+.recent-ledger > p { color: var(--muted-foreground); padding-block: 1rem; }
+.recent-entry { display: grid; grid-template-columns: minmax(0, 1fr); gap: .625rem; padding: .875rem .25rem; }
+.recent-entry + .recent-entry { border-top: 1px dashed var(--input); }
+.recent-entry > header {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) fit-content(43%);
+  align-items: start;
+  gap: .75rem;
+}
+.recent-entry > header svg {
+  padding: .5625rem;
+  width: 2.375rem;
+  height: 2.375rem;
+  color: var(--primary);
+  background: var(--secondary);
+  border-radius: .8125rem;
+}
+.recent-entry > header > div { display: grid; gap: .1875rem; }
+.recent-entry > header > div:last-child { text-align: right; }
+.recent-entry > header strong { font: 800 1.0625rem/1.25 var(--display); }
+.recent-entry > header span, .recent-entry time, .recent-actions span { font-size: .8125rem; color: var(--muted-foreground); }
+.recent-state, .recent-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .5rem;
+}
+.recent-state time { margin-left: auto; }
+.recent-actions { justify-content: end; }
+.recent-actions button { padding-inline: .875rem; font-size: .8125rem; }
+@container decision (width < 22rem) {
+  .counter-amount { gap: .5rem; padding: .875rem; }
+  .counter-amount > strong { font-size: 1.5rem; }
+  .recent-entry > header { grid-template-columns: minmax(0, 1fr) fit-content(43%); }
+  .recent-entry > header svg { display: none; }
+  .recent-state time { flex: 1 0 100%; }
+  .recent-actions button { flex: auto; padding-inline: .5rem; }
+  .counter-tender button { padding-inline: .5rem; }
+}
+@container decision (width < 13rem) {
+  .recent-entry > header, .counter-tender { grid-template-columns: minmax(0, 1fr); }
+  .recent-entry > header > div:last-child { text-align: left; }
+}
+@media (max-height: 500px) {
+  .recent-ledger { max-height: none; overflow: visible; }
+}
