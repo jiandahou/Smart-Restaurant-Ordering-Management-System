@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Armchair, Building2, CalendarDays, CalendarClock, Plus, RefreshCw } from 'lucide-react'
+import { Armchair, Building2, CalendarDays, CalendarClock, Pencil, Plus, RefreshCw } from 'lucide-react'
 import { toast } from 'sonner'
 import { deleteRestaurant, getRestaurantPage, getRestaurants, refreshRestaurantStripeStatus, type Restaurant } from '@/api/auth'
 import { useAuth } from '@/auth/AuthContext'
 import { RestaurantTablesPanel } from '@/components/admin/RestaurantTablesPanel'
+import { buildTakeawayPublicUrl } from '@/lib/publicUrls'
 import { publishOperationalStatusInvalidated } from '@/lib/operationalNotifications'
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@/components/ui/alert-dialog'
 import { Button } from '@/components/ui/button'
@@ -12,6 +13,8 @@ import { RestaurantOpeningHoursPanel, RestaurantSpecialCalendarPanel } from '@/c
 import { usePrimaryRestaurant } from '@/components/admin/usePrimaryRestaurant'
 import { DirectoryChips, DirectoryError, DirectoryFilters, DirectoryPager, DirectorySearch, DirectorySort, FilterSelect, RefreshDirectory } from '@/components/admin/directory/DirectoryControls'
 import { option, useDirectoryParams, useDirectoryRequest, usePageBounds } from '@/components/admin/directory/useDirectory'
+import { PublicOrderingLink } from '@/components/admin/directory/PublicOrderingLink'
+import { VenueWeek } from '@/components/admin/directory/VenueWeek'
 import { RestaurantEditor } from '@/components/admin/directory/RestaurantEditor'
 import { VenueCard, type VenueAction } from '@/components/admin/directory/VenueCard'
 import { RestaurantDeleteAction, VenueDetails } from '@/components/admin/directory/VenueDetails'
@@ -74,7 +77,8 @@ export function AdminRestaurantsPage() {
     currency !== 'all' && { label: currency, remove: () => filter({ currency: null }) },
   ]
   const reset = () => filter({ status: null, currency: null, q: null })
-
+  const solo = allRestaurants.length === 1 && data?.totalItems === 1 && data.items[0]?.id === allRestaurants[0].id
+    && !dir.search && !query && !chips.some(Boolean) && !list.error && !options.error ? data.items[0] : null
 
   const commitRestaurantSection = (nextSection: RestaurantAdminTab) => {
     updateUrlState({
@@ -176,6 +180,10 @@ export function AdminRestaurantsPage() {
               setModal({ action: 'create' })
             }}><Plus /><span>Create restaurant</span></Button>
           )}
+          {solo && !isPlatformOwner && (
+            <Button className="dir-new" aria-label="Edit restaurant" title="Edit restaurant"
+              onClick={(event) => open('edit', solo, event.currentTarget)}><Pencil /><span>Edit restaurant</span></Button>
+          )}
           <RefreshDirectory busy={list.busy || options.busy} onClick={() => {
             void list.refresh('Restaurant directory')
             void options.load()
@@ -190,7 +198,7 @@ export function AdminRestaurantsPage() {
               <TabsTrigger key={value} value={value}><Icon /><span>{label}</span></TabsTrigger>
             ))}
           </TabsList>
-          {directory && <div className="dir-tools">
+          {directory && !solo && <div className="dir-tools">
             <DirectorySearch label="Search restaurants" placeholder="Find a restaurant" value={dir.search} onChange={dir.setSearch} />
             <DirectorySort label="Sort restaurants" choices={{ name: 'Name', status: 'Status', currency: 'Currency', created: 'Created' }}
               value={sort} direction={direction} onChange={(sort, direction) => filter({ sort, direction })} />
@@ -214,7 +222,7 @@ export function AdminRestaurantsPage() {
           </DirectoryError>
           {list.loading && <div role="status" className="dir-pending"><RefreshCw className="spinner" />Loading restaurants…</div>}
           {data && (data.items.length ? (
-            <div className="venue-grid" aria-busy={list.busy || dir.typing}>
+            <div className={solo ? 'venue-grid venue-overview' : 'venue-grid'} aria-busy={list.busy || dir.typing}>
               {data.items.map((restaurant) => (
                 <VenueCard key={restaurant.id} restaurant={restaurant} primary={isPlatformOwner && primaryRestaurant?.id === restaurant.id}
                   platform={isPlatformOwner} disabled={list.readOnly || dir.typing}
@@ -224,6 +232,12 @@ export function AdminRestaurantsPage() {
                   onSection={(section) => updateUrlState({ section, restaurant: restaurant.id }, false)}
                   onAction={(action, trigger) => open(action, restaurant, trigger)} />
               ))}
+              {solo && <>
+                <VenueWeek restaurant={solo}
+                  onReview={() => updateUrlState({ section: 'hours', restaurant: solo.id }, false)}
+                  onSelectDate={(date) => updateUrlState({ section: 'calendar', restaurant: solo.id, date, month: date.slice(0, 7) }, false)} />
+                <PublicOrderingLink title={solo.name + ' takeaway menu'} url={buildTakeawayPublicUrl(solo.id)} />
+              </>}
             </div>
           ) : (
             <div className="dir-empty">
@@ -233,7 +247,7 @@ export function AdminRestaurantsPage() {
                 : <h2>No restaurants yet</h2>}
             </div>
           ))}
-          {data && <DirectoryPager params={dir} total={data.totalItems} pages={data.totalPages} subject="Restaurants" disabled={list.busy || dir.typing} />}
+          {data && !solo && <DirectoryPager params={dir} total={data.totalItems} pages={data.totalPages} subject="Restaurants" disabled={list.busy || dir.typing} />}
         </TabsContent>
         <TabsContent value="tables" className="dir-content">
           <RestaurantTablesPanel

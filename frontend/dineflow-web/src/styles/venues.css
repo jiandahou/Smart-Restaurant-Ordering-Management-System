@@ -189,7 +189,7 @@
 .venue-qr > svg { width: min(100%, 12.5rem); height: auto; border: 1px solid var(--border); border-radius: .875rem; }
 .venue-qr > div { flex: 1 1 18rem; min-width: 0; }
 .venue-qr h3 { font: 720 1rem/1.3 var(--display); }
-.venue-qr code { display: block; color: var(--dir-muted); margin-block: .5rem .875rem; font-size: .8125rem; user-select: all; }
+.venue-qr code { display: block; white-space: normal; overflow-wrap: anywhere; color: var(--dir-muted); margin-block: .5rem .875rem; font-size: .8125rem; user-select: all; }
 .venue-qr > div > div { display: flex; gap: .5rem; flex-wrap: wrap; }
 .venue-qr [data-slot=button] { flex: 1 1 auto; min-height: 2.375rem; }
 
@@ -295,4 +295,85 @@
   .venue-editor[data-slot=dialog-content] { overflow-y: auto; display: block; }
   .venue-editor .restaurant-form { display: block; margin-top: 1rem; overflow: visible; }
   .venue-editor .restaurant-form-tab-panel { overflow: visible; }
+}
+
+/* A single venue has room for the week's calendar and a scannable takeaway menu. */
+.venue-grid.venue-overview { grid-template-columns: minmax(0,1fr); max-width: 76rem; }
+.venue-overview > .venue-qr { border: 1px solid var(--border); border-radius: 1.25rem; }
+.venue-week {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  padding: .5rem .875rem;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 1.25rem;
+}
+.venue-week h2 {
+  display: flex;
+  align-items: center;
+  gap: .625rem;
+  font: 720 1.125rem/1.3 var(--display);
+  padding: .625rem .5rem .875rem;
+}
+.venue-week h2 svg { width: 1.25rem; color: var(--primary); }
+.venue-week button:not([data-slot]) {
+  display: grid;
+  grid-template-columns: minmax(0,auto) minmax(0,1fr) 1rem;
+  flex-grow: 1;
+  align-items: center;
+  gap: .625rem;
+  padding: .6875rem .5rem;
+  border-radius: .75rem;
+  text-align: left;
+  font-size: .875rem;
+  line-height: 1.35;
+  font-variant-numeric: tabular-nums;
+  color: var(--dir-muted);
+  cursor: pointer;
+}
+.venue-week button[aria-current] { background: #e9f4ee; }
+.venue-week button:not([data-slot]):hover { background: #f2f6f2; color: var(--primary); }
+.venue-week button[aria-current]:hover { background: #d9eee3; }
+.venue-week button:focus-visible { outline: 2px solid var(--primary); outline-offset: 1px; }
+.venue-week time, .venue-week button > span { display: flex; align-items: baseline; flex-wrap: wrap; gap: .1875rem .75rem; }
+.venue-week time strong { min-width: 3rem; color: var(--foreground); }
+.venue-week button > span { flex-direction: column; align-items: end; text-align: right; }
+.venue-week button > svg { width: 1rem; height: 1rem; }
+.venue-week [data-open=true] { color: var(--foreground); }
+.venue-week [aria-current] strong, .venue-week .venue-week-special { color: var(--primary); }
+.venue-week .venue-week-special { font-weight: 650; }
+.venue-week small { font-size: .8125rem; }
+.venue-week-error {
+  display: grid;
+  flex: 1;
+  grid-template-columns: minmax(0,1fr);
+  justify-items: center;
+  align-content: center;
+  gap: .875rem;
+  padding: 1rem 0;
+  text-align: center;
+}
+.venue-week-error [data-slot=button] { height: auto; max-width: 100%; white-space: normal; }
+@container directory (width >= 44rem) {
+  .venue-grid.venue-overview { grid-template-columns: minmax(0,1.16fr) minmax(0,1fr); }
+  .venue-overview > .venue-qr > svg { width: 9.25rem; }
+  .venue-overview > .venue-qr > div { flex-basis: 14rem; }
+  .venue-week { grid-column: 2; grid-row: 1 / 3; }
+}
+@container directory (44rem <= width < 53rem) {
+  .venue-week time { flex-direction: column; align-items: start; }
+}
+@container directory (width < 28rem) {
+  .venue-week { padding-inline: .5rem; }
+  .venue-week time { flex-direction: column; align-items: start; }
+  .venue-week button:not([data-slot]) { gap: .375rem; }
+  .venue-week time strong { min-width: 0; }
+}
+@container directory (width < 17rem) {
+  .venue-week button:not([data-slot]) { grid-template-columns: minmax(0,1fr) auto; }
+  .venue-week time { grid-column: 1; flex-direction: row; }
+  .venue-week button > span { grid-column: 1; align-items: start; text-align: left; }
+  .venue-week button > svg { grid-column: 2; grid-row: 1 / 3; }
+  .venue-overview > .venue-qr [data-slot=button] { white-space: normal; flex-wrap: wrap; }
 }

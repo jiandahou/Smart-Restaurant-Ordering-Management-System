@@ -82,6 +82,41 @@ describe('Restaurant management', () => {
     expect(screen.queryByRole('menuitem', { name: /Delete restaurant|Make dashboard primary/ })).toBeNull()
   })
 
+  it('shows the local week and takeaway menu for a single venue, including closures across the year boundary', async () => {
+    owner.roles = ['RestaurantOwner']
+    const venue = {
+      ...venues[0],
+      availability: { localNow: '2026-12-31T22:00:00', reason: 'Open' },
+      openingHoursJson: JSON.stringify(Array.from({ length: 7 }, (_, dayOfWeek) => ({
+        dayOfWeek, isOpen: true, windows: [{ opensAt: '17:00', closesAt: '01:00' }],
+      }))),
+      specialOpeningDaysJson: JSON.stringify([{ date: '2027-01-01', isClosed: true, windows: [], note: 'New Year' }]),
+    }
+    api.getRestaurants.mockResolvedValue([venue])
+    api.getRestaurantPage.mockResolvedValue({ items: [venue], totalItems: 1, totalPages: 1 })
+    const user = directory('?section=restaurants')
+    const week = within(await screen.findByRole('region', { name: 'Upcoming hours' }))
+    expect(week.getAllByRole('button')).toHaveLength(7)
+    expect(week.getByRole('button', { name: /Today.*31 Dec.*Closes next day/ })).toHaveAttribute('aria-current', 'date')
+    expect(screen.queryByRole('textbox', { name: 'Search restaurants' })).toBeNull()
+    expect(screen.queryByRole('navigation', { name: 'Restaurants pages' })).toBeNull()
+    expect(screen.getByRole('link', { name: 'Open' }).getAttribute('href')).toMatch(/\/r\/adelaide\/menu\?orderType=Takeaway$/)
+    await user.click(week.getByRole('button', { name: /1 Jan.*Closed.*New Year/ }))
+    expect(screen.getByRole('tab', { name: 'Calendar' })).toHaveAttribute('aria-selected', 'true')
+    expect(await screen.findByRole('button', { name: 'Friday 1 January 2027 — Closed' })).toHaveAttribute('aria-pressed', 'true')
+  })
+
+  it('keeps the owner create action available and avoids displaying invented hours for a damaged schedule', async () => {
+    const venue = { ...venues[0], openingHoursJson: 'broken' }
+    api.getRestaurants.mockResolvedValue([venue])
+    api.getRestaurantPage.mockResolvedValue({ items: [venue], totalItems: 1, totalPages: 1 })
+    const user = directory()
+    expect(await screen.findByText('Saved hours are unavailable.')).toBeVisible()
+    expect(screen.getByRole('button', { name: 'Create restaurant' })).toBeEnabled()
+    await user.click(screen.getByRole('button', { name: 'Review hours' }))
+    expect(screen.getByRole('tab', { name: 'Hours' })).toHaveAttribute('aria-selected', 'true')
+  })
+
   it('keeps the selected restaurant and its table actions together when a previous request resolves late', async () => {
     let resolveFirst!: (rows: unknown[]) => void
     api.getRestaurantTables
