@@ -11,20 +11,23 @@ export function useDirectoryRequest<T>(read: Read<T> | null) {
   const [result, setResult] = useState<Result<T>>()
   const [refreshing, setRefreshing] = useState(false)
   const latest = useRef<symbol | null>(null)
+  const scope = useRef<Read<T> | null>(null)
   const current = result?.read === read ? result : undefined
 
   const load = useCallback(async () => {
-    if (!read) return false
+    // A save can finish after navigation. A refresh from that old view must not
+    // invalidate the active request, or announce a failure in the new view.
+    if (!read || scope.current !== read) return
     const token = Symbol()
     latest.current = token
     setRefreshing(true)
     try {
       const data = await read()
-      if (latest.current !== token) return false
+      if (latest.current !== token) return
       setResult({ read, data })
       return true
     } catch (err) {
-      if (latest.current !== token) return false
+      if (latest.current !== token) return
       const error = err instanceof Error ? err.message : 'The request failed.'
       setResult((old) => ({ read, data: old?.read === read ? old.data : undefined, error }))
       return false
@@ -35,8 +38,10 @@ export function useDirectoryRequest<T>(read: Read<T> | null) {
 
   useEffect(() => {
     if (!read) return
+    scope.current = read
     const timer = window.setTimeout(() => void load(), 0)
     return () => {
+      scope.current = null
       latest.current = null
       window.clearTimeout(timer)
     }
@@ -48,8 +53,9 @@ export function useDirectoryRequest<T>(read: Read<T> | null) {
   }
 
   async function refresh(label: string) {
-    if (await load()) toast.success(label + ' refreshed')
-    else toast.error('Could not refresh ' + label.toLowerCase())
+    const refreshed = await load()
+    if (refreshed === true) toast.success(label + ' refreshed')
+    if (refreshed === false) toast.error('Could not refresh ' + label.toLowerCase())
   }
 
   const loading = !!read && !current

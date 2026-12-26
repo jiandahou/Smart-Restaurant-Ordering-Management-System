@@ -369,24 +369,3 @@
   .workspace-heading-actions { flex: 1 0 100%; }
   .workspace-heading-actions > [data-slot='button'] { flex: 1; }
 }
-
-.directory-panel {
-  padding-block: 1.25rem;
-  border-radius: 1rem;
-}
-
-.directory-panel > [data-slot='card-content'] { padding-inline: 1.25rem; }
-.directory-panel .directory-stack { gap: 1rem; grid-template-columns: minmax(0, 1fr); }
-.directory-panel .directory-search input,
-.directory-panel .filter-select { min-height: 2.625rem; }
-.directory-panel .directory-search svg { pointer-events: none; }
-.directory-panel .directory-search input { padding-left: 2.375rem; }
-
-@media (max-width: 48rem) {
-  .directory-panel { background: none; box-shadow: none; padding: 0; border-radius: 0; overflow: visible; }
-  .directory-panel > [data-slot='card-content'] { padding: 0; }
-}
-
-@media (max-width: 22rem) {
-  .user-mobile-meta-grid { grid-template-columns: minmax(0, 1fr); }
-}

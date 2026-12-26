@@ -1,25 +1,13 @@
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
 import { zodResolver } from '@hookform/resolvers/zod'
-import { MailCheck, ShieldPlus } from 'lucide-react'
+import { MailCheck, ShieldPlus, Plus } from 'lucide-react'
 import { useForm, useWatch } from 'react-hook-form'
 import { toast } from 'sonner'
 import { z } from 'zod'
-import {
-  createRestaurantUser,
-  type CreateRestaurantUserRole,
-  type Restaurant,
-} from '../../api/auth'
+import { createRestaurantUser, type CreateRestaurantUserRole, type Restaurant } from '@/api/auth'
 import { RestaurantCombobox } from './RestaurantCombobox'
 import { Button } from '../ui/button'
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '../ui/card'
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-  DialogTrigger,
-} from '../ui/dialog'
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from '../ui/dialog'
 import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from '../ui/form'
 import { Input } from '../ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../ui/select'
@@ -28,8 +16,7 @@ import { creatableRoles, roleRank, userRoleLabels } from './userRoles'
 import { PasswordRequirements } from '../auth/PasswordRequirements'
 import { fullNameSchema } from '@/lib/nameFields'
 import { passwordSchema } from '@/lib/passwordPolicy'
-
-const temporaryPasswordSchema = passwordSchema
+import { PersonIdentity, RoleTag } from './directory/PersonIdentity'
 
 const createUserSchema = z.object({
   fullName: fullNameSchema(),
@@ -43,7 +30,7 @@ const createUserSchema = z.object({
     return
   }
 
-  const passwordResult = temporaryPasswordSchema.safeParse(values.password)
+  const passwordResult = passwordSchema.safeParse(values.password)
   if (!passwordResult.success) {
     context.addIssue({
       code: 'custom',
@@ -67,15 +54,9 @@ type CreateUserCardProps = {
 }
 
 function CreateUserForm({
-  availableRoles,
-  currentUserRank,
-  needsRestaurantId,
-  restaurantId,
-  restaurants,
-  restaurantsLoading = false,
-  restaurantLoadError,
-  onUserCreated,
-}: CreateUserCardProps) {
+  availableRoles, currentUserRank, needsRestaurantId, restaurantId, restaurants,
+  restaurantsLoading = false, restaurantLoadError, onUserCreated, quick = false, onCancel, onBusy,
+}: CreateUserCardProps & { quick?: boolean; onCancel?: () => void; onBusy?: (busy: boolean) => void }) {
   const form = useForm<CreateUserFormValues>({
     resolver: zodResolver(createUserSchema),
     defaultValues: {
@@ -102,6 +83,8 @@ function CreateUserForm({
       })
     }
   }, [availableRoles, form])
+  const [name, email, role, venueId] = useWatch({ control: form.control, name: ['fullName', 'email', 'role', 'restaurantId'] })
+  const restaurant = restaurants.find((item) => item.id === venueId)
 
   const handleSubmit = async (values: CreateUserFormValues) => {
     if (roleRank[values.role] >= currentUserRank) {
@@ -116,14 +99,15 @@ function CreateUserForm({
 
     if (needsRestaurantId && !values.restaurantId.trim()) {
       form.setError('restaurantId', {
-        message: 'Restaurant ID is required.',
+        message: 'Select a restaurant.',
       })
       toast.error('Could not create user', {
-        description: 'Restaurant ID is required for platform scoped user creation.',
+        description: 'Choose a restaurant for this user.',
       })
       return
     }
 
+    onBusy?.(true)
     try {
       const response = await createRestaurantUser({
         email: values.email.trim(),
@@ -150,12 +134,14 @@ function CreateUserForm({
       toast.error('Could not create user', {
         description: createUserError instanceof Error ? createUserError.message : 'Failed to create user',
       })
+    } finally {
+      onBusy?.(false)
     }
   }
 
-  return (
+  const formFields = (
     <Form {...form}>
-      <form className="form-grid" onSubmit={form.handleSubmit(handleSubmit)}>
+      <form className="person-form person-create" noValidate onSubmit={form.handleSubmit(handleSubmit)}>
         <FormField
           control={form.control}
           name="fullName"
@@ -163,7 +149,7 @@ function CreateUserForm({
             <FormItem>
               <FormLabel>Full name</FormLabel>
               <FormControl>
-                <Input placeholder="Jane Smith" {...field} />
+                <Input autoComplete="off" placeholder="Jane Smith" {...field} />
               </FormControl>
               <FormMessage />
             </FormItem>
@@ -176,7 +162,7 @@ function CreateUserForm({
             <FormItem>
               <FormLabel>Email</FormLabel>
               <FormControl>
-                <Input type="email" autoComplete="email" placeholder="jane@restaurant.com" {...field} />
+                <Input type="email" autoComplete="off" placeholder="jane@restaurant.com" {...field} />
               </FormControl>
               <FormMessage />
             </FormItem>
@@ -184,9 +170,56 @@ function CreateUserForm({
         />
         <FormField
           control={form.control}
+          name="role"
+          render={({ field }) => (
+            <FormItem>
+              <FormLabel>Role</FormLabel>
+              <Select value={field.value} onValueChange={field.onChange} disabled={availableRoles.length === 0}>
+                <FormControl>
+                  <SelectTrigger>
+                    <SelectValue placeholder="Select role" />
+                  </SelectTrigger>
+                </FormControl>
+                <SelectContent position="popper">
+                  {availableRoles.map((role) => (
+                    <SelectItem key={role} value={role}>
+                      {userRoleLabels[role]}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              <FormMessage />
+            </FormItem>
+          )}
+        />
+        {needsRestaurantId ? (
+          <FormField
+            control={form.control}
+            name="restaurantId"
+            render={({ field }) => (
+              <FormItem>
+                <FormLabel>Restaurant</FormLabel>
+                <FormControl>
+                  <RestaurantCombobox compact
+                    value={field.value}
+                    restaurants={restaurants}
+                    loading={restaurantsLoading}
+                    onValueChange={field.onChange}
+                  />
+                </FormControl>
+                <FormMessage />
+                {quick && restaurantLoadError && <p className="form-error" role="alert">{restaurantLoadError}</p>}
+              </FormItem>
+            )}
+          />
+        ) : (
+          <div className="people-assigned"><span>Restaurant</span><strong>{restaurant?.name || 'Your restaurant'}</strong></div>
+        )}
+        <FormField
+          control={form.control}
           name="sendPasswordSetupEmail"
           render={({ field }) => (
-            <FormItem className="create-user-password-delivery">
+            <FormItem className="person-delivery">
               <div>
                 <FormLabel>Send password setup email</FormLabel>
                 <p>The user receives a secure one-hour link and chooses their own password.</p>
@@ -212,111 +245,77 @@ function CreateUserForm({
             control={form.control}
             name="password"
             render={({ field }) => (
-              <FormItem>
+              <FormItem className="person-temp-password">
                 <FormLabel>Temporary password</FormLabel>
                 <FormControl>
                   <Input type="password" autoComplete="new-password" placeholder="At least 8 characters" {...field} />
                 </FormControl>
                 <PasswordRequirements password={field.value} />
-                <p className="create-user-password-help">Share this password securely and ask the user to change it after signing in.</p>
+                <p className="person-pass-help">Share this password securely and ask the user to change it after signing in.</p>
                 <FormMessage />
               </FormItem>
             )}
           />
         ) : null}
-        <FormField
-          control={form.control}
-          name="role"
-          render={({ field }) => (
-            <FormItem>
-              <FormLabel>Role</FormLabel>
-              <Select value={field.value} onValueChange={field.onChange} disabled={availableRoles.length === 0}>
-                <FormControl>
-                  <SelectTrigger>
-                    <SelectValue placeholder="Select role" />
-                  </SelectTrigger>
-                </FormControl>
-                <SelectContent position="popper">
-                  {availableRoles.map((role) => (
-                    <SelectItem key={role} value={role}>
-                      {userRoleLabels[role]}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-              <FormMessage />
-            </FormItem>
-          )}
-        />
-        {needsRestaurantId && (
-          <FormField
-            control={form.control}
-            name="restaurantId"
-            render={({ field }) => (
-              <FormItem>
-                <FormLabel>Restaurant</FormLabel>
-                <FormControl>
-                  <RestaurantCombobox
-                    value={field.value}
-                    restaurants={restaurants}
-                    loading={restaurantsLoading}
-                    onValueChange={field.onChange}
-                  />
-                </FormControl>
-                <FormMessage />
-                {restaurantLoadError && <p className="form-error" role="alert">{restaurantLoadError}</p>}
-              </FormItem>
-            )}
-          />
-        )}
-
-        <Button
-          type="submit"
-          disabled={
-            form.formState.isSubmitting ||
-            availableRoles.length === 0 ||
-            (needsRestaurantId && (restaurantsLoading || restaurants.length === 0))
-          }
-        >
-          {sendPasswordSetupEmail ? <MailCheck size={18} /> : <ShieldPlus size={18} />}
-          {form.formState.isSubmitting
-            ? sendPasswordSetupEmail ? 'Sending invitation' : 'Creating user'
-            : sendPasswordSetupEmail ? 'Create and send invitation' : 'Create user'}
-        </Button>
+        <div className="person-buttons">
+          {onCancel && <Button type="button" variant="outline" disabled={form.formState.isSubmitting} onClick={onCancel}>Cancel</Button>}
+          <Button
+            type="submit"
+            disabled={
+              form.formState.isSubmitting ||
+              availableRoles.length === 0 ||
+              (needsRestaurantId && (restaurantsLoading || restaurants.length === 0))
+            }
+          >
+            {sendPasswordSetupEmail ? <MailCheck size={18} /> : <ShieldPlus size={18} />}
+            {form.formState.isSubmitting
+              ? sendPasswordSetupEmail ? 'Sending invitation' : 'Creating user'
+              : sendPasswordSetupEmail ? 'Create and send invitation' : 'Create user'}
+          </Button>
+        </div>
       </form>
     </Form>
+  )
+
+  if (quick) return formFields
+  return (
+    <div className="people-compose">
+      <section>
+        <h2>Create user</h2>
+        {formFields}
+      </section>
+      <aside className="people-pass" aria-label="Account preview">
+        <header><ShieldPlus />Staff access</header>
+        <PersonIdentity person={{ fullName: name || 'New team member', email: email || 'Email not entered', avatarUrl: null }} />
+        <dl>
+          <div><dt>Role</dt><dd><RoleTag role={role} /></dd></div>
+          <div><dt>Restaurant</dt><dd>{restaurant?.name || (needsRestaurantId ? 'Choose a restaurant' : 'Your restaurant')}</dd></div>
+          <div><dt>Password setup</dt><dd>{sendPasswordSetupEmail ? 'Email invitation' : 'Temporary password'}</dd></div>
+        </dl>
+      </aside>
+    </div>
   )
 }
 
 export function CreateUserCard(props: CreateUserCardProps) {
-  return (
-    <Card>
-      <CardHeader>
-        <CardTitle>Create user</CardTitle>
-        <CardDescription>Only lower-permission roles are available for your account.</CardDescription>
-      </CardHeader>
-      <CardContent>
-        <CreateUserForm {...props} />
-      </CardContent>
-    </Card>
-  )
+  return <CreateUserForm {...props} />
 }
 
 export function CreateUserDialog(props: CreateUserCardProps) {
+  const [open, setOpen] = useState(false)
+  const [busy, setBusy] = useState(false)
   return (
-    <Dialog>
+    <Dialog open={open} onOpenChange={(next) => { if (!busy) setOpen(next) }}>
       <DialogTrigger asChild>
-        <Button type="button">
-          <ShieldPlus size={18} />
-          Create user
-        </Button>
+        <Button className="dir-new" aria-label="Create user" title="Create user"><Plus /><span>Create user</span></Button>
       </DialogTrigger>
-      <DialogContent className="create-user-dialog">
+      <DialogContent className="person-dialog" showCloseButton={!busy}>
         <DialogHeader>
           <DialogTitle>Create user</DialogTitle>
-          <DialogDescription>Only lower-permission roles are available for your account.</DialogDescription>
+          <DialogDescription>Choose a role, restaurant and password setup method.</DialogDescription>
         </DialogHeader>
-        <CreateUserForm {...props} />
+        <CreateUserForm {...props} quick onBusy={setBusy} onCancel={() => setOpen(false)}
+          onUserCreated={() => { setOpen(false); return props.onUserCreated() }} />
       </DialogContent>
     </Dialog>
   )

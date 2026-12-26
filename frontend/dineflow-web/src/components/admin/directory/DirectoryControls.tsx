@@ -52,6 +52,7 @@ type Action = {
   label: string
   icon: LucideIcon
   danger?: boolean
+  caution?: boolean
   disabled?: boolean
 } & ({ href: string } | { onSelect: (trigger: HTMLButtonElement) => void; opensDialog?: boolean })
 
@@ -67,13 +68,13 @@ export function DirectoryActions({ label, items, disabled }: { label: string; it
       </DropdownMenu.Trigger>
       <DropdownMenu.Portal>
         <div role="region" aria-label={label}>
-          <DropdownMenu.Content className="dir-action-menu" align="end" sideOffset={6} collisionPadding={10}
+          <DropdownMenu.Content tabIndex={0} className="dir-action-menu" align="end" sideOffset={6} collisionPadding={10}
             aria-label={label} onCloseAutoFocus={(event) => { if (movingFocus.current) event.preventDefault() }}>
             {items.map((item) => {
               const content = <><item.icon aria-hidden="true" />{item.label}</>
               return 'href' in item
                 ? <DropdownMenu.Item key={item.label} asChild><Link to={item.href}>{content}</Link></DropdownMenu.Item>
-                : <DropdownMenu.Item key={item.label} disabled={item.disabled} data-danger={item.danger}
+                : <DropdownMenu.Item key={item.label} disabled={item.disabled} data-danger={item.danger} data-caution={item.caution}
                     onSelect={() => {
                       movingFocus.current = !!item.opensDialog
                       if (trigger.current) item.onSelect(trigger.current)
@@ -100,7 +101,7 @@ export function DirectorySort<T extends string>({ label, choices, value, directi
       </DropdownMenu.Trigger>
       <DropdownMenu.Portal>
         <div role="region" aria-label={label}>
-          <DropdownMenu.Content className="dir-action-menu" align="end" sideOffset={6} collisionPadding={10} aria-label={label}>
+          <DropdownMenu.Content tabIndex={0} className="dir-action-menu" align="end" sideOffset={6} collisionPadding={10} aria-label={label}>
             <DropdownMenu.Label>Sort by</DropdownMenu.Label>
             <DropdownMenu.RadioGroup value={value} onValueChange={(next) => onChange(next as T, direction)}>
               {(Object.keys(choices) as T[]).map((key) => (
@@ -134,7 +135,7 @@ export function DirectoryFilters({ subject, chips, onReset, children }: {
           <SlidersHorizontal /><span>Filters</span>{count > 0 && <b>{count}</b>}
         </Button>
       </PopoverTrigger>
-      <PopoverContent align="end" aria-label={'Filter ' + subject} className="dir-filter-panel" collisionPadding={10}>
+      <PopoverContent align="end" aria-label={'Filter ' + subject} className="dir-filter-panel" data-subject={subject} collisionPadding={10}>
         <div className="dir-filter-title"><h2>Filters</h2><Button size="sm" variant="ghost" disabled={!count} onClick={onReset}>Reset</Button></div>
         {children}
         <Button onClick={() => setOpen(false)}>Done</Button>
@@ -177,7 +178,7 @@ export function DirectoryPager({ params, total, pages, subject, disabled }: {
   params: DirectoryParams; total: number; pages: number; subject: string; disabled: boolean
 }) {
   const { page, pageSize, paginate, resize } = params
-  if (!total) return null
+  if (!total || (total <= pageSizes[0] && pageSize === pageSizes[0])) return null
   function go(next: number) {
     paginate(next)
     const top = document.querySelector<HTMLElement>('[data-directory-start]')

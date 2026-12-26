@@ -200,7 +200,7 @@ export function RestaurantTablesPanel({
 
   return (
     <Seating key={selectedRestaurant.id} restaurant={selectedRestaurant} selector={canSelectRestaurant && (
-      <RestaurantCombobox restaurants={restaurants} value={selectedRestaurant.id} aria-label="Select restaurant for table management"
+      <RestaurantCombobox compact restaurants={restaurants} value={selectedRestaurant.id} aria-label="Select restaurant for table management"
         onValueChange={(value) => {
           setRestaurantIdState(value)
           onSelectedRestaurantIdChange?.(value)
