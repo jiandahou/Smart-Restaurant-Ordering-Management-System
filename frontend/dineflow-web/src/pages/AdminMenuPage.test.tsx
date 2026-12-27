@@ -6,6 +6,7 @@ import type { MenuItem } from '../api/auth'
 import { AdminMenuPage } from './AdminMenuPage'
 
 const updateMenuItemsState = vi.hoisted(() => vi.fn())
+const updateMenuItem = vi.hoisted(() => vi.fn())
 const updateMenuItemStock = vi.hoisted(() => vi.fn())
 const reorderMenuItems = vi.hoisted(() => vi.fn())
 const getRestaurants = vi.hoisted(() => vi.fn())
@@ -17,6 +18,7 @@ vi.mock('sonner', () => ({ toast: Object.assign(vi.fn(), { success: vi.fn(), err
 vi.mock('../api/auth', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../api/auth')>()),
   getRestaurants,
+  updateMenuItem,
   updateMenuItemsState,
   updateMenuItemStock,
   reorderMenuItems,
@@ -178,6 +180,8 @@ describe('managing dishes and categories', () => {
     restaurantId, categoryId: starters.id, categoryName: starters.name, displayOrder: 10, optionGroups: [],
     isAvailable: true, isSoldOut: false, price: 10, description: null, imageUrl: null,
     allergens: null, stockQuantity: null, isWatched: false,
+    isVegetarian: false, isVegan: false, isGlutenFree: false, isHalal: false,
+    spiceLevel: 0, calories: null, isPopular: false, isRecommended: false,
   }
   const dishes = [
     { ...base, id: 'soup', name: 'Daily soup', stockQuantity: 3, isWatched: true },
@@ -249,6 +253,26 @@ describe('managing dishes and categories', () => {
     await user.click(stock)
     await user.click(screen.getByRole('button', { name: 'Stop tracking' }))
     expect(updateMenuItemStock).toHaveBeenLastCalledWith('soup', null)
+  })
+
+  it('keeps the draft until the last public warning is explicitly removed', async () => {
+    const user = userEvent.setup()
+    updateMenuItem.mockResolvedValue({ message: 'Saved' })
+    renderPage('/admin/menu')
+    await user.click(await screen.findByRole('button', { name: 'Edit Bread' }))
+    const field = await screen.findByLabelText('Preparation and cross-contact statement')
+    await user.clear(field)
+    const save = screen.getByRole('button', { name: 'Save changes' })
+    await user.click(save)
+    expect(await screen.findByRole('alertdialog')).toHaveTextContent('Shared with sesame')
+    expect(updateMenuItem).not.toHaveBeenCalled()
+    await user.click(screen.getByRole('button', { name: 'Keep editing' }))
+    expect(field).toHaveValue('')
+    expect(updateMenuItem).not.toHaveBeenCalled()
+    await user.click(save)
+    await user.click(await screen.findByRole('button', { name: 'Remove warnings and save' }))
+    expect(updateMenuItem).toHaveBeenCalledTimes(1)
+    expect(updateMenuItem).toHaveBeenCalledWith('bread', expect.objectContaining({ crossContactStatement: null }))
   })
 
   it('keeps empty-category restrictions and only reorders the full list within the chosen category', async () => {

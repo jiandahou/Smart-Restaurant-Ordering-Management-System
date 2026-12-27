@@ -20,7 +20,6 @@ import {
   sendSensitiveMfaEmailCode,
   setupEmailMfa,
   setupTotpMfa,
-  getRestaurants,
   updateMfaSettings,
   updatePasskey,
   type MfaSettings,
@@ -29,6 +28,7 @@ import {
   type UserPasskey,
 } from '../api/auth'
 import { useAuth } from '../auth/AuthContext'
+import { useRestaurantPrinting } from '../printing/RestaurantPrintingContext'
 import { updateCurrentUser, uploadCurrentUserAvatar } from '../auth/authSlice'
 import { Avatar, AvatarFallback, AvatarImage } from '../components/ui/avatar'
 import { CurrentAccountField } from '../components/auth/CurrentAccountField'
@@ -152,8 +152,7 @@ export function ProfilePage() {
   const [uploadingAvatar, setUploadingAvatar] = useState(false)
   const [editingName, setEditingName] = useState(false)
   const [editingEmail, setEditingEmail] = useState(false)
-  const [restaurantName, setRestaurantName] = useState<string | null>(null)
-  const [restaurantNameLoading, setRestaurantNameLoading] = useState(false)
+  const { activeRestaurantOperations } = useRestaurantPrinting()
   const avatarInputRef = useRef<HTMLInputElement | null>(null)
   const canRequestPasswordReset = Boolean(user?.email && user.roles.includes('Customer'))
   const canEditProfile = Boolean(user?.roles.includes('Customer'))
@@ -163,9 +162,9 @@ export function ProfilePage() {
   const profileName = user?.fullName || 'Not set'
   const profileEmail = user?.email || 'No email'
   const profileRestaurant = user?.restaurantId
-    ? restaurantNameLoading
-      ? 'Loading restaurant...'
-      : restaurantName || 'Assigned restaurant'
+    ? activeRestaurantOperations?.id === user.restaurantId
+      ? activeRestaurantOperations.name
+      : 'Assigned restaurant'
     : user?.roles.includes('PlatformOwner') ? 'All restaurants' : 'No assigned restaurant'
   const profileRoles = user?.roles.join(', ') || 'No roles'
   const profileForm = useForm<ProfileFormValues>({
@@ -242,48 +241,10 @@ export function ProfilePage() {
   }
 
   useEffect(() => {
-    // Clears the previous restaurant name before loading the new one. One extra render on mount, not a stale value.
+    // Load the signed-in user's MFA settings once when the profile opens.
     // eslint-disable-next-line react-hooks/set-state-in-effect
     void loadMfaSettings()
   }, [])
-
-  useEffect(() => {
-    const restaurantId = user?.restaurantId
-
-    // Clears the previous restaurant name before loading the new one. One extra render on mount, not a stale value.
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    setRestaurantName(null)
-
-    if (!restaurantId) {
-      setRestaurantNameLoading(false)
-      return
-    }
-
-    let isCurrent = true
-    setRestaurantNameLoading(true)
-
-    getRestaurants()
-      .then((restaurants) => {
-        if (!isCurrent) return
-
-        const restaurant = restaurants.find((item) => item.id === restaurantId)
-        setRestaurantName(restaurant?.name ?? 'Assigned restaurant')
-      })
-      .catch(() => {
-        if (isCurrent) {
-          setRestaurantName('Assigned restaurant')
-        }
-      })
-      .finally(() => {
-        if (isCurrent) {
-          setRestaurantNameLoading(false)
-        }
-      })
-
-    return () => {
-      isCurrent = false
-    }
-  }, [user?.restaurantId])
 
   useEffect(() => {
     if (!passkeysOpen) {

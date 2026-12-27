@@ -169,6 +169,7 @@ describe('copying an order into the cart', () => {
     o.orderItems[0].note = 'No coriander'
     o.orderItems[0].selectedOptions = [
       { menuItemOptionId: 'opt-1' },
+      { menuItemOptionId: 'extra', quantity: 2 },
       { menuItemOptionId: null },
     ] as CustomerOrder['orderItems'][number]['selectedOptions']
 
@@ -178,7 +179,7 @@ describe('copying an order into the cart', () => {
       menuItemId: 'dish-1',
       quantity: 2,
       note: 'No coriander',
-      selectedOptionIds: ['opt-1'],
+      selectedOptionIds: ['opt-1', 'extra', 'extra'],
     })
   })
 

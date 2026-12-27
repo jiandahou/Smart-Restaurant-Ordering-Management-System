@@ -47,6 +47,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Switch } from '@/components/ui/switch'
 import { Textarea } from '@/components/ui/textarea'
 import { describeMenuItemChanges, type MenuItemChange } from '@/lib/menuItemConflict'
+import { allergenDisclosures, hasNoAllergenDeclaration } from '@/lib/adminMenuManagement'
 
 const itemSchema = z.object({
   categoryId: z.string().min(1, 'Select a category.'),
@@ -159,6 +160,9 @@ export function MenuItemEditor({ restaurantId, categories, category, currency, n
   onClose: () => void
 }) {
   const [baseline, setBaseline] = useState(item)
+  const [removal, setRemoval] = useState<
+    { values: ItemFormValues; previous: MenuItem; overwrite?: MenuItem } | null
+  >(null)
   const [saving, setSaving] = useState(false)
   const [imageFile, setImageFile] = useState<File | null>(null)
   const [localPreviewUrl, setLocalPreviewUrl] = useState<string | null>(null)
@@ -217,6 +221,16 @@ export function MenuItemEditor({ restaurantId, categories, category, currency, n
     setRemoveImage(true)
     setImageError(null)
     setImageInputKey((current) => current + 1)
+  }
+
+  // Check against the latest version when overwriting another editor's changes, before uploading.
+  const requestSave = (values: ItemFormValues, overwrite?: MenuItem) => {
+    const previous = overwrite ?? baseline
+    if (previous && values.isAvailable && !hasNoAllergenDeclaration(previous) && hasNoAllergenDeclaration(values)) {
+      setRemoval({ values, previous, overwrite })
+      return
+    }
+    return handleSubmit(values, false, overwrite)
   }
 
   const handleSubmit = async (
@@ -364,10 +378,36 @@ export function MenuItemEditor({ restaurantId, categories, category, currency, n
               setSaveConflict(null)
               if (!pending) return
               setBaseline(pending.current)
-              void handleSubmit(pending.values, false, pending.current)
+              void requestSave(pending.values, pending.current)
             }}
           >
             Keep mine and overwrite
+          </AlertDialogAction>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
+    <AlertDialog
+      open={removal !== null}
+      onOpenChange={(open) => { if (!open) setRemoval(null) }}
+    >
+      <AlertDialogContent className="catalog-confirm">
+        <AlertDialogHeader>
+          <AlertDialogTitle>Remove all allergen information?</AlertDialogTitle>
+          <AlertDialogDescription>
+            Customers will no longer see these warnings for {removal?.values.name}. Check the recipe and preparation details before removing them.
+          </AlertDialogDescription>
+        </AlertDialogHeader>
+        <ul className="dietary-conflict-list">
+          {removal && allergenDisclosures(removal.previous).map((line, index) => <li key={index}>{line}</li>)}
+        </ul>
+        <AlertDialogFooter>
+          <AlertDialogCancel>Keep editing</AlertDialogCancel>
+          <AlertDialogAction onClick={() => {
+            const pending = removal
+            setRemoval(null)
+            if (pending) void handleSubmit(pending.values, false, pending.overwrite)
+          }}>
+            Remove warnings and save
           </AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>
@@ -408,7 +448,7 @@ export function MenuItemEditor({ restaurantId, categories, category, currency, n
           <DialogDescription>{item?.name ?? category.name} · Prices in {currency}</DialogDescription>
         </DialogHeader>
         <Form {...form}>
-          <form className="catalog-form" onSubmit={form.handleSubmit((values) => handleSubmit(values))}>
+          <form className="catalog-form" onSubmit={form.handleSubmit((values) => requestSave(values))}>
             <div className="catalog-form-scroll">
               <div className="catalog-item-top">
                 <div className="catalog-image">

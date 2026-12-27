@@ -20,7 +20,7 @@ namespace DineFlow.Api.Controllers;
 /// </remarks>
 [ApiController]
 [Route("api/restaurant/{restaurantId:guid}/billing")]
-[Authorize(Policy = AuthorizationPolicies.StaffApi)]
+[Authorize(Policy = AuthorizationPolicies.AdminApi)]
 public class PlatformBillingController(
     AppDbContext dbContext,
     UserManager<ApplicationUser> userManager,

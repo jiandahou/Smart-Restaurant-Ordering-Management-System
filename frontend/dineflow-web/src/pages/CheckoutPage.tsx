@@ -1,7 +1,7 @@
 import '../styles/checkout.css'
 import { BrandLogo } from '@/components/BrandLogo'
 import { useEffect, useState } from 'react'
-import { Navigate, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
+import { Navigate, useLocation, useNavigate, useNavigationType, useSearchParams } from 'react-router-dom'
 import { AlertCircle, ArrowLeft, Banknote, CheckCircle, CreditCard, Loader2, Receipt, ShoppingBag, Utensils } from 'lucide-react'
 import { toast } from 'sonner'
 import { createPublicPaymentSession, selectOrderPaymentMethod, type SubmittedOrder } from '@/api/carts'
@@ -9,7 +9,6 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Separator } from '@/components/ui/separator'
-import { rememberGuestOrder } from '@/lib/guestOrders'
 import { buildRestaurantMenuPath } from '@/lib/customerMenuNavigation'
 import { beginHostedCheckoutHandoff } from '@/lib/hostedCheckoutHandoff'
 import { resolveCheckoutResumeState } from '@/lib/checkoutPageState'
@@ -46,11 +45,16 @@ type PageState =
   | { status: 'paying'; method: 'online' | 'counter' }
   /** Checkout is open in another tab and this one is the way back if it goes wrong. */
   | { status: 'awaiting_online_payment' }
-  | { status: 'pay_offline' }
   | { status: 'error'; message: string }
 
 export function CheckoutPage() {
+  // History can point to different orders without leaving /checkout.
+  return <CheckoutEntry key={useLocation().key} />
+}
+
+function CheckoutEntry() {
   const location = useLocation()
+  const navigation = useNavigationType()
   const navigate = useNavigate()
   const [searchParams] = useSearchParams()
   const handedOver = location.state as CheckoutNavigationState | null
@@ -110,15 +114,42 @@ export function CheckoutPage() {
       cancelled = true
     }
   }, [handedOver, reopenOrderId])
-  // Derived, not defaulted: a refresh must not offer to take payment for an order the customer
-  // already chose to settle at the counter.
-  const [pageState, setPageState] = useState<PageState>(
-    () => ({ status: resolveCheckoutResumeState(routerState?.order) }),
-  )
+  const [pageState, setPageState] = useState<PageState>({ status: 'ready' })
+  const [latest, setLatest] = useState<Pick<SubmittedOrder, 'status' | 'paymentStatus' | 'paymentMethod'> | null>(null)
+  const snapshot = routerState?.order
 
+  // History holds the order as it was at submission. Staff may have collected the bill or
+  // closed the order since then. Recheck the customer's own record on refresh and tab return.
   useEffect(() => {
-    rememberGuestOrder(routerState?.order.id)
-  }, [routerState?.order.id])
+    if (!snapshot) return
+    let cancelled = false
+    let running = false
+    async function refresh() {
+      if (!snapshot || running || document.visibilityState === 'hidden') return
+      running = true
+      try {
+        const entry = getStoredGuestOrders().find((item) => item.orderId === snapshot.id)
+        const orders = entry?.guestAccessToken
+          ? await getGuestOrders([entry])
+          : snapshot.customerId && getStoredToken() ? await getMyOrders() : []
+        const current = orders.find((item) => item.id === snapshot.id)
+        if (current && !cancelled) setLatest(current)
+      } catch {
+        // Keep the known order and the link to My orders if the network is unavailable.
+      } finally {
+        running = false
+      }
+    }
+
+    if (handedOver && navigation === 'POP') void refresh()
+    window.addEventListener('focus', refresh)
+    document.addEventListener('visibilitychange', refresh)
+    return () => {
+      cancelled = true
+      window.removeEventListener('focus', refresh)
+      document.removeEventListener('visibilitychange', refresh)
+    }
+  }, [handedOver, navigation, snapshot])
 
   if (!routerState?.order) {
     // Still fetching, or the fetch failed: either way there is nothing to bill for yet, and
@@ -179,7 +210,6 @@ export function CheckoutPage() {
             returnTo: returnPath,
             guestAccessToken: guestAccessTokenForOrder(),
           })
-      rememberGuestOrder(result.orderId)
 
       if (handoff.complete(result.checkoutUrl) === 'new-tab') {
         // This page survives, so a customer who meets Stripe's expired dead end still has somewhere
@@ -201,15 +231,12 @@ export function CheckoutPage() {
       const updated = cartId && participantToken
         ? (await selectOrderPaymentMethod(cartId, participantToken, 'PayAtCounter')).order
         : await changeOrderPaymentMethod(order.id, 'PayAtCounter', guestAccessTokenForOrder())
-      const result = { order: updated }
-      rememberGuestOrder(result.order.id)
       // Written back into history state so a reload reads the order as it now stands. Without this
       // the page would reopen from the snapshot taken at checkout, which still says Online.
       navigate(location.pathname, {
         replace: true,
-        state: { ...routerState, order: result.order } satisfies CheckoutNavigationState,
+        state: { ...routerState, order: updated } satisfies CheckoutNavigationState,
       })
-      setPageState({ status: 'pay_offline' })
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Could not select counter payment'
       setPageState({ status: 'error', message })
@@ -235,7 +262,9 @@ export function CheckoutPage() {
     </>
   )
 
-  if (pageState.status === 'awaiting_online_payment') {
+  const currentOrder = latest ?? order
+  const resume = resolveCheckoutResumeState(currentOrder)
+  if (resume === 'ready' && pageState.status === 'awaiting_online_payment') {
     return (
       <main className="checkout-page checkout-confirmation">
         {header}
@@ -284,7 +313,15 @@ export function CheckoutPage() {
     )
   }
 
-  if (pageState.status === 'pay_offline') {
+  if (resume !== 'ready') {
+    const closed = resume === 'closed'
+    const ResultIcon = closed ? AlertCircle : CheckCircle
+    const title = closed ? 'Order closed' : resume === 'settled' ? 'Order settled' : 'Order placed'
+    const message = closed
+      ? 'Check My orders for the latest order and refund details.'
+      : resume === 'settled'
+        ? 'No further payment is needed.'
+        : 'You chose to pay at the counter. Check My orders for the latest payment status.'
     return (
       <main className="checkout-page checkout-confirmation">
         {header}
@@ -293,15 +330,12 @@ export function CheckoutPage() {
           <Card size="sm">
             <CardContent className="flex flex-col items-center gap-3 p-6 text-center">
               <div className="flex size-12 items-center justify-center rounded-full bg-secondary text-secondary-foreground">
-                <CheckCircle className="size-6" />
+                <ResultIcon className="size-6" />
               </div>
               <div className="space-y-1">
-                <h2 className="font-heading text-lg font-semibold">Order placed</h2>
+                <h2 className="font-heading text-lg font-semibold">{title}</h2>
                 <p className="text-sm leading-5 text-muted-foreground">
-                  Your order <span className="font-medium text-foreground">{order.orderNumber}</span> has been
-                  received. {isDineIn
-                    ? 'Enjoy your meal and pay at the counter when you are ready.'
-                    : 'We will prepare it now. Pay at the counter when you pick it up.'}
+                  <span className="font-medium text-foreground">{order.orderNumber}</span> · {message}
                 </p>
               </div>
               <Badge variant="secondary" className="h-8 px-3 text-sm">

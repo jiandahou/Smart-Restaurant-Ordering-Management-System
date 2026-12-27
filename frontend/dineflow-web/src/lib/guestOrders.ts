@@ -2,6 +2,9 @@ const guestOrderCookieName = 'dineflow.guestOrderIds'
 export const guestOrderRetentionDays = 90
 const guestOrderCookieMaxAgeSeconds = 60 * 60 * 24 * guestOrderRetentionDays
 const maximumStoredGuestOrders = 50
+// Leave room for the cookie name and attributes. An oversized assignment is silently ignored.
+const guestCookieValueLimit = 3900
+const compactOrderId = /^([a-f\d]{8})([a-f\d]{4})([a-f\d]{4})([a-f\d]{4})([a-f\d]{12})$/i
 
 /**
  * A guest order is reachable only by presenting the token issued when it was placed. The order id
@@ -49,15 +52,50 @@ function expiryTime(value: unknown): number | null {
     : null
 }
 
-/**
- * Reads both the current shape and the original id-only array, so orders saved before tokens
- * existed are not silently dropped from a customer's order list.
- */
+// Keep short histories compatible with previous clients. With 28 normal orders the
+// encoded JSON already fills the cookie. Store longer lists as deadline|id:token|…
+// with UUID punctuation omitted so all 50 links fit in the same browser cookie.
+function encodeGuestOrderAccess(orders: StoredGuestOrder[], expiresAt: number) {
+  const json = encodeURIComponent(JSON.stringify([{ ...orders[0], expiresAt }, ...orders.slice(1)]))
+  if (json.length <= guestCookieValueLimit) return json
+
+  let value = `v2|${expiresAt}`
+  for (const { orderId, guestAccessToken } of orders) {
+    const hex = orderId.replaceAll('-', '')
+    const id = compactOrderId.test(hex) && hex.replace(compactOrderId, '$1-$2-$3-$4-$5') === orderId
+      ? hex
+      : '_' + encodeURIComponent(orderId)
+    const link = `|${id}:${encodeURIComponent(guestAccessToken ?? '')}`
+    if (value.length + link.length > guestCookieValueLimit) break
+    value += link
+  }
+  return value
+}
+
+function decodeCompactAccess(value: string) {
+  const [, deadline, ...links] = value.split('|')
+  const orders: StoredGuestOrder[] = []
+  for (const link of links.slice(0, maximumStoredGuestOrders)) {
+    const [id, token] = link.split(':')
+    if (!id || token === undefined) continue
+    const orderId = id.startsWith('_')
+      ? decodeURIComponent(id.slice(1))
+      : id.replace(compactOrderId, '$1-$2-$3-$4-$5')
+    if (orderId) orders.push({ orderId, guestAccessToken: token ? decodeURIComponent(token) : null })
+  }
+  return { orders, expiresAt: expiryTime(Number(deadline)) }
+}
+
+/** Legacy id arrays, token-bearing JSON and compact histories share one browser deadline. */
 function parseGuestOrderAccess(rawValue?: string | null, browserExpiry?: unknown): GuestOrderAccess {
   const empty = { orders: [], expiresAt: null }
   if (!rawValue) return empty
 
   try {
+    if (rawValue.startsWith('v2|')) {
+      const { orders, expiresAt } = decodeCompactAccess(rawValue)
+      return orders.length ? { orders, expiresAt: expiryTime(browserExpiry) ?? expiresAt } : empty
+    }
     const parsed = JSON.parse(decodeURIComponent(rawValue))
     if (!Array.isArray(parsed)) {
       return empty
@@ -123,13 +161,11 @@ export function rememberGuestOrder(
   // know the id must not wipe the only copy the customer has.
   const previousToken = existing.find((entry) => entry.orderId === orderId)?.guestAccessToken ?? null
 
-  // Keep the array readable by older clients. Only the first entry carries
-  // the shared deadline, which the parser strips from every API request.
   const expiresAt = Date.now() + guestOrderCookieMaxAgeSeconds * 1000
   const nextOrders = [
-    { orderId, guestAccessToken: guestAccessToken ?? previousToken, expiresAt },
+    { orderId, guestAccessToken: guestAccessToken ?? previousToken },
     ...existing.filter((entry) => entry.orderId !== orderId),
   ].slice(0, maximumStoredGuestOrders)
 
-  writeCookie(guestOrderCookieName, encodeURIComponent(JSON.stringify(nextOrders)))
+  writeCookie(guestOrderCookieName, encodeGuestOrderAccess(nextOrders, expiresAt))
 }

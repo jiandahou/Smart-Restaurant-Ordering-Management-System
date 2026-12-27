@@ -66,9 +66,9 @@ describe('when Stripe is still working after the budget runs out', () => {
 
     renderPage()
 
-    // "Payment received" rather than "Confirming payment": the money arrived, only the confirmation
-    // did not, and saying otherwise is what made a successful payment look broken.
-    expect(await screen.findByRole('heading', { name: 'Payment received' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'Payment still processing' })).toBeInTheDocument()
+    expect(screen.queryByText(/your receipt is available/i)).not.toBeInTheDocument()
+    expect(document.querySelector('.confirm-status.success, .animate-spin')).toBeNull()
     expect(screen.queryByRole('heading', { name: 'Confirming payment' })).not.toBeInTheDocument()
   })
 
@@ -130,10 +130,12 @@ describe('when confirming keeps failing outright', () => {
 })
 
 describe('when the return link carries no usable session', () => {
-  it('says so instead of pretending to confirm', async () => {
-    renderPage('not-a-session-id')
+  it.each(['', 'not-a-session-id', '%7BCHECKOUT_SESSION_ID%7D'])('does not claim payment for "%s"', async (id) => {
+    renderPage(id)
 
-    expect(await screen.findByRole('heading', { name: 'Payment received' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'Payment not confirmed' })).toBeInTheDocument()
+    expect(screen.queryByText(/your receipt is available/i)).not.toBeInTheDocument()
+    expect(document.querySelector('.confirm-status.success')).toBeNull()
     expect(confirmStripeCheckoutSession).not.toHaveBeenCalled()
   })
 })
@@ -260,8 +262,6 @@ describe('when the session is one we have never heard of', () => {
   })
 
   it('does not claim the payment was received', async () => {
-    // The other error state says "Payment received", which is a claim we cannot make about a
-    // session we hold no record of.
     confirmStripeCheckoutSession.mockRejectedValue(notFound())
 
     renderPage()

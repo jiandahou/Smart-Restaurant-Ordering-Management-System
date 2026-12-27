@@ -16,6 +16,10 @@ public class Cart
 
     public Guid? OrderId { get; set; }
 
+    // The participant that committed checkout. A shared cart can have several guests,
+    // but only the submitter may recover the order credential after a lost response.
+    public Guid? SubmittedByParticipantId { get; set; }
+
     public OrderType OrderType { get; set; } = OrderType.Takeaway;
 
     public CartStatus Status { get; set; } = CartStatus.Active;

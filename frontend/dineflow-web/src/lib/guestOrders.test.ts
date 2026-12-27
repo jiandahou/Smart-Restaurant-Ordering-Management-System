@@ -34,6 +34,36 @@ describe('guest order access', () => {
     expect(getStoredGuestOrders()).toEqual([first, { orderId: 'order-2', guestAccessToken: null }])
   })
 
+  it('keeps the 50 most recent issued links within one cookie, including after a token refresh', async () => {
+    const entries = Array.from({ length: 54 }, (_, i) => ({
+      orderId: `0123abcd-1234-4567-8932-${String(i).padStart(12, '0')}`,
+      guestAccessToken: String(i).padStart(43, 'x'),
+    }))
+    const now = Date.now()
+    vi.spyOn(Date, 'now').mockReturnValue(now)
+    for (const entry of entries) {
+      rememberGuestOrder(entry.orderId, entry.guestAccessToken)
+      expect(document.cookie.length).toBeLessThan(4096)
+      expect(getStoredGuestOrders()[0]).toEqual(entry)
+    }
+    const latest = entries.slice(-50).reverse()
+    expect(await getGuestOrderAccess()).toEqual({ orders: latest, expiresAt: now + 90 * day })
+    const renewed = { ...latest[3], guestAccessToken: 'y'.repeat(43) }
+    rememberGuestOrder(renewed.orderId, renewed.guestAccessToken)
+    expect(getStoredGuestOrders()).toEqual([renewed, ...latest.filter((link) => link.orderId !== renewed.orderId)])
+  })
+
+  it('retains legacy links and separators when an old history outgrows JSON', async () => {
+    const legacy = { orderId: 'old|id:11', guestAccessToken: 'legacy:token|value' }
+    save(['older', legacy])
+    for (let i = 0; i < 34; i++) rememberGuestOrder(`order-${i}`, 't'.repeat(43))
+    expect(getStoredGuestOrders().slice(-2)).toEqual([{ orderId: 'older', guestAccessToken: null }, legacy])
+    const expires = Date.now() + day
+    const value = document.cookie.slice(cookieName.length + 1)
+    vi.stubGlobal('cookieStore', { get: vi.fn().mockResolvedValue({ value, expires }) })
+    expect((await getGuestOrderAccess()).expiresAt).toBe(expires)
+  })
+
   it('uses the browser deadline even when it is earlier than the requested lifetime', async () => {
     const expires = Date.now() + day
     const value = encodeURIComponent(JSON.stringify([{ ...first, expiresAt: expires + day }]))

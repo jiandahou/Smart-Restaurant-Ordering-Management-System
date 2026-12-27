@@ -888,16 +888,15 @@ public class PublicCartsController(
                 return Conflict(new { message = "Cart was submitted but the order could not be found." });
             }
 
-            // The secret is handed over exactly once, in a response that may be the one that never
-            // arrived — which is precisely the situation this branch exists for. A guest recovering
-            // their order would otherwise be able to pay for it and never look at it again, because
-            // the only credential it had was lost in transit.
-            //
-            // Reissued rather than recovered: only the hash is kept, by design. Safe because the
-            // caller has just proved the same cart participation that earned them the first one,
-            // and they store what comes back — so the token they hold and the hash on the order
-            // stay the same one.
-            var reissued = string.IsNullOrWhiteSpace(existingOrder.CustomerId)
+            // A replay by another diner still identifies the same order. Rotating the one
+            // guest credential for them would evict the submitter from My orders.
+            // Pre-migration carts have no submitter. Only a sole participant is unambiguous.
+            var participantId = access.Participant!.Id;
+            var isSubmitter = cart.SubmittedByParticipantId == participantId ||
+                (cart.SubmittedByParticipantId is null &&
+                 !await dbContext.CartParticipants.AnyAsync(
+                     p => p.CartId == cartId && p.Id != participantId, cancellationToken));
+            var reissued = isSubmitter && string.IsNullOrWhiteSpace(existingOrder.CustomerId)
                 ? GuestAccessTokenService.Issue()
                 : default((string Token, string Hash)?);
 
@@ -1220,8 +1219,9 @@ public class PublicCartsController(
         await orderPickupNumberService.AssignPickupNumberAsync(order, restaurant, now, cancellationToken);
         cart.Status = CartStatus.Submitted;
         cart.OrderId = order.Id;
+        cart.SubmittedByParticipantId = access.Participant!.Id;
         cart.UpdatedAt = now;
-        access.Participant!.LastSeenAt = now;
+        access.Participant.LastSeenAt = now;
 
         await dbContext.Orders.AddAsync(order, cancellationToken);
         reportLogWriter.AddAudit(

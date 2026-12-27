@@ -4,6 +4,13 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 const createPublicPaymentSession = vi.fn()
+const guestHistory = vi.hoisted(() => ({ stored: vi.fn((): unknown[] => []), fetch: vi.fn() }))
+
+vi.mock('@/lib/guestOrders', () => ({ getStoredGuestOrders: guestHistory.stored }))
+vi.mock('@/api/auth', async (original) => ({
+  ...(await original<Record<string, unknown>>()),
+  getGuestOrders: guestHistory.fetch,
+}))
 
 vi.mock('@/api/carts', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
@@ -201,6 +208,22 @@ describe('reopening checkout after a refresh', () => {
     expect(screen.getByText('Order placed')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /^pay a\$/i })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /pay at counter/i })).not.toBeInTheDocument()
+  })
+
+  it('shows settlement when an old checkout is restored after cash was taken', async () => {
+    const credential = { orderId: 'order-1', guestAccessToken: 'guest-token' }
+    guestHistory.stored.mockReturnValue([credential, { orderId: 'other' }])
+    guestHistory.fetch.mockResolvedValue([{ ...navigationState.order, paymentMethod: 'PayAtCounter', paymentStatus: 'Paid' }])
+    try {
+      renderCheckout()
+      expect(await screen.findByText('Order settled')).toBeInTheDocument()
+      expect(guestHistory.fetch).toHaveBeenCalledWith([credential])
+      expect(screen.queryByRole('button', { name: /^pay /i })).not.toBeInTheDocument()
+      expect(screen.queryByText(/pay at the counter/i)).not.toBeInTheDocument()
+    } finally {
+      guestHistory.stored.mockReturnValue([])
+      guestHistory.fetch.mockReset()
+    }
   })
 
   it('still offers payment for an order that has not chosen counter payment', () => {

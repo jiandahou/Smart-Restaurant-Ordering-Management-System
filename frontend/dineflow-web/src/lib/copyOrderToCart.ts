@@ -1,5 +1,6 @@
 import { addCartItem } from '@/api/carts'
 import type { CustomerOrder } from '@/api/auth'
+import { cartOptionIds } from './cartOptionIds'
 
 /**
  * Putting the contents of an unpaid order back into the cart.
@@ -116,9 +117,7 @@ export async function copyOrderIntoCart(
       continue
     }
 
-    const selectedOptionIds = line.selectedOptions
-      .map((option) => option.menuItemOptionId)
-      .filter((id): id is string => Boolean(id))
+    const selectedOptionIds = cartOptionIds(line.selectedOptions)
 
     try {
       await addCartItem(cartId, participantToken, {

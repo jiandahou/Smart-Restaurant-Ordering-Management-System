@@ -120,6 +120,64 @@ public sealed class FrontCounterApiTests : IAsyncLifetime
         Assert.DoesNotContain(payload.Orders, order => order.OrderNumber == "API-THEIRS");
     }
 
+    private async Task<OrderSummary?> FindAtTillAsync()
+    {
+        var result = await _staff.GetFromJsonAsync<TakeawayPayload>("/api/staff/front-counter/takeaway");
+        return result!.Orders.SingleOrDefault(row => row.OrderNumber == "API-READY");
+    }
+
+    private Task<HttpResponseMessage> CompleteFromKitchenAsync() =>
+        _staff.PostAsJsonAsync($"/api/admin/orders/{_readyOrderId}/transitions", new { action = "Complete" });
+
+    [RequiresPostgresFact]
+    public async Task KeepsPickupAtTheTillUntilPaidEvenWhenCompletedFromTheKitchen()
+    {
+        var ready = await FindAtTillAsync();
+        Assert.DoesNotContain("Complete", ready!.AvailableActions);
+        Assert.Equal(HttpStatusCode.Conflict, (await CompleteFromKitchenAsync()).StatusCode);
+        Assert.Equal("Ready", (await FindAtTillAsync())!.Status);
+
+        (await _staff.PostAsJsonAsync($"/api/staff/front-counter/orders/{_readyOrderId}/record-payment",
+            CashPayment(20m))).EnsureSuccessStatusCode();
+        Assert.Contains("Complete", (await FindAtTillAsync())!.AvailableActions);
+        (await CompleteFromKitchenAsync()).EnsureSuccessStatusCode();
+        Assert.Null(await FindAtTillAsync());
+    }
+
+    [RequiresPostgresFact]
+    public async Task CannotSkipPaymentByCompletingPickupDirectlyFromPending()
+    {
+        await _api.UseDbAsync(async context =>
+        {
+            var order = await context.Orders.SingleAsync(o => o.Id == _readyOrderId);
+            order.Status = OrderStatus.Pending;
+            await context.SaveChangesAsync();
+        });
+        var pending = await FindAtTillAsync();
+        Assert.Contains("MarkReady", pending!.AvailableActions);
+        Assert.DoesNotContain("Complete", pending.AvailableActions);
+        Assert.Equal(HttpStatusCode.Conflict, (await CompleteFromKitchenAsync()).StatusCode);
+        Assert.Equal("Pending", (await FindAtTillAsync())!.Status);
+    }
+
+    [RequiresPostgresFact]
+    public async Task FinishedDineInRemainsCollectableUntilTheCustomerPays()
+    {
+        await _api.UseDbAsync(async context =>
+        {
+            var order = await context.Orders.SingleAsync(o => o.Id == _readyOrderId);
+            order.OrderType = OrderType.DineIn;
+            await context.SaveChangesAsync();
+        });
+        (await CompleteFromKitchenAsync()).EnsureSuccessStatusCode();
+        var owing = await FindAtTillAsync();
+        Assert.Equal("Completed", owing!.Status);
+        Assert.Equal("Unpaid", owing.PaymentStatus);
+        (await _staff.PostAsJsonAsync($"/api/staff/front-counter/orders/{_readyOrderId}/record-payment",
+            CashPayment(20m))).EnsureSuccessStatusCode();
+        Assert.Null(await FindAtTillAsync());
+    }
+
     // ---- what the endpoints refuse to be told --------------------------------------------------
 
     [RequiresPostgresFact]
@@ -286,6 +344,6 @@ public sealed class FrontCounterApiTests : IAsyncLifetime
     }
 
     private sealed record TakeawayPayload(List<OrderSummary> Orders);
-    private sealed record OrderSummary(string OrderNumber, string Status, string PaymentStatus);
+    private sealed record OrderSummary(string OrderNumber, string Status, string PaymentStatus, List<string> AvailableActions);
     private sealed record RecordPaymentPayload(OrderSummary Order, decimal AmountReceived, decimal ChangeDue);
 }

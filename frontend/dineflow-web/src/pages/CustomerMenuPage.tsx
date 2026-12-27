@@ -2,7 +2,7 @@ import '../styles/menu.css'
 import '../styles/dish.css'
 import { DishStock } from '@/components/ordering/DishStock'
 import { DishArtwork, RestaurantCover } from '@/components/ordering/MenuArtwork'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { NoteHealthInfoNotice } from '@/components/ordering/NoteHealthInfoNotice'
 import {
@@ -42,24 +42,20 @@ import { toast } from 'sonner'
 import {
   addCartItem,
   cartFromConflict,
-  checkoutCart,
   isTimeout,
   clearCartItems,
   deleteCartItem,
   getCart,
-  joinCart,
   updateCartItem,
   updateCartNote,
   type Cart,
   type CartItem,
-  type CheckoutCartResponse,
   type SubmittedOrder,
 } from '@/api/carts'
 import type { AuthUser } from '@/api/auth'
 import { cancelCustomerOrder, getGuestOrders, getMyOrders } from '@/api/auth'
 import { useAuth } from '@/auth/AuthContext'
 import { type CheckoutNavigationState } from '@/pages/CheckoutPage'
-import { LEGAL_VERSIONS } from '@/legal/legalConfig'
 import {
   getPublicRestaurantMenu,
   getPublicRestaurantMenuStock,
@@ -120,7 +116,7 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from '@/components/ui/tooltip'
-import { getStoredGuestOrders, rememberGuestOrder } from '@/lib/guestOrders'
+import { getStoredGuestOrders } from '@/lib/guestOrders'
 import { mergeMenuStock } from '@/lib/menuStockMerge'
 import { applyOptionAdjustment, describeOptionAdjustment } from '@/lib/menuOptionPricing'
 import {
@@ -141,20 +137,13 @@ import {
   parseCustomerMenuOrderType,
 } from '@/lib/customerMenuNavigation'
 import { cn } from '@/lib/utils'
-import { cartIdentityOf, cartSessionBelongsToSomeoneElse } from '@/lib/cartSessionIdentity'
-import { cartSessionIsGone } from '@/lib/cartSessionRecovery'
+import { cartIdentityOf } from '@/lib/cartSessionIdentity'
+import { cartOptionIds } from '@/lib/cartOptionIds'
+import { loadOrJoinCart, ownsCheckout, submitMenuCart, type MenuCartSession } from '@/lib/customerCartSession'
 import { findUnpaidOrderToPrompt, type UnpaidOrderPrompt } from '@/lib/unpaidOrderPrompt'
 import { copyOrderIntoCart, describeCopyFailure } from '@/lib/copyOrderToCart'
 import { UnpaidOrderDialog } from '@/components/ordering/UnpaidOrderDialog'
 import { orderNoteMaxLength, validateOrderNote } from '@/lib/cartNoteValidation'
-
-type StoredCartSession = {
-  cartId: string
-  participantToken: string
-  participantId: string
-  /** Who this token was issued to — a user id, or `guest`. See lib/cartSessionIdentity. */
-  identity: string
-}
 
 type CartViewer = Pick<AuthUser, 'fullName' | 'email' | 'avatarUrl' | 'roles'> | null
 
@@ -189,7 +178,6 @@ function showCartActivityBanner(actor: string, item: string, quantity: number) {
 }
 
 const itemAddedToastId = 'cart-item-added'
-const cartSessionPrefix = 'dineflow.customer-cart'
 const itemNoteMaxLength = 180
 
 type MenuFilter = 'available' | 'popular' | 'recommended' | 'vegetarian' | 'vegan' | 'glutenFree' | 'halal' | 'spicy'
@@ -489,6 +477,19 @@ export function CustomerMenuPage() {
     }
   }, [])
 
+  const resumeCheckout = useCallback((context: PublicOrderingContext, session: MenuCartSession) => {
+    if (!session.recoveredOrder) return false
+
+    toast.info('Your order was already placed', {
+      description: 'The last attempt went through even though the page did not say so.',
+    })
+    navigate('/checkout', {
+      state: buildCheckoutNavigation(context, session.cart, session.participantToken, session.recoveredOrder.order, qrToken),
+      replace: true,
+    })
+    return true
+  }, [navigate, qrToken])
+
   useEffect(() => {
     let cancelled = false
 
@@ -526,33 +527,8 @@ export function CustomerMenuPage() {
         }
 
         const orderType = restaurantId ? requestedOrderType! : 'DineIn'
-        const storageKeySuffix = restaurantId
-          ? `restaurant:${context.restaurant.id}:${orderType.toLowerCase()}`
-          : `table:${qrToken}`
-        const cartSession = await loadOrJoinCart(context, storageKeySuffix, orderType, cartIdentity)
-
-        // A checkout that was interrupted after the server committed it. The order exists; take the
-        // customer to it rather than showing them a menu they have already ordered from.
-        if (cartSession.recoveredOrder) {
-          rememberGuestOrder(
-            cartSession.recoveredOrder.order.id,
-            cartSession.recoveredOrder.guestAccessToken ?? null,
-          )
-          toast.info('Your order was already placed', {
-            description: 'The last attempt went through even though the page did not say so.',
-          })
-          navigate('/checkout', {
-            state: buildCheckoutNavigation(
-              { ...context, orderType },
-              cartSession.cart,
-              cartSession.participantToken,
-              cartSession.recoveredOrder.order,
-              qrToken,
-            ),
-            replace: true,
-          })
-          return
-        }
+        const cartSession = await loadOrJoinCart(context, orderType, cartIdentity, qrToken)
+        if (cancelled || resumeCheckout(context, cartSession)) return
 
         setState({
           status: 'ready',
@@ -583,7 +559,7 @@ export function CustomerMenuPage() {
     }
     // cartIdentity is a dependency on purpose: signing in or out has to rebuild the cart session,
     // not carry the previous person's participant into the new one.
-  }, [restaurantId, qrToken, requestedOrderType, retryKey, cartIdentity, navigate])
+  }, [restaurantId, qrToken, requestedOrderType, retryKey, cartIdentity, resumeCheckout])
 
   useEffect(() => {
     latestCartRef.current = state.status === 'ready' ? state.cart : null
@@ -954,14 +930,8 @@ export function CustomerMenuPage() {
 
     setSelectingOrderType(true)
     try {
-      const cartSession = await loadOrJoinCart(
-        state.context,
-        `restaurant:${state.context.restaurant.id}:${orderType.toLowerCase()}`,
-        orderType,
-        // Without this the session is stored owning nobody, and the next load discards it as
-        // somebody else's and joins a fresh, empty cart.
-        cartIdentity,
-      )
+      const cartSession = await loadOrJoinCart(state.context, orderType, cartIdentity)
+      if (resumeCheckout(state.context, cartSession)) return
       setState({
         status: 'ready',
         context: { ...state.context, orderType },
@@ -995,14 +965,8 @@ export function CustomerMenuPage() {
 
     setSelectingOrderType(true)
     try {
-      const cartSession = await loadOrJoinCart(
-        state.context,
-        `restaurant:${state.context.restaurant.id}:${orderType.toLowerCase()}`,
-        orderType,
-        // Without this the session is stored owning nobody, and the next load discards it as
-        // somebody else's and joins a fresh, empty cart.
-        cartIdentity,
-      )
+      const cartSession = await loadOrJoinCart(state.context, orderType, cartIdentity)
+      if (resumeCheckout(state.context, cartSession)) return
       latestCartRef.current = cartSession.cart
       setCartOpen(false)
       setState({
@@ -1214,7 +1178,7 @@ export function CustomerMenuPage() {
     setSelectedItem(menuItem)
     setSelectedItemQuantity(item.quantity)
     setSelectedItemNote(item.note ?? '')
-    setSelectedOptionIds(getCartItemSelectedOptionIds(item))
+    setSelectedOptionIds(cartOptionIds(item.selectedOptions))
   }
 
   const addItem = async (item: PublicMenuItem, quantity = 1, note = '', optionIds: string[] = []) => {
@@ -1389,7 +1353,7 @@ export function CustomerMenuPage() {
     }
 
     const nextOptionIds = setOptionQuantity(
-      getCartItemSelectedOptionIds(item),
+      cartOptionIds(item.selectedOptions),
       group,
       option,
       nextQuantity,
@@ -1492,13 +1456,14 @@ export function CustomerMenuPage() {
 
     setCheckingOut(true)
     try {
-      const result = await checkoutCart(cart.id, participantToken, {
-        acceptedCustomerTermsVersion: LEGAL_VERSIONS.customerTerms,
-        acknowledgedPrivacyPolicyVersion: LEGAL_VERSIONS.privacyPolicy,
-        acknowledgedAllergenNoticeVersion: LEGAL_VERSIONS.allergenNotice,
-      })
-      // Only chance to capture the token; it is never returned again.
-      rememberGuestOrder(result.order.id, result.guestAccessToken ?? null)
+      const result = await submitMenuCart(cart, participantToken, qrToken)
+      if (!ownsCheckout(result, cartIdentity)) {
+        setCheckingOut(false)
+        setState((current) => current.status === 'ready' && current.cart.id === cart.id
+          ? { ...current, cart: { ...current.cart, status: 'Submitted' } }
+          : current)
+        return
+      }
       navigate('/checkout', {
         state: buildCheckoutNavigation(context, cart, participantToken, result.order, qrToken),
       })
@@ -1715,6 +1680,10 @@ export function CustomerMenuPage() {
         onClearCart={clearCart}
         onOrderNoteSave={saveCartNote}
         onCheckout={() => void handleCheckout()}
+        onNewOrder={() => {
+          setCartOpen(false)
+          setRetryKey((key) => key + 1)
+        }}
       />
 
       <ItemDetailOverlay
@@ -1774,106 +1743,6 @@ function buildCheckoutNavigation(
     returnPath: qrToken
       ? `/table/${encodeURIComponent(qrToken)}`
       : buildRestaurantMenuPath(context.restaurant.id, cart.orderType),
-  }
-}
-
-async function loadOrJoinCart(
-  context: PublicOrderingContext,
-  storageKeySuffix: string,
-  orderType: 'DineIn' | 'Takeaway',
-  identity: string,
-): Promise<{
-  cart: Cart
-  participantToken: string
-  participantId: string
-  /**
-   * The order a previous checkout placed, when this cart turns out to have already produced one.
-   *
-   * <p>
-   * Set only on recovery. Its presence means the customer should be taken to their order rather
-   * than shown a menu, because the thing they were trying to do already happened.
-   * </p>
-   */
-  recoveredOrder?: CheckoutCartResponse
-}> {
-  if (!context.restaurant.isOrderingAvailable) {
-    throw new Error(context.restaurant.orderingStatusMessage)
-  }
-
-  const storageKey = `${cartSessionPrefix}.${storageKeySuffix}`
-  const stored = readStoredCartSession(storageKey)
-
-  // Signing in or out makes the stored token somebody else's. Reusing it is what attributed a
-  // guest's order to the account that had been signed in a moment earlier.
-  if (stored && cartSessionBelongsToSomeoneElse(stored.identity, identity)) {
-    sessionStorage.removeItem(storageKey)
-  } else if (stored) {
-    try {
-      const cart = await getCart(stored.cartId, stored.participantToken)
-
-      if (cart.status === 'Active') {
-        return {
-          cart,
-          participantToken: stored.participantToken,
-          participantId: stored.participantId,
-        }
-      }
-
-      // The cart already produced an order. That happens when a checkout was interrupted after the
-      // server had committed it — the answer never arrived, and the customer reloaded instead of
-      // pressing the button again.
-      //
-      // Falling through here started a fresh, empty cart and left that order in the kitchen with
-      // nobody able to see it: no order number on screen, no way back to it, and twenty minutes
-      // later the sweeper cancelled it. Submitting again is how the server hands the order back —
-      // one cart can only ever produce one — so ask for it rather than pretending it is not there.
-      if (cart.status === 'Submitted') {
-        const recoveredOrder = await checkoutCart(cart.id, stored.participantToken, {
-          acceptedCustomerTermsVersion: LEGAL_VERSIONS.customerTerms,
-          acknowledgedPrivacyPolicyVersion: LEGAL_VERSIONS.privacyPolicy,
-          acknowledgedAllergenNoticeVersion: LEGAL_VERSIONS.allergenNotice,
-        })
-
-        return {
-          cart,
-          participantToken: stored.participantToken,
-          participantId: stored.participantId,
-          recoveredOrder,
-        }
-      }
-    } catch (error) {
-      // A restarting backend is not a deleted cart. Discarding the token on any failure is what
-      // replaced a customer's full cart with an empty one and stranded the original in the
-      // database, so a temporary failure is raised instead — the page offers a retry, and the
-      // token is still here when the server comes back.
-      if (!cartSessionIsGone(error)) {
-        throw error
-      }
-
-      sessionStorage.removeItem(storageKey)
-    }
-  }
-
-  const joined = await joinCart(
-    context.table
-      ? { tableQrToken: context.menuEntryUrl.replace('/table/', '') }
-      : { restaurantId: context.restaurant.id, orderType },
-  )
-
-  sessionStorage.setItem(
-    storageKey,
-    JSON.stringify({
-      cartId: joined.cart.id,
-      participantToken: joined.participantToken,
-      participantId: joined.participantId,
-      identity,
-    } satisfies StoredCartSession),
-  )
-
-  return {
-    cart: joined.cart,
-    participantToken: joined.participantToken,
-    participantId: joined.participantId,
   }
 }
 
@@ -2025,31 +1894,6 @@ function RestaurantOperatingStatusButton({ restaurant }: { restaurant: PublicOrd
   )
 }
 
-function readStoredCartSession(storageKey: string) {
-  try {
-    const rawValue = sessionStorage.getItem(storageKey)
-
-    if (!rawValue) {
-      return null
-    }
-
-    const parsed = JSON.parse(rawValue) as Partial<StoredCartSession>
-
-    if (!parsed.cartId || !parsed.participantToken || !parsed.participantId || !parsed.identity) {
-      return null
-    }
-
-    return {
-      cartId: parsed.cartId,
-      participantToken: parsed.participantToken,
-      participantId: parsed.participantId,
-      identity: parsed.identity,
-    }
-  } catch {
-    return null
-  }
-}
-
 function detectCartAddition(previousCart: Cart, nextCart: Cart) {
   const previousQuantities = new Map<string, number>()
 
@@ -2078,16 +1922,6 @@ function getCartItemKey(item: CartItem) {
     .join(',')
 
   return `${item.menuItemId}:${optionKey}:${item.note ?? ''}`
-}
-
-function getCartItemSelectedOptionIds(item: CartItem) {
-  return item.selectedOptions.flatMap((option) => {
-    if (!option.menuItemOptionId) {
-      return []
-    }
-
-    return Array.from({ length: option.quantity ?? 1 }, () => option.menuItemOptionId!)
-  })
 }
 
 function findPublicMenuOption(menuItem: PublicMenuItem | null, optionId: string | null) {
@@ -2938,6 +2772,7 @@ export function CartSummaryBar({
   onClearCart,
   onOrderNoteSave,
   onCheckout,
+  onNewOrder,
 }: {
   cart: Cart
   currencyFormatter: Intl.NumberFormat
@@ -2960,6 +2795,7 @@ export function CartSummaryBar({
   onClearCart: () => Promise<void> | void
   onOrderNoteSave: (note: string) => Promise<void> | void
   onCheckout: () => void
+  onNewOrder: () => void
 }) {
   // Let the dialog generate its own title ID for aria-labelledby.
   const cartHeadingRef = useRef<HTMLHeadingElement>(null)
@@ -2969,6 +2805,9 @@ export function CartSummaryBar({
   const unorderableItems = cart.items.filter((item) => item.isOrderable === false)
   const hasUnorderableItems = unorderableItems.length > 0
   const isReadOnly = cart.status !== 'Active'
+  const isSubmitted = cart.status === 'Submitted'
+  const busy = isCheckingOut || isClearingCart || isSavingNote
+  const cannotCheckout = !hasItems || isReadOnly || hasUnorderableItems
   const [orderNoteHasUnsavedChanges, setOrderNoteHasUnsavedChanges] = useState(false)
   const [unsavedNoteDialogOpen, setUnsavedNoteDialogOpen] = useState(false)
   /**
@@ -3033,9 +2872,9 @@ export function CartSummaryBar({
       {hasItems && (
         <div className="cart-dock cart-dock-trigger">
           <DialogTrigger asChild>
-            <Button type="button" aria-label="Open cart" className="cart-dock-toggle w-full">
-              <ShoppingBag />
-              View cart
+            <Button type="button" aria-label={isSubmitted ? 'View submitted order' : 'Open cart'} className="cart-dock-toggle w-full">
+              {isSubmitted ? <Check /> : <ShoppingBag />}
+              {isSubmitted ? 'Order submitted' : 'View cart'}
               <span>{cart.itemCount}</span>
               <PriceText value={cart.total} currencyFormatter={currencyFormatter} variant="bar" className="ml-auto" />
               <ChevronUp />
@@ -3079,9 +2918,9 @@ export function CartSummaryBar({
                   <div className="min-w-0 space-y-1">
                     <DialogTitle ref={cartHeadingRef} tabIndex={-1} className="flex items-center gap-2 font-serif text-2xl tracking-tight outline-none">
                       <span className="flex size-9 items-center justify-center rounded-full border bg-muted text-foreground">
-                        <ShoppingBag className="size-5" />
+                        {isSubmitted ? <Check className="size-5" /> : <ShoppingBag className="size-5" />}
                       </span>
-                      Cart
+                      {isSubmitted ? 'Order submitted' : 'Cart'}
                     </DialogTitle>
                     <DialogDescription>
                       {hasItems
@@ -3198,13 +3037,13 @@ export function CartSummaryBar({
                 <PriceText value={cart.total} currencyFormatter={currencyFormatter} variant="total" />
               </div>
 
-              {isReadOnly ? (
+              {isReadOnly && !isSubmitted ? (
                 <p className="rounded-md border bg-muted/40 px-3 py-2 text-sm text-muted-foreground">
                   This cart is no longer editable.
                 </p>
               ) : null}
 
-              {hasUnorderableItems ? (
+              {!isReadOnly && hasUnorderableItems ? (
                 <div className="flex gap-2 rounded-xl border border-amber-300/70 bg-amber-50 p-3 text-sm text-amber-950">
                   <ShieldAlert className="mt-0.5 size-4 shrink-0" />
                   <div>
@@ -3228,22 +3067,24 @@ export function CartSummaryBar({
               <Button
                 type="button"
                 className="min-h-12 w-full rounded-xl text-base whitespace-normal"
-                disabled={!hasItems || isReadOnly || isCheckingOut || isClearingCart || isSavingNote || hasUnorderableItems}
-                onClick={requestCheckout}
+                disabled={busy || (!isSubmitted && cannotCheckout)}
+                onClick={isSubmitted ? onNewOrder : requestCheckout}
               >
                 {isCheckingOut ? (
                   <Loader2 className="size-4 animate-spin" />
                 ) : (
                   <ArrowRight className="size-4" />
                 )}
-                {isCheckingOut ? 'Starting checkout…' : 'Go to checkout'}
+                {isCheckingOut ? 'Starting checkout…' : isSubmitted ? 'Return to menu' : 'Go to checkout'}
               </Button>
 
               {/* Consent rides on the checkout action itself; the accepted versions are still
                   recorded against the order. */}
-              <p className="text-center text-xs leading-5 text-muted-foreground">
-                Placing this order means you accept the <Link to="/terms/customer" target="_blank" className="underline">Customer Terms</Link> and acknowledge the <Link to="/privacy" target="_blank" className="underline">Privacy Policy</Link> and <Link to="/allergen-information" target="_blank" className="underline">allergen notice</Link>.
-              </p>
+              {!isReadOnly && (
+                <p className="text-center text-xs leading-5 text-muted-foreground">
+                  Placing this order means you accept the <Link to="/terms/customer" target="_blank" className="underline">Customer Terms</Link> and acknowledge the <Link to="/privacy" target="_blank" className="underline">Privacy Policy</Link> and <Link to="/allergen-information" target="_blank" className="underline">allergen notice</Link>.
+                </p>
+              )}
 
               <AlertDialog open={unsavedNoteDialogOpen} onOpenChange={setUnsavedNoteDialogOpen}>
                 <AlertDialogContent size="sm">
@@ -3612,7 +3453,7 @@ function CartSummaryLine({
             <div className="mt-2 flex min-w-0 flex-wrap gap-1.5" aria-label="Selected options">
               {item.selectedOptions.map((cartOption) => {
                 const optionDefinition = findPublicMenuOption(menuItem, cartOption.menuItemOptionId)
-                const selectedOptionIds = getCartItemSelectedOptionIds(item)
+                const selectedOptionIds = cartOptionIds(item.selectedOptions)
                 const selectedInGroup = optionDefinition
                   ? getSelectedCountInGroup(selectedOptionIds, optionDefinition.group)
                   : 0
@@ -3748,59 +3589,61 @@ function CartSummaryLine({
         />
       </div>
 
-      <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-1 rounded-full border bg-muted/20 p-1">
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon"
-            aria-label={`Decrease ${item.name} quantity`}
-            className="size-8"
-            disabled={isReadOnly || isUpdating || item.quantity <= 1}
-            onClick={() => void onQuantityChange(item, item.quantity - 1)}
-          >
-            <Minus className="size-4" />
-          </Button>
-          <span className="w-8 text-center text-sm font-semibold">{item.quantity}</span>
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon"
-            aria-label={`Increase ${item.name} quantity`}
-            className="size-8"
-            disabled={isReadOnly || isUpdating}
-            onClick={() => void onQuantityChange(item, item.quantity + 1)}
-          >
-            {isUpdating ? <Loader2 className="size-4 animate-spin" /> : <Plus className="size-4" />}
-          </Button>
-        </div>
+      {!isReadOnly && (
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-1 rounded-full border bg-muted/20 p-1">
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              aria-label={`Decrease ${item.name} quantity`}
+              className="size-8"
+              disabled={isUpdating || item.quantity <= 1}
+              onClick={() => void onQuantityChange(item, item.quantity - 1)}
+            >
+              <Minus className="size-4" />
+            </Button>
+            <span className="w-8 text-center text-sm font-semibold">{item.quantity}</span>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              aria-label={`Increase ${item.name} quantity`}
+              className="size-8"
+              disabled={isUpdating}
+              onClick={() => void onQuantityChange(item, item.quantity + 1)}
+            >
+              {isUpdating ? <Loader2 className="size-4 animate-spin" /> : <Plus className="size-4" />}
+            </Button>
+          </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            className="h-9 rounded-full"
-            disabled={isReadOnly || isUpdating || !menuItem}
-            onClick={() => onModifyItem(item)}
-          >
-            <Pencil className="size-4" />
-            Modify
-          </Button>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="h-9 rounded-full"
+              disabled={isUpdating || !menuItem}
+              onClick={() => onModifyItem(item)}
+            >
+              <Pencil className="size-4" />
+              Modify
+            </Button>
 
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            className="h-9 rounded-full text-destructive hover:bg-destructive/10 hover:text-destructive"
-            disabled={isReadOnly || isUpdating}
-            onClick={() => void onRemoveItem(item)}
-          >
-            {isUpdating ? <Loader2 className="size-4 animate-spin" /> : <Trash2 className="size-4" />}
-            Remove
-          </Button>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="h-9 rounded-full text-destructive hover:bg-destructive/10 hover:text-destructive"
+              disabled={isUpdating}
+              onClick={() => void onRemoveItem(item)}
+            >
+              {isUpdating ? <Loader2 className="size-4 animate-spin" /> : <Trash2 className="size-4" />}
+              Remove
+            </Button>
+          </div>
         </div>
-      </div>
+      )}
     </div>
   )
 }

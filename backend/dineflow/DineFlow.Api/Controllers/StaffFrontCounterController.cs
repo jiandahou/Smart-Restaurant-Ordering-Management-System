@@ -35,6 +35,10 @@ public sealed class StaffFrontCounterController(
         OrderStatus.Ready
     ];
 
+    private static readonly PaymentStatus[] CounterDueStatuses = Enum.GetValues<PaymentStatus>()
+        .Where(status => OrderPaymentEligibility.IsCounterPaymentDue(PaymentMethod.PayAtCounter, status))
+        .ToArray();
+
     [HttpGet("takeaway")]
     public async Task<ActionResult<FrontCounterTakeawayResponse>> GetTakeawayOrders(
         [FromQuery] FrontCounterListRequest request,
@@ -67,7 +71,10 @@ public sealed class StaffFrontCounterController(
             .Include(order => order.Table)
             .Where(order =>
                 order.RestaurantId == restaurantId &&
-                ActiveOrderStatuses.Contains(order.Status));
+                (ActiveOrderStatuses.Contains(order.Status) ||
+                 // Guests can pay after dining, and a voided tender can put a finished order back on the till.
+                 (order.Status == OrderStatus.Completed && order.PaymentMethod == PaymentMethod.PayAtCounter &&
+                  CounterDueStatuses.Contains(order.PaymentStatus))));
 
         query = ApplyOrderSearch(query, request.Search);
 

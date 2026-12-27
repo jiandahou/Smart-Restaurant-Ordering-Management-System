@@ -3166,6 +3166,12 @@
   overflow-wrap: anywhere;
 }
 
+.admin-billing .restaurant-combobox-trigger {
+  width: min(100%, 19rem);
+  min-height: 2.625rem;
+  color: var(--primary);
+}
+
 .privacy-workspace > [data-slot='card'],
 .admin-billing > [data-slot='card'] {
   padding: clamp(1.125rem, 2.5vw, 2rem);
