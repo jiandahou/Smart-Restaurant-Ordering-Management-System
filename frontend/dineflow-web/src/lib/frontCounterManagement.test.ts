@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest'
-import type { AdminOrder } from '@/api/auth'
+import type { AdminOrder, AdminOrderPayment, FrontCounterTableDetail } from '@/api/auth'
+import { buildPickupDateGroups } from './frontCounterPickup'
+import { buildReceipt } from './frontCounterReceipt'
+import { billStillMatches, orderStillMatches, sameTableBalance, settlementAmounts } from './frontCounterSettlement'
 import {
   getFrontCounterAmountDue,
   canSwitchToCounterPayment,
@@ -230,5 +233,90 @@ describe('rescuing an order whose online payment never happened', () => {
 
     expect(getTableSettlementBlockReason({ activeSessionId: 'session-1', activeOrders: [stuck] }))
       .toMatch(/cannot reach Ready/i)
+  })
+})
+
+describe('the pickup queue', () => {
+  it('keeps the same number on different dates apart and puts ready orders first', () => {
+    const orders = [
+      order({ id: 'older', pickupDate: '2026-07-28' }),
+      order({ id: 'soon', pickupNumber: 2, status: 'Preparing' }),
+      order({ id: 'next', pickupDate: '2026-07-30' }),
+      order({ id: 'today' }),
+      order({ id: 'first', pickupNumber: 3 }),
+    ]
+    const groups = buildPickupDateGroups(orders, '2026-07-29')
+    expect(groups.map((group) => group.kind)).toEqual(['today', 'upcoming', 'carried-over'])
+    expect(groups.map((group) => group.orders.map((o) => o.id))).toEqual([
+      ['first', 'today', 'soon'], ['next'], ['older'],
+    ])
+  })
+})
+
+describe('a bill open on the till', () => {
+  const current = order({ totalAmount: 21.4 })
+  const pending = { kind: 'order', order: current, action: 'payAndComplete' } as const
+  const table = {
+    restaurantId: 'restaurant-1', tableId: 't1', activeSessionId: 's1', currency: 'AUD',
+    totalAmount: 46.79, amountDue: 21.4, activeOrders: [
+      current, order({ id: 'paid', paymentStatus: 'Paid', totalAmount: 25.39 }),
+    ],
+  } as FrontCounterTableDetail
+
+  it('takes only the outstanding balance and calculates change in cents', () => {
+    const bill = { kind: 'table', table } as const
+    expect(settlementAmounts(bill, 'Cash', '50')).toMatchObject({
+      total: 46.79, due: 21.4, received: 50, change: 28.6, notice: null,
+    })
+    expect(settlementAmounts(bill, 'Card', '50')).toMatchObject({ received: 21.4, change: 0 })
+    expect(settlementAmounts(bill, 'Cash', '')).toMatchObject({ received: null, change: null })
+    expect(settlementAmounts(bill, 'Cash', '21.405')).toMatchObject({ received: null, change: null })
+    expect(settlementAmounts(bill, 'Cash', '21.39').notice).toMatch(/at least/)
+  })
+
+  it('stops an order confirmation if another operator changes or removes the bill', () => {
+    expect(orderStillMatches(pending, { ...current })).toBe(true)
+    expect(orderStillMatches(pending)).toBe(false)
+    expect(orderStillMatches(pending, { ...current, status: 'Completed' })).toBe(false)
+    expect(orderStillMatches(pending, { ...current, paymentStatus: 'Paid' })).toBe(false)
+    expect(orderStillMatches(pending, { ...current, totalAmount: 21.41 })).toBe(false)
+    expect(orderStillMatches(pending, { ...current, tableSessionId: 'moved' })).toBe(false)
+  })
+
+  it('accepts a reordered table but detects a new session or different orders with the same total', () => {
+    const reversed = { ...table, activeOrders: [...table.activeOrders].reverse() }
+    expect(billStillMatches(table, reversed)).toBe(true)
+    expect(billStillMatches(table, { ...table, activeSessionId: 's2' })).toBe(false)
+    expect(billStillMatches(table, { ...table, amountDue: 0 })).toBe(false)
+    expect(billStillMatches(table, { ...table, activeOrders: [...table.activeOrders, order()] })).toBe(false)
+    expect(sameTableBalance(table, { ...table, activeOrders: [
+      { ...current, id: 'replacement' }, table.activeOrders[1],
+    ] })).toBe(false)
+  })
+
+  it('leaves a paid pickup at zero even when retrying from a cash confirmation', () => {
+    const retry = {
+      ...pending, order: { ...current, paymentStatus: 'Paid' }, action: 'complete',
+      taken: { tender: 'Cash', amountReceived: 50, changeDue: 28.6 },
+    } as const
+    expect(settlementAmounts(retry, 'Cash', '50')).toMatchObject({ due: 0, received: 0 })
+    expect(orderStillMatches(retry, current)).toBe(true)
+    expect(orderStillMatches(retry, { ...current, paymentStatus: 'Refunded' })).toBe(false)
+  })
+})
+
+describe('counter receipt reprints', () => {
+  it.each([
+    ['PartiallyRefunded', 1050, 'Partially refunded', '$13.50'],
+    ['Refunded', 2400, 'Refunded', '$0.00'],
+  ] as const)('shows the remaining net payment for %s without making it payable again', (status, cents, label, net) => {
+    const latestPayment = { status, refundedAmountCents: cents } as AdminOrderPayment
+    const receipt = buildReceipt({
+      kind: 'order', order: order({ paymentStatus: status, latestPayment, tableNumber: 'P2' }), requestedAt: 0,
+    }, new Date())
+    expect(receipt.code).toBe('P2-042')
+    expect(receipt.amountDue).toBe(0)
+    expect(receipt.meta).toContainEqual({ label: 'Payment', value: label })
+    expect(receipt.meta).toContainEqual({ label: 'Net paid', value: net })
   })
 })

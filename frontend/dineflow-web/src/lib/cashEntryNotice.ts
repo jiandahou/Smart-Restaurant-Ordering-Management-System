@@ -37,6 +37,14 @@ export function maximumChangeFor(amountDue: number): number {
   return Math.max(MAXIMUM_CHANGE_DUE, amountDue)
 }
 
+/** Validate the entire entry so typing 25e2 or pasting 25.095 cannot silently change the tender. */
+export function parseCashReceived(value: string) {
+  const entered = value.trim()
+  if (!/^(?:\d+(?:\.\d{0,2})?|\.\d{1,2})$/.test(entered)) return null
+  const amount = Number(entered)
+  return Number.isSafeInteger(Math.round(amount * 100)) ? amount : null
+}
+
 export function getCashEntryNotice(
   cashReceived: string,
   amountDue: number,
@@ -51,8 +59,8 @@ export function getCashEntryNotice(
     return null
   }
 
-  const parsed = Number.parseFloat(entered)
-  if (!Number.isFinite(parsed)) {
+  const parsed = parseCashReceived(entered)
+  if (parsed === null) {
     return 'Enter the cash amount as a number.'
   }
 
@@ -61,7 +69,7 @@ export function getCashEntryNotice(
   }
 
   const maximumChange = maximumChangeFor(amountDue)
-  if (parsed - amountDue > maximumChange) {
+  if (Math.round(parsed * 100) - Math.round(amountDue * 100) > Math.round(maximumChange * 100)) {
     return `That would give back ${formatAmount(parsed - amountDue)} in change. `
       + `Check the amount — this order can give back at most ${formatAmount(maximumChange)}.`
   }

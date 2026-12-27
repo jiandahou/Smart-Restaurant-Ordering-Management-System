@@ -15,7 +15,9 @@ import { Textarea } from '../ui/textarea'
 import { parseRefundAmountCents } from './refundAmount'
 import { canConfirmRefundApproval } from './refundApproval'
 import { approvalKey, approvalLabel, sumPerItemApproval } from './perItemApproval'
+import { formatMoney } from '@/lib/formatMoney'
 import { ProviderIdentifier } from '@/components/orders/ProviderIdentifier'
+import '@/styles/order-decisions.css'
 
 /**
  * How much of a refund request staff are approving.
@@ -28,11 +30,15 @@ import { ProviderIdentifier } from '@/components/orders/ProviderIdentifier'
  */
 export type RefundMode = 'full' | 'partial' | 'items'
 
-function formatPaymentAmount(amountCents: number, currencyCode?: string | null) {
-  return new Intl.NumberFormat('en-AU', {
-    style: 'currency',
-    currency: (currencyCode || 'AUD').toUpperCase(),
-  }).format(amountCents / 100)
+const approvalModes = [
+  { value: 'full', label: 'Full amount' },
+  { value: 'partial', label: 'Partial amount' },
+  { value: 'items', label: 'By item' },
+] as const
+
+function validAmount(value: string, maximum: number, minimum: number) {
+  const cents = parseRefundAmountCents(value)
+  return cents !== null && cents >= minimum && cents <= maximum && Number(value) === cents / 100
 }
 
 export function ApproveRefundRequestDialog({
@@ -50,6 +56,7 @@ export function ApproveRefundRequestDialog({
   onItemAmountChange,
   onConfirmationChange,
   onOpenChange,
+  onCloseAutoFocus,
   onConfirm,
 }: {
   request: AdminRefundRequest | null
@@ -63,189 +70,160 @@ export function ApproveRefundRequestDialog({
   onNoteChange: (value: string) => void
   onModeChange: (mode: RefundMode) => void
   onAmountChange: (value: string) => void
-  onItemAmountChange: (orderItemId: string, value: string) => void
+  onItemAmountChange: (key: string, value: string) => void
   onConfirmationChange: (value: string) => void
   onOpenChange: (open: boolean) => void
+  onCloseAutoFocus?: (event: Event) => void
   onConfirm: () => void
 }) {
   const isLive = environmentMode === 'Live'
-  const ceilingAmountCents = request
-    ? Math.min(request.requestedAmountCents, request.refundableAmountCents)
-    : 0
-  const perItemTotalCents = sumPerItemApproval(request?.items ?? [], itemAmounts)
-  const confirmAmountCents = mode === 'full'
-    ? ceilingAmountCents
+  const ceiling = request ? Math.min(request.requestedAmountCents, request.refundableAmountCents) : 0
+  const total = mode === 'full'
+    ? request?.requestedAmountCents ?? 0
     : mode === 'items'
-      ? perItemTotalCents
+      ? sumPerItemApproval(request?.items ?? [], itemAmounts)
       : parseRefundAmountCents(amount)
-  const canConfirm = canConfirmRefundApproval(request, environmentMode, confirmation, confirmAmountCents)
+  const money = (cents: number) => formatMoney(cents / 100, request?.currency)
+  const invalidItem = (key: string, maximum: number) => {
+    const value = itemAmounts[key]
+    return !!value && !validAmount(value, maximum, 0)
+  }
+  const invalid = mode === 'items'
+    ? request?.items.some((item) => invalidItem(approvalKey(item), item.amountCents))
+    : mode === 'partial' && !validAmount(amount, ceiling, 1)
+  const validTotal = total !== null && total > 0 && total <= ceiling && !invalid
+  const canConfirm = validTotal && canConfirmRefundApproval(request, environmentMode, confirmation, total)
 
   return (
     <Dialog open={request !== null} onOpenChange={onOpenChange}>
-      <DialogContent className="refund-approval-dialog">
+      <DialogContent className="order-decision ledger-approval" showCloseButton={!submitting} onCloseAutoFocus={onCloseAutoFocus}>
         <DialogHeader>
-          <div className="refund-approval-title-row">
-            <DialogTitle>Approve refund</DialogTitle>
-            <Badge
-              variant={isLive ? 'destructive' : 'outline'}
-              className={environmentMode === 'Test' ? 'payment-environment-test' : undefined}
-            >
-              Stripe {environmentMode ?? 'Checking'}
-            </Badge>
-          </div>
-          <DialogDescription>
-            This sends the refund to Stripe immediately. A successful refund cannot be undone.
-          </DialogDescription>
+          <DialogTitle><ShieldCheck />Approve refund</DialogTitle>
+          <DialogDescription>{request?.orderNumber} · {request?.restaurantName || 'Unknown restaurant'}</DialogDescription>
         </DialogHeader>
 
         {request && (
-          <div className="refund-approval-content">
-            <div className="refund-approval-warning" role="alert">
-              <AlertTriangle size={18} />
-              <div>
-                <strong>Up to {formatPaymentAmount(request.requestedAmountCents, request.currency)}</strong>
-                <span>was requested for {request.orderNumber}.</span>
-              </div>
+          <>
+            <div className="order-decision-balance">
+              <div>Requested<strong>{money(request.requestedAmountCents)}</strong></div>
+              <div>Refundable<strong>{money(request.refundableAmountCents)}</strong></div>
+              <Badge variant={isLive ? 'destructive' : 'outline'} data-environment={environmentMode}>
+                Stripe {environmentMode ?? 'Checking'}
+              </Badge>
+              <p><b>{request.customerName || request.customerEmail || 'Guest'}</b> · {request.reason || 'No customer reason provided'}</p>
             </div>
 
-            {request.items.length > 0 && mode !== 'items' && (
-              <dl className="refund-approval-item-list">
-                {request.items.map((item, index) => (
-                  <div key={`${approvalKey(item)}-${index}`}>
-                    <dt>{approvalLabel(item)} × {item.quantity}</dt>
-                    <dd>{formatPaymentAmount(item.amountCents, request.currency)}</dd>
-                  </div>
+            <div className="ledger-approval-lines">
+              <div className="order-refund-mode" role="group" aria-label="Approval amount">
+                {approvalModes.map(({ value, label }) => (
+                  (value !== 'items' || request.items.length > 0) && (
+                    <Button
+                      key={value}
+                      type="button"
+                      size="sm"
+                      variant={mode === value ? 'default' : 'outline'}
+                      aria-pressed={mode === value}
+                      disabled={submitting || (value === 'full' && request.requestedAmountCents > ceiling)}
+                      onClick={() => onModeChange(value)}
+                    >
+                      {label}
+                    </Button>
+                  )
                 ))}
-              </dl>
-            )}
-
-            <div className="space-y-2">
-              <div className="flex gap-2">
-                <Button
-                  type="button"
-                  size="sm"
-                  variant={mode === 'full' ? 'default' : 'outline'}
-                  aria-pressed={mode === 'full'}
-                  disabled={submitting}
-                  onClick={() => onModeChange('full')}
-                >
-                  Refund full amount
-                </Button>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant={mode === 'partial' ? 'default' : 'outline'}
-                  aria-pressed={mode === 'partial'}
-                  disabled={submitting}
-                  onClick={() => onModeChange('partial')}
-                >
-                  Refund partial amount
-                </Button>
-                {request.items.length > 0 ? (
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant={mode === 'items' ? 'default' : 'outline'}
-                    aria-pressed={mode === 'items'}
-                    disabled={submitting}
-                    onClick={() => onModeChange('items')}
-                  >
-                    Choose per item
-                  </Button>
-                ) : null}
               </div>
-              {mode === 'items' ? (
-                <div className="refund-approval-item-amounts">
-                  <p className="text-xs text-muted-foreground">
-                    Set what each item is being refunded. Leave one at zero to refund nothing for it.
-                  </p>
-                  {request.items.map((item) => (
-                    <div key={approvalKey(item)} className="space-y-1">
-                      <label className="text-sm font-semibold" htmlFor={`refund-item-${approvalKey(item)}`}>
-                        {approvalLabel(item)} × {item.quantity}
-                      </label>
-                      <Input
-                        id={`refund-item-${approvalKey(item)}`}
-                        type="number"
-                        min="0"
-                        // Approving more than was asked for refunds something nobody claimed. The
-                        // server refuses it; saying so here saves a round trip that can only fail.
-                        max={item.amountCents / 100}
-                        step="0.01"
-                        inputMode="decimal"
-                        value={itemAmounts[approvalKey(item)] ?? ''}
-                        onChange={(event) => onItemAmountChange(approvalKey(item), event.target.value)}
-                        disabled={submitting}
-                      />
-                      <p className="text-xs text-muted-foreground">
-                        Customer asked for {formatPaymentAmount(item.amountCents, request.currency)}.
-                      </p>
-                    </div>
-                  ))}
-                  <p className="text-sm font-semibold">
-                    Approving {formatPaymentAmount(perItemTotalCents, request.currency)} in total.
-                  </p>
-                </div>
-              ) : null}
-              {mode === 'partial' ? (
-                <div className="space-y-1">
-                  <label className="text-sm font-semibold" htmlFor="refund-approval-amount">Refund amount</label>
+              {mode === 'items' && <p className="order-decision-help">Leave an item blank or enter zero to skip it.</p>}
+              {request.items.map((item) => {
+                const key = approvalKey(item)
+                const id = `refund-item-${key}`
+                const name = `${approvalLabel(item)} × ${item.quantity}`
+                const error = invalidItem(key, item.amountCents)
+                return (
+                  <div className="ledger-approval-line" key={key}>
+                    {mode === 'items' ? (
+                      <>
+                        <div>
+                          <label htmlFor={id}>{name}</label>
+                          <p id={`${id}-limit`} role={error ? 'alert' : undefined} className="order-decision-help">
+                            {error ? 'Enter up to' : 'Requested'} {money(item.amountCents)}
+                          </p>
+                        </div>
+                        <Input
+                          id={id}
+                          aria-describedby={`${id}-limit`}
+                          aria-invalid={error}
+                          type="number"
+                          min="0"
+                          max={item.amountCents / 100}
+                          step="0.01"
+                          inputMode="decimal"
+                          value={itemAmounts[key] ?? ''}
+                          onChange={(event) => onItemAmountChange(key, event.target.value)}
+                          disabled={submitting}
+                        />
+                      </>
+                    ) : <><span>{name}</span><strong>{money(item.amountCents)}</strong></>}
+                  </div>
+                )
+              })}
+              {mode === 'partial' && (
+                <div className="order-decision-field">
+                  <label htmlFor="refund-approval-amount">Refund amount</label>
                   <Input
                     id="refund-approval-amount"
+                    aria-invalid={!!amount && invalid}
+                    aria-describedby="refund-approval-limit"
                     type="number"
                     min="0.01"
+                    max={ceiling / 100}
                     step="0.01"
                     inputMode="decimal"
                     value={amount}
                     onChange={(event) => onAmountChange(event.target.value)}
                     disabled={submitting}
                   />
-                  <p className="text-xs text-muted-foreground">
-                    Up to {formatPaymentAmount(ceilingAmountCents, request.currency)} available to approve.
+                  <p className="order-decision-help" id="refund-approval-limit" role={amount && invalid ? 'alert' : undefined}>
+                    Enter up to {money(ceiling)} with up to two decimal places.
                   </p>
                 </div>
-              ) : null}
+              )}
+              {mode === 'items' && !invalid && !validTotal && (
+                <p role="alert" className="order-decision-help">The total must be above zero and at most {money(ceiling)}.</p>
+              )}
             </div>
 
-            <dl className="refund-approval-grid">
-              <div><dt>Restaurant</dt><dd>{request.restaurantName || 'Unknown restaurant'}</dd></div>
-              <div><dt>Customer</dt><dd>{request.customerName || request.customerEmail || 'Guest / unknown'}</dd></div>
-              <div><dt>Original payment</dt><dd>{formatPaymentAmount(request.originalPaymentAmountCents, request.currency)}</dd></div>
-              <div><dt>Already refunded</dt><dd>{formatPaymentAmount(request.alreadyRefundedAmountCents, request.currency)}</dd></div>
-              <div><dt>Refundable balance</dt><dd>{formatPaymentAmount(request.refundableAmountCents, request.currency)}</dd></div>
-              <div><dt>Previous refunds</dt><dd>{request.previousRefundCount}</dd></div>
-              <div className="refund-approval-grid-wide">
-                <dt>Payment intent</dt>
-                <dd>
-                  <ProviderIdentifier
-                    value={request.providerPaymentIntentId}
-                    fallback="No Stripe payment intent"
-                    label="payment intent id"
-                  />
-                </dd>
-              </div>
-              <div className="refund-approval-grid-wide">
-                <dt>Customer reason</dt>
-                <dd>{request.reason || 'No customer reason provided'}</dd>
-              </div>
-            </dl>
+            <details className="ledger-approval-info">
+              <summary>Payment details · {request.previousRefundCount} previous {request.previousRefundCount === 1 ? 'refund' : 'refunds'}</summary>
+              <dl>
+                <div><dt>Original payment</dt><dd>{money(request.originalPaymentAmountCents)}</dd></div>
+                <div><dt>Already refunded</dt><dd>{money(request.alreadyRefundedAmountCents)}</dd></div>
+                <div>
+                  <dt>Payment intent</dt>
+                  <dd>
+                    <ProviderIdentifier
+                      value={request.providerPaymentIntentId}
+                      fallback="No Stripe payment intent"
+                      label="payment intent id"
+                    />
+                  </dd>
+                </div>
+              </dl>
+            </details>
 
-            <div className="space-y-2">
-              <label className="text-sm font-semibold" htmlFor="refund-approval-note">Internal approval note</label>
+            <div className="order-decision-field">
+              <label htmlFor="refund-approval-note">Internal approval note</label>
               <Textarea
                 id="refund-approval-note"
-                rows={3}
+                rows={2}
                 value={note}
                 onChange={(event) => onNoteChange(event.target.value)}
-                placeholder="Optional note stored in the audit trail"
+                placeholder="Optional note for the audit trail"
                 maxLength={1000}
                 disabled={submitting}
               />
             </div>
-
             {isLive && (
-              <div className="space-y-2">
-                <label className="text-sm font-semibold" htmlFor="refund-approval-confirmation">
+              <div className="order-decision-field">
+                <label htmlFor="refund-approval-confirmation">
                   Type {request.orderNumber} to confirm this live refund
                 </label>
                 <Input
@@ -257,16 +235,18 @@ export function ApproveRefundRequestDialog({
                 />
               </div>
             )}
-
-            {environmentMode === 'Unconfigured' && (
-              <p className="refund-approval-unavailable">
-                Stripe is not configured. Refund approval is disabled.
-              </p>
-            )}
-          </div>
+          </>
         )}
-
         <DialogFooter>
+          <div className="order-decision-total" aria-live="polite">
+            <span>Refund total</span><strong>{validTotal ? money(total) : '—'}</strong>
+          </div>
+          <p className="ledger-approval-warning">
+            <AlertTriangle aria-hidden="true" />
+            {environmentMode === 'Unconfigured'
+              ? 'Stripe is not configured. Refund approval is disabled.'
+              : 'Stripe processes this refund immediately. A successful refund cannot be undone.'}
+          </p>
           <Button type="button" variant="outline" disabled={submitting} onClick={() => onOpenChange(false)}>
             Keep pending
           </Button>

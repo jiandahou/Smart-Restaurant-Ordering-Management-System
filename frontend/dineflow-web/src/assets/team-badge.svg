@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 72 64" fill="none" stroke="#093e35" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.25">
+  <path d="M8 56c0-3 12-5 27-5s27 2 27 5-12 5-27 5S8 59 8 56Z" fill="#dce7dd" stroke="none"/>
+  <g transform="rotate(-9 39 34)">
+    <rect x="20" y="11" width="43" height="37" rx="6" fill="#85bceb"/>
+    <path d="M44 11v37M48 21h9m-9 6h6" stroke-width="1.9"/>
+  </g>
+  <g transform="rotate(4 31 35)">
+    <rect x="8" y="17" width="48" height="38" rx="6" fill="#69d5ad"/>
+    <rect x="8" y="14" width="48" height="38" rx="6" fill="#fffaf0"/>
+    <path d="M13 26h38" stroke-width="1.5" stroke="#a9c0ae"/>
+    <rect x="25" y="18" width="14" height="4" rx="2" fill="#d9e7d9" stroke-width="1.7"/>
+    <path d="M29 19V9a3 3 0 0 1 6 0v10a3 3 0 0 1-6 0Z" fill="#ff9567"/>
+    <circle cx="22" cy="34" r="4.1" fill="#ffcb90"/>
+    <path d="M14 45c.5-3.6 4-5.7 8-5.7s7.5 2.1 8 5.7v1H14Z" fill="#61c59e" stroke-width="1.9"/>
+    <path d="M35 33h13m-13 5h10m-10 5h6" stroke-width="2.4"/>
+  </g>
+  <path d="m63 35 2 4.5 4.5 1.6-4.5 1.7-2 4.7-1.8-4.7-4.7-1.7 4.7-1.6Z" fill="#ffc772" stroke-width="1.8"/>
+  <path d="M4 11 1.9 8m9-1.5V3m-7 14-2-.2" stroke="#ec653e" stroke-width="2.6"/>
+</svg>

@@ -1,5 +1,3 @@
-import dineflowLogo from '../assets/dineflow-logo.svg'
-import dineflowMark from '../assets/dineflow-mark.svg'
 import { cn } from '../lib/utils'
 
 type BrandLogoProps = {
@@ -10,13 +8,9 @@ type BrandLogoProps = {
 
 export function BrandLogo({ className, imageClassName, markOnly = false }: BrandLogoProps) {
   return (
-    <span className={cn('brand-logo', markOnly && 'brand-logo-mark-only', className)} aria-label="DineFlow">
-      <img
-        src={markOnly ? dineflowMark : dineflowLogo}
-        alt=""
-        aria-hidden="true"
-        className={cn('brand-logo-image', imageClassName)}
-      />
+    <span className={cn('brand-logo', className)} role="img" aria-label="DineFlow">
+      <img src="/favicon.svg" alt="" width={38} height={38} className={cn('brand-logo-image', imageClassName)} />
+      {!markOnly && <span aria-hidden="true">DineFlow</span>}
     </span>
   )
 }

@@ -66,6 +66,49 @@ public sealed class SharedCartReleaseGapTests : IAsyncLifetime
         { AcceptedCustomerTermsVersion = "2026-08-08", AcknowledgedPrivacyPolicyVersion = "2026-08-08", AcknowledgedAllergenNoticeVersion = "2026-08-08" });
 
     [RequiresPostgresFact]
+    public async Task AnotherTableGuestCannotRotateTheSubmittersOrderCredential()
+    {
+        using var first = _api.CreateClient();
+        using var second = _api.CreateClient();
+        var a = await Join(first);
+        var b = await Join(second);
+        Assert.Equal(a.Cart.Id, b.Cart.Id);
+        (await Add(second, b.Cart.Id)).EnsureSuccessStatusCode();
+
+        async Task<CheckoutCartResponse> Submit(HttpClient client)
+        {
+            var response = await Checkout(client, a.Cart.Id);
+            response.EnsureSuccessStatusCode();
+            return (await response.Content.ReadFromJsonAsync<CheckoutCartResponse>())!;
+        }
+
+        var original = await Submit(first);
+        Assert.NotNull(original.GuestAccessToken);
+        var replay = await Submit(second);
+        Assert.Equal(original.Order.Id, replay.Order.Id);
+        Assert.Null(replay.GuestAccessToken);
+
+        async Task<int> Visible(string? token)
+        {
+            var response = await first.PostAsJsonAsync("/api/order/guest", new
+            {
+                orders = new[] { new { orderId = original.Order.Id, guestAccessToken = token } }
+            });
+            response.EnsureSuccessStatusCode();
+            return (await response.Content.ReadFromJsonAsync<JsonElement[]>())!.Length;
+        }
+
+        Assert.Equal(1, await Visible(original.GuestAccessToken));
+        Assert.Equal(0, await Visible(replay.GuestAccessToken));
+        var recovered = await Submit(first);
+        Assert.NotNull(recovered.GuestAccessToken);
+        Assert.NotEqual(original.GuestAccessToken, recovered.GuestAccessToken);
+        Assert.Equal(1, await Visible(recovered.GuestAccessToken));
+        Assert.Equal(0, await Visible(original.GuestAccessToken));
+        await _api.UseDbAsync(async db => Assert.Single(await db.Orders.ToListAsync()));
+    }
+
+    [RequiresPostgresFact]
     public async Task CustomerCheckout_GuestRetryCannotClaimMyOrders()
     {
         using var customer = await _api.SignInAsAsync("mixed@dineflow.test", ApplicationRoles.Customer);
@@ -135,6 +178,7 @@ public sealed class SharedCartReleaseGapTests : IAsyncLifetime
         var recovered = (await retry.Content.ReadFromJsonAsync<CheckoutCartResponse>())!;
         Assert.Equal(original.Order.Id, recovered.Order.Id);
         Assert.Null(recovered.Order.CustomerId);
+        Assert.Null(recovered.GuestAccessToken);
         Assert.Empty((await customer.GetFromJsonAsync<JsonElement[]>("/api/order/mine"))!);
     }
 

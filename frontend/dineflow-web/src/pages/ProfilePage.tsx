@@ -1,3 +1,4 @@
+import { Link } from 'react-router-dom'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { Building2, Camera, ChevronDown, Fingerprint, KeyRound, LockKeyhole, Mail, Pencil, Save, ShieldCheck, Smartphone, Trash2, UserRound, X, type LucideIcon } from 'lucide-react'
 import { useEffect, useId, useRef, useState, type ChangeEvent, type ReactNode } from 'react'
@@ -19,7 +20,6 @@ import {
   sendSensitiveMfaEmailCode,
   setupEmailMfa,
   setupTotpMfa,
-  getRestaurants,
   updateMfaSettings,
   updatePasskey,
   type MfaSettings,
@@ -28,6 +28,7 @@ import {
   type UserPasskey,
 } from '../api/auth'
 import { useAuth } from '../auth/AuthContext'
+import { useRestaurantPrinting } from '../printing/RestaurantPrintingContext'
 import { updateCurrentUser, uploadCurrentUserAvatar } from '../auth/authSlice'
 import { Avatar, AvatarFallback, AvatarImage } from '../components/ui/avatar'
 import { CurrentAccountField } from '../components/auth/CurrentAccountField'
@@ -151,8 +152,7 @@ export function ProfilePage() {
   const [uploadingAvatar, setUploadingAvatar] = useState(false)
   const [editingName, setEditingName] = useState(false)
   const [editingEmail, setEditingEmail] = useState(false)
-  const [restaurantName, setRestaurantName] = useState<string | null>(null)
-  const [restaurantNameLoading, setRestaurantNameLoading] = useState(false)
+  const { activeRestaurantOperations } = useRestaurantPrinting()
   const avatarInputRef = useRef<HTMLInputElement | null>(null)
   const canRequestPasswordReset = Boolean(user?.email && user.roles.includes('Customer'))
   const canEditProfile = Boolean(user?.roles.includes('Customer'))
@@ -162,10 +162,10 @@ export function ProfilePage() {
   const profileName = user?.fullName || 'Not set'
   const profileEmail = user?.email || 'No email'
   const profileRestaurant = user?.restaurantId
-    ? restaurantNameLoading
-      ? 'Loading restaurant...'
-      : restaurantName || 'Assigned restaurant'
-    : 'Platform scope'
+    ? activeRestaurantOperations?.id === user.restaurantId
+      ? activeRestaurantOperations.name
+      : 'Assigned restaurant'
+    : user?.roles.includes('PlatformOwner') ? 'All restaurants' : 'No assigned restaurant'
   const profileRoles = user?.roles.join(', ') || 'No roles'
   const profileForm = useForm<ProfileFormValues>({
     resolver: zodResolver(profileFormSchema),
@@ -241,48 +241,10 @@ export function ProfilePage() {
   }
 
   useEffect(() => {
-    // Clears the previous restaurant name before loading the new one. One extra render on mount, not a stale value.
+    // Load the signed-in user's MFA settings once when the profile opens.
     // eslint-disable-next-line react-hooks/set-state-in-effect
     void loadMfaSettings()
   }, [])
-
-  useEffect(() => {
-    const restaurantId = user?.restaurantId
-
-    // Clears the previous restaurant name before loading the new one. One extra render on mount, not a stale value.
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    setRestaurantName(null)
-
-    if (!restaurantId) {
-      setRestaurantNameLoading(false)
-      return
-    }
-
-    let isCurrent = true
-    setRestaurantNameLoading(true)
-
-    getRestaurants()
-      .then((restaurants) => {
-        if (!isCurrent) return
-
-        const restaurant = restaurants.find((item) => item.id === restaurantId)
-        setRestaurantName(restaurant?.name ?? 'Assigned restaurant')
-      })
-      .catch(() => {
-        if (isCurrent) {
-          setRestaurantName('Assigned restaurant')
-        }
-      })
-      .finally(() => {
-        if (isCurrent) {
-          setRestaurantNameLoading(false)
-        }
-      })
-
-    return () => {
-      isCurrent = false
-    }
-  }, [user?.restaurantId])
 
   useEffect(() => {
     if (!passkeysOpen) {
@@ -820,20 +782,26 @@ export function ProfilePage() {
   }
 
   return (
-    <main className="content-grid">
-      <Card>
-        <CardHeader>
-          <CardTitle asChild><h1>User Center</h1></CardTitle>
-        </CardHeader>
+    <main className="content-grid profile-page">
+      <header className="workspace-heading">
+        <div>
+          <h1>Profile</h1>
+          <p>Your details and sign-in settings</p>
+        </div>
+        <Button variant="outline" asChild>
+          <Link to="/me/privacy-requests"><ShieldCheck /> Privacy requests</Link>
+        </Button>
+      </header>
+      <Card className="profile-overview">
         <CardContent className="profile-stack">
           <div className="avatar-panel">
-            <Avatar className="profile-avatar">
+            <Avatar className="profile-avatar" size="lg">
               {user?.avatarUrl && <AvatarImage src={user.avatarUrl} alt={user.fullName ?? user.email ?? 'User avatar'} />}
               <AvatarFallback>{getInitials(user?.fullName, user?.email)}</AvatarFallback>
             </Avatar>
             <div className="avatar-copy">
               <strong>{user?.fullName || user?.email || 'Profile avatar'}</strong>
-              <span>JPG, PNG, or WebP. Maximum 2MB.</span>
+              <span>JPG, PNG or WebP up to 2 MB</span>
             </div>
             <input
               ref={avatarInputRef}
@@ -866,7 +834,7 @@ export function ProfilePage() {
                         render={({ field }) => (
                           <FormItem className="inline-edit-field">
                             <FormControl>
-                              <Input autoComplete="name" {...field} />
+                              <Input aria-label="Name" autoComplete="name" {...field} />
                             </FormControl>
                             <FormMessage />
                           </FormItem>
@@ -935,11 +903,8 @@ export function ProfilePage() {
       </Card>
       <Card className="security-card">
         <CardHeader className="security-card-header">
-          <CardTitle className="security-card-title">
-            <ShieldCheck size={18} />
-            Security
-          </CardTitle>
-          <CardDescription>Manage account sign-in and verification options.</CardDescription>
+          <CardTitle asChild><h2 className="security-card-title">Security</h2></CardTitle>
+          <CardDescription>Manage how you sign in and verify your identity.</CardDescription>
         </CardHeader>
         <CardContent className="security-grid">
           <div className={`security-row ${editingEmail ? 'editing' : ''}`}>
@@ -1448,6 +1413,7 @@ export function ProfilePage() {
                         {editingPasskeyId === passkey.id ? (
                           <div className="passkey-edit-form">
                             <Input
+                              autoFocus
                               aria-label="Passkey name"
                               value={passkeyNameDraft}
                               onChange={(event) => setPasskeyNameDraft(event.target.value)}
@@ -1478,38 +1444,40 @@ export function ProfilePage() {
                           </>
                         )}
                       </div>
-                      <div className="passkey-item-actions">
-                        {passkey.isBackedUp && <Badge variant="secondary">Synced</Badge>}
-                        <Button type="button" size="sm" variant="secondary" onClick={() => startEditingPasskey(passkey)}>
-                          <Pencil size={16} />
-                          Edit
-                        </Button>
-                        <AlertDialog>
-                          <AlertDialogTrigger asChild>
-                            <Button type="button" size="sm" variant="destructive" disabled={deletingPasskeyId === passkey.id}>
-                              <Trash2 size={16} />
-                              Delete
-                            </Button>
-                          </AlertDialogTrigger>
-                          <AlertDialogContent>
-                            <AlertDialogHeader>
-                              <AlertDialogTitle>Delete passkey?</AlertDialogTitle>
-                              <AlertDialogDescription>
-                                This removes {passkey.deviceName || 'this passkey'} from your DineFlow account.
-                              </AlertDialogDescription>
-                            </AlertDialogHeader>
-                            <AlertDialogFooter>
-                              <AlertDialogCancel>Cancel</AlertDialogCancel>
-                              <AlertDialogAction
-                                variant="destructive"
-                                onClick={() => void handleDeletePasskey(passkey)}
-                              >
-                                Delete passkey
-                              </AlertDialogAction>
-                            </AlertDialogFooter>
-                          </AlertDialogContent>
-                        </AlertDialog>
-                      </div>
+                      {editingPasskeyId !== passkey.id && (
+                        <div className="passkey-item-actions">
+                          {passkey.isBackedUp && <Badge variant="secondary">Synced</Badge>}
+                          <Button type="button" size="sm" variant="secondary" onClick={() => startEditingPasskey(passkey)}>
+                            <Pencil size={16} />
+                            Edit
+                          </Button>
+                          <AlertDialog>
+                            <AlertDialogTrigger asChild>
+                              <Button type="button" size="sm" variant="destructive" disabled={deletingPasskeyId === passkey.id}>
+                                <Trash2 size={16} />
+                                Delete
+                              </Button>
+                            </AlertDialogTrigger>
+                            <AlertDialogContent>
+                              <AlertDialogHeader>
+                                <AlertDialogTitle>Delete passkey?</AlertDialogTitle>
+                                <AlertDialogDescription>
+                                  This removes {passkey.deviceName || 'this passkey'} from your DineFlow account.
+                                </AlertDialogDescription>
+                              </AlertDialogHeader>
+                              <AlertDialogFooter>
+                                <AlertDialogCancel>Cancel</AlertDialogCancel>
+                                <AlertDialogAction
+                                  variant="destructive"
+                                  onClick={() => void handleDeletePasskey(passkey)}
+                                >
+                                  Delete passkey
+                                </AlertDialogAction>
+                              </AlertDialogFooter>
+                            </AlertDialogContent>
+                          </AlertDialog>
+                        </div>
+                      )}
                     </div>
                   ))
                 )}

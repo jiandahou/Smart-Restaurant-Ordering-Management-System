@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { getCashEntryNotice, maximumChangeFor } from './cashEntryNotice'
+import { getCashEntryNotice, maximumChangeFor, parseCashReceived } from './cashEntryNotice'
 
 const money = (amount: number) => `A$${amount.toFixed(2)}`
 
@@ -66,5 +66,16 @@ describe('getCashEntryNotice', () => {
   it('reports the ceiling an order actually has', () => {
     expect(maximumChangeFor(24)).toBe(500)
     expect(maximumChangeFor(800)).toBe(800)
+  })
+})
+
+describe('parseCashReceived', () => {
+  it.each(['25e2', '50 dollars', '25.095', '0x10', '10,00', '-5', '1.3.2', '', 'Infinity'])(
+    'rejects an ambiguous or invalid entry %s', (value) => expect(parseCashReceived(value)).toBeNull(),
+  )
+  it('allows ordinary dollar and cent entries', () => {
+    expect(parseCashReceived(' 24.50 ')).toBe(24.5)
+    expect(parseCashReceived('.50')).toBe(.5)
+    expect(parseCashReceived('24.')).toBe(24)
   })
 })

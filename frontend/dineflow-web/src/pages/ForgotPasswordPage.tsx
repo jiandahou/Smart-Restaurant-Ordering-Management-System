@@ -7,6 +7,7 @@ import { z } from 'zod'
 import { requestPasswordReset } from '../api/auth'
 import { useAuth } from '../auth/AuthContext'
 import { Button } from '../components/ui/button'
+import { AuthLayout } from '../layout/AuthLayout'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '../components/ui/card'
 import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from '../components/ui/form'
 import { Input } from '../components/ui/input'
@@ -50,10 +51,9 @@ export function ForgotPasswordPage() {
   }
 
   return (
-    <main className="login-screen">
+    <AuthLayout>
       <Card className="login-card">
         <CardHeader>
-          <p className="eyebrow">DineFlow</p>
           <CardTitle asChild><h1>Reset password</h1></CardTitle>
           <CardDescription>Enter your customer account email and check your inbox.</CardDescription>
         </CardHeader>
@@ -89,6 +89,6 @@ export function ForgotPasswordPage() {
           </p>
         </CardContent>
       </Card>
-    </main>
+    </AuthLayout>
   )
 }

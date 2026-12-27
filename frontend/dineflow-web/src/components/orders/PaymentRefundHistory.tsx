@@ -1,4 +1,5 @@
 import type { AdminOrderPayment, AdminPaymentRefundStatus } from '../../api/auth'
+import { formatMoney } from '@/lib/formatMoney'
 import { Badge } from '../ui/badge'
 import { ProviderIdentifier } from '@/components/orders/ProviderIdentifier'
 import { refundedItemLabel } from './refundedItemLabel'
@@ -10,14 +11,11 @@ const refundStatusLabels: Record<AdminPaymentRefundStatus, string> = {
 }
 
 const refundStatusClasses: Partial<Record<AdminPaymentRefundStatus, string>> = {
-  Succeeded: 'border-emerald-300 bg-emerald-100 text-emerald-800 dark:border-emerald-800 dark:bg-emerald-950 dark:text-emerald-200',
+  Succeeded: 'border-emerald-300 bg-emerald-100 text-emerald-800',
 }
 
 function formatPaymentAmount(amountCents: number, currencyCode?: string | null) {
-  return new Intl.NumberFormat(document.documentElement.lang || 'en-AU', {
-    style: 'currency',
-    currency: (currencyCode || 'AUD').toUpperCase(),
-  }).format(amountCents / 100)
+  return formatMoney(amountCents / 100, currencyCode)
 }
 
 function formatDate(value: string | null) {
@@ -25,7 +23,7 @@ function formatDate(value: string | null) {
     return 'Not yet'
   }
 
-  return new Intl.DateTimeFormat(document.documentElement.lang || 'en-AU', {
+  return new Intl.DateTimeFormat(undefined, {
     dateStyle: 'medium',
     timeStyle: 'short',
   }).format(new Date(value))
@@ -94,7 +92,7 @@ export function PaymentRefundHistory({
                     </div>
                   ))}
                   {refund.unattributedAmountCents > 0 && (
-                    <div className="flex justify-between gap-3 text-amber-700 dark:text-amber-300">
+                    <div className="flex justify-between gap-3 text-amber-700">
                       <span>General / unattributed adjustment</span>
                       <span>{formatPaymentAmount(refund.unattributedAmountCents, refund.currency || currency)}</span>
                     </div>

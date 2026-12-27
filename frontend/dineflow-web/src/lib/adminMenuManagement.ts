@@ -1,5 +1,7 @@
 import type { MenuCategory, MenuItem } from '@/api/auth'
 
+type AllergenFields = Partial<Pick<MenuItem, 'allergens' | 'mayContainAllergens' | 'crossContactStatement'>>
+
 export type MenuItemStatusFilter =
   | 'all'
   | 'live'
@@ -29,7 +31,7 @@ export type MenuMetrics = {
  * in its cross-contact statement could not be found by searching for sesame: the one item a recall
  * or an allergy query most needs to surface was the one item that stayed hidden.
  */
-export function allergenDisclosures(item: MenuItem): string[] {
+export function allergenDisclosures(item: AllergenFields): string[] {
   return [item.allergens, item.mayContainAllergens, item.crossContactStatement]
     .map((value) => value?.trim() ?? '')
     .filter((value) => value !== '')
@@ -40,7 +42,7 @@ export function allergenDisclosures(item: MenuItem): string[] {
  * a publishing block — a restaurant is never forced to invent a declaration — but customers are
  * told the information is missing, so the kitchen should be able to see the same thing.
  */
-export function hasNoAllergenDeclaration(item: MenuItem) {
+export function hasNoAllergenDeclaration(item: AllergenFields) {
   return allergenDisclosures(item).length === 0
 }
 

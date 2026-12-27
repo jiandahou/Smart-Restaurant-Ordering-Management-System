@@ -1,0 +1,202 @@
+import { act, render, screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { MemoryRouter } from 'react-router-dom'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { AdminOrder, AdminRefundRequest } from '@/api/auth'
+import { formatMoney } from '@/lib/formatMoney'
+import { AdminPaymentsPage } from './AdminPaymentsPage'
+
+const api = vi.hoisted(() => ({
+  getAdminOrders: vi.fn(), getAdminOrderSummary: vi.fn(), getRestaurants: vi.fn(),
+  getPaymentEnvironment: vi.fn(), getAdminRefundRequests: vi.fn(), getAdminRefunds: vi.fn(),
+  getAdminRefundSummary: vi.fn(), approveAdminRefundRequest: vi.fn(), rejectAdminRefundRequest: vi.fn(),
+}))
+const session = vi.hoisted(() => ({ roles: ['PlatformOwner'] }))
+vi.mock('@/api/auth', async (original) => ({ ...await original<typeof import('@/api/auth')>(), ...api }))
+vi.mock('@/auth/AuthContext', () => ({ useAuth: () => ({ user: session }) }))
+vi.mock('@/lib/operationalNotifications', () => ({ publishOperationalStatusInvalidated: vi.fn() }))
+vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
+
+const shared = {
+  createdAt: '2026-09-20T08:30:00Z', updatedAt: null, orderNumber: 'ORD-11', customerName: 'Sam',
+  customerEmail: null, restaurantId: 'venue', restaurantName: 'Harbour & Hearth', currency: 'AUD',
+}
+
+const order: AdminOrder = {
+  ...shared, id: 'order', customerId: null, tableId: null, tableNumber: null, tableSessionId: null,
+  orderType: 'Takeaway', pickupDate: null, pickupNumber: 7, pickupCode: '007', status: 'Pending',
+  paymentStatus: 'Unpaid', paymentMethod: 'Online', canProcess: false, availableActions: [],
+  customerNote: null, scheduledTime: null, totalAmount: 14, paymentAttempts: 0, latestPayment: null,
+  pendingRefundRequest: null, items: [],
+}
+
+const line = {
+  orderItemId: 'bread', menuItemNameSnapshot: 'Garlic bread', quantity: 1,
+  orderItemOptionId: null, optionNameSnapshot: null, amountCents: 800,
+}
+const request: AdminRefundRequest = {
+  ...shared, id: 'request', orderId: order.id, paymentId: 'payment', paymentRefundId: null,
+  status: 'Pending', requestedAmountCents: 1000, originalPaymentAmountCents: 1400, previousRefundCount: 0,
+  alreadyRefundedAmountCents: 0, refundableAmountCents: 1400, providerPaymentIntentId: 'pi_example',
+  reason: 'Missing items', adminNote: null, requestedByUserId: null, reviewedByUserId: null, reviewedAt: null,
+  items: [line, { ...line, orderItemOptionId: 'cheese', optionNameSnapshot: 'Extra cheese', amountCents: 200 }],
+}
+const page = <T,>(items: T[]) => ({ items, pageSize: 20, page: 1, totalItems: items.length, totalPages: 1 })
+const payments = (search = '') => render(
+  <MemoryRouter initialEntries={['/admin/payments' + search]}><AdminPaymentsPage /></MemoryRouter>,
+)
+const button = (name: string) => screen.getByRole('button', { name })
+const approve = () => screen.findByRole('button', { name: 'Approve refund for ORD-11' })
+const checkout = () => screen.findByRole('button', { name: 'Checkout for ORD-11' })
+const scroll = HTMLElement.prototype.scrollIntoView
+
+beforeEach(() => {
+  vi.resetAllMocks()
+  session.roles = ['PlatformOwner']
+  api.getPaymentEnvironment.mockResolvedValue({ mode: 'Test' })
+  api.getRestaurants.mockResolvedValue([{ id: 'venue', name: shared.restaurantName }])
+  api.getAdminOrders.mockResolvedValue(page([order]))
+  api.getAdminOrderSummary.mockResolvedValue({ total: 1, paid: 0, payable: 1, failedPayment: 0 })
+  api.getAdminRefundRequests.mockResolvedValue(page([request]))
+  api.getAdminRefunds.mockResolvedValue(page([]))
+  api.getAdminRefundSummary.mockResolvedValue({
+    total: 2, pending: 0, succeeded: 2, failed: 0,
+    amountsByCurrency: [{ currency: 'USD', succeededAmountCents: 430 }, { currency: 'AUD', succeededAmountCents: 700 }],
+  })
+  vi.stubGlobal('ResizeObserver', class {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  })
+  HTMLElement.prototype.scrollIntoView = vi.fn()
+})
+
+afterEach(() => {
+  HTMLElement.prototype.scrollIntoView = scroll
+  vi.unstubAllGlobals()
+})
+
+describe('Admin payments', () => {
+  it('uses the same venue, search and inclusive local dates for the active list and its totals', async () => {
+    const user = userEvent.setup()
+    payments('?view=history&restaurant=venue&q=Sam&from=2026-09-01&to=2026-09-20&refundStatus=Succeeded')
+    await screen.findByText([formatMoney(4.3, 'USD'), formatMoney(7, 'AUD')].join(' · '))
+    const filters = {
+      restaurantId: 'venue', search: 'Sam', status: 'Succeeded',
+      createdFromUtc: new Date(2026, 8, 1).toISOString(), createdToUtc: new Date(2026, 8, 21).toISOString(),
+    }
+    expect(api.getAdminRefunds.mock.calls[0][0]).toMatchObject(filters)
+    expect(api.getAdminRefundSummary.mock.calls[0][0]).toEqual(filters)
+    expect(api.getAdminOrders).not.toHaveBeenCalled()
+    expect(api.getAdminRefundRequests).not.toHaveBeenCalled()
+    await user.click(screen.getByRole('tab', { name: 'Refund requests' }))
+    await approve()
+    expect(api.getAdminRefundRequests.mock.calls[0][0]).toMatchObject({ ...filters, status: 'Pending' })
+  })
+
+  it('scopes orders to the signed-in venue and drops a conflicting paid filter', async () => {
+    session.roles = ['Admin']
+    payments('?restaurant=elsewhere&payable=yes&payment=Paid')
+    await checkout()
+    expect(api.getRestaurants).not.toHaveBeenCalled()
+    expect(api.getAdminOrders.mock.calls[0][0]).toMatchObject({
+      restaurantId: undefined, payableOnly: true, paymentStatus: undefined,
+    })
+    expect(api.getAdminOrderSummary.mock.calls[0][0]).toEqual(api.getAdminOrders.mock.calls[0][0])
+  })
+
+  it('keeps a failed refresh readable and disables transactions until the retry succeeds', async () => {
+    const user = userEvent.setup()
+    payments()
+    const action = await checkout()
+    api.getAdminOrders.mockRejectedValueOnce(new Error('Cannot read orders'))
+    await user.click(button('Refresh'))
+    await screen.findByRole('alert')
+    expect(action).toBeDisabled()
+    expect(button('Export CSV')).toBeDisabled()
+    await user.click(button('Retry'))
+    await waitFor(() => expect(action).toBeEnabled())
+  })
+
+  it('ignores a late response after changing views', async () => {
+    let resolve!: (result: ReturnType<typeof page<AdminOrder>>) => void
+    api.getAdminOrders.mockReturnValueOnce(new Promise((done) => { resolve = done }))
+    const user = userEvent.setup()
+    payments()
+    const signal = api.getAdminOrders.mock.calls[0][1].signal
+    await user.click(screen.getByRole('tab', { name: 'Refund requests' }))
+    await approve()
+    expect(signal.aborted).toBe(true)
+    await act(async () => resolve(page([order])))
+    expect(button('Approve refund for ORD-11')).toBeEnabled()
+    expect(screen.queryByText('Checkout')).not.toBeInTheDocument()
+  })
+
+  it('requires the live order number and validates each selection even when the sum fits', async () => {
+    api.getPaymentEnvironment.mockResolvedValue({ mode: 'Live' })
+    const user = userEvent.setup()
+    payments('?view=requests')
+    await user.click(await approve())
+    await user.click(button('By item'))
+    const [dish, extra] = screen.getAllByRole('spinbutton')
+    const confirm = button('Confirm Stripe refund')
+    await user.clear(dish)
+    await user.clear(extra)
+    await user.type(extra, '2.01')
+    await user.type(screen.getByLabelText(/Type ORD-11/), 'ORD-11')
+    expect(confirm).toBeDisabled()
+    await user.clear(extra)
+    await user.type(extra, '1.25')
+    await user.click(button('Full amount'))
+    await user.click(button('By item'))
+    expect(screen.getAllByRole('spinbutton')[1]).toHaveValue(1.25)
+    await user.clear(screen.getByLabelText(/Type ORD-11/))
+    expect(confirm).toBeDisabled()
+    await user.type(screen.getByLabelText(/Type ORD-11/), 'ORD-11')
+    await user.click(confirm)
+    expect(api.approveAdminRefundRequest).toHaveBeenCalledWith(request.id, {
+      items: [
+        { orderItemId: 'bread', orderItemOptionId: null, amountCents: 0 },
+        { orderItemId: 'bread', orderItemOptionId: 'cheese', amountCents: 125 },
+      ],
+    })
+  })
+
+  it('submits the displayed cap explicitly if another refund reduced the remaining balance', async () => {
+    api.getAdminRefundRequests.mockResolvedValue(page([{
+      ...request, refundableAmountCents: 495, alreadyRefundedAmountCents: 905, previousRefundCount: 1,
+    }]))
+    const user = userEvent.setup()
+    payments('?view=requests')
+    await user.click(await approve())
+    expect(button('Full amount')).toBeDisabled()
+    expect(screen.getByLabelText('Refund amount')).toHaveValue(4.95)
+    await user.click(button('Confirm Stripe refund'))
+    expect(api.approveAdminRefundRequest).toHaveBeenCalledWith(request.id, { amountCents: 495 })
+  })
+
+  it('returns keyboard focus to the initiating row when a review is cancelled', async () => {
+    const user = userEvent.setup()
+    payments('?view=requests')
+    const trigger = await approve()
+    trigger.focus()
+    await user.keyboard('{Enter}')
+    expect(screen.getByRole('dialog')).toBeVisible()
+    await user.keyboard('{Escape}')
+    await waitFor(() => expect(trigger).toHaveFocus())
+    expect(api.approveAdminRefundRequest).not.toHaveBeenCalled()
+  })
+
+  it('requires a non-empty customer explanation before rejecting a request', async () => {
+    const user = userEvent.setup()
+    payments('?view=requests')
+    await approve()
+    await user.click(button('Reject refund for ORD-11'))
+    const field = screen.getByLabelText('Reason shown to the customer')
+    await user.type(field, '  ')
+    expect(button('Reject request')).toBeDisabled()
+    await user.type(field, 'Already replaced ')
+    await user.click(button('Reject request'))
+    expect(api.rejectAdminRefundRequest).toHaveBeenCalledWith(request.id, { note: 'Already replaced' })
+  })
+})

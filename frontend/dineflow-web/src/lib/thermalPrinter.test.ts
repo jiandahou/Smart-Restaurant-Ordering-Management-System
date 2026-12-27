@@ -1,9 +1,11 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import type { AdminOrder } from '@/api/auth'
 import type { ReceiptDocument } from './receipt'
 import {
   buildEscPosDocument,
   buildEscPosKitchenTicket,
   buildEscPosReceipt,
+  createKitchenTicket,
   defaultThermalPrinterSettings,
   enqueueNetworkPrint,
   escposBeep,
@@ -197,6 +199,31 @@ describe('non-printing connection tests', () => {
     expect(device.claimInterface).toHaveBeenCalledWith(0)
     expect(device.releaseInterface).toHaveBeenCalledWith(0)
     expect(device.close).toHaveBeenCalled()
+  })
+})
+
+describe('createKitchenTicket', () => {
+  it('prints remaining units and retains allergen declarations for the dish and its extras', () => {
+    const ticket = createKitchenTicket({
+      orderNumber: 'ORD-24', status: 'Preparing', orderType: 'Takeaway', pickupNumber: 24,
+      createdAt: '2026-01-01T00:00:00Z',
+      items: [
+        {
+          itemNameSnapshot: 'Pizza', quantity: 3, refundedQuantity: 1, allergensSnapshot: 'wheat',
+          selectedOptions: [{ optionNameSnapshot: 'Extra cheese', quantity: 2, allergensSnapshot: 'milk' }],
+        },
+        { itemNameSnapshot: 'Soup', quantity: 1, refundedQuantity: 1, selectedOptions: [] },
+      ],
+    } as AdminOrder)
+    expect(ticket.itemCount).toBe(2)
+    expect(ticket.items.map((item) => item.quantity)).toEqual([2, 0])
+    const output = buildEscPosKitchenTicket(ticket, defaultThermalPrinterSettings)
+    expect(output).toContain('2X  Pizza')
+    expect(output).toContain('1 REFUNDED')
+    expect(output).toContain('0X  Soup')
+    expect(output).toContain('DO NOT MAKE')
+    expect(output).toContain('CONTAINS WHEAT')
+    expect(output).toContain('Extra cheese x2 [CONTAINS MILK]')
   })
 })
 

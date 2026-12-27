@@ -72,6 +72,7 @@ function renderBar(props: Partial<Parameters<typeof CartSummaryBar>[0]> = {}) {
       onClearCart={onClearCart}
       onOrderNoteSave={vi.fn()}
       onCheckout={vi.fn()}
+      onNewOrder={vi.fn()}
       {...props}
     />
     </MemoryRouter>,
@@ -85,6 +86,12 @@ const clearButton = () => screen.getByRole('button', { name: /^clear$/i })
 afterEach(() => {
   cleanup()
   vi.clearAllMocks()
+})
+
+it('names the cart dialog and starts keyboard focus on its heading', () => {
+  renderBar()
+  expect(screen.getByRole('dialog', { name: 'Cart' })).toHaveAccessibleDescription('1 item in this order')
+  expect(screen.getByRole('heading', { name: 'Cart' })).toHaveFocus()
 })
 
 /**
@@ -151,9 +158,17 @@ describe('the Clear button', () => {
   })
 
   it('is not offered at all on a cart that can no longer be changed', async () => {
-    renderBar({ cart: cart({ status: 'Submitted' }) })
+    const onNewOrder = vi.fn()
+    const onCheckout = vi.fn()
+    renderBar({ cart: cart({ status: 'Submitted' }), onNewOrder, onCheckout })
 
     expect(screen.queryByRole('button', { name: /^clear$/i })).not.toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Order submitted' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /modify|remove|quantity/i })).not.toBeInTheDocument()
+    expect(screen.queryByText(/placing this order means/i)).not.toBeInTheDocument()
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Return to menu' }))
+    expect(onNewOrder).toHaveBeenCalledOnce()
+    expect(onCheckout).not.toHaveBeenCalled()
   })
 
   it('is not offered on an empty cart', async () => {

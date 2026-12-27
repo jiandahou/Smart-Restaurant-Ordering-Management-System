@@ -1,48 +1,22 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useState } from 'react'
 import { zodResolver } from '@hookform/resolvers/zod'
-import { History, KeyRound, LockOpen, Pencil, Trash2, UserCheck, UserX } from 'lucide-react'
+import { ArrowUpRight, LockKeyhole, History, KeyRound, LockOpen, Pencil, Trash2, UserCheck, UserX } from 'lucide-react'
 import { useForm, useWatch } from 'react-hook-form'
 import { Link } from 'react-router-dom'
 import { toast } from 'sonner'
 import { z } from 'zod'
-import {
-  deleteUser,
-  sendUserPasswordReset,
-  unlockUser,
-  updateUser,
-  updateUserStatus,
-  type ManagedUserRole,
-  type Restaurant,
-  type UserListItem,
-} from '../../api/auth'
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-  AlertDialogTrigger,
-} from '../ui/alert-dialog'
+import { deleteUser, sendUserPasswordReset, unlockUser, updateUser, updateUserStatus, type ManagedUserRole, type Restaurant, type UserListItem } from '@/api/auth'
+import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '../ui/alert-dialog'
 import { Button } from '../ui/button'
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-  DialogTrigger,
-} from '../ui/dialog'
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '../ui/dialog'
 import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from '../ui/form'
 import { Input } from '../ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../ui/select'
 import { RestaurantCombobox } from './RestaurantCombobox'
 import { optionalFullNameSchema } from '@/lib/nameFields'
-import { canManageUser, roleRank, userRoleLabels } from './userRoles'
-
-const managedRoles = ['RestaurantOwner', 'Admin', 'Staff', 'Customer'] as const satisfies readonly ManagedUserRole[]
+import { managedRoles, canManageUser, roleRank, userRoleLabels } from './userRoles'
+import { AccountState, PersonIdentity } from './directory/PersonIdentity'
+import { DirectoryActions } from './directory/DirectoryControls'
 
 const updateUserSchema = z.object({
   fullName: optionalFullNameSchema(),
@@ -54,6 +28,7 @@ const updateUserSchema = z.object({
 type UpdateUserFormValues = z.infer<typeof updateUserSchema>
 
 type UserRowActionsProps = {
+  disabled?: boolean
   user: UserListItem
   currentUserId?: string
   currentUserRank: number
@@ -63,24 +38,83 @@ type UserRowActionsProps = {
   onUsersChanged: () => Promise<void> | void
 }
 
-export function UserRowActions({
-  user,
-  currentUserId,
-  currentUserRank,
-  isPlatformOwner,
-  availableRoles,
-  restaurants,
-  onUsersChanged,
-}: UserRowActionsProps) {
-  const [updateOpen, setUpdateOpen] = useState(false)
+type Decision = 'delete' | 'reset' | 'unlock' | 'disable' | 'enable'
+
+const decisions = {
+  delete: {
+    label: 'Delete user', done: 'User deleted', icon: Trash2, perform: deleteUser,
+    description: 'This permanently removes the account. Audit entries are kept. You cannot undo this action.',
+  },
+  reset: {
+    label: 'Send reset link', done: 'Reset link sent', icon: KeyRound, perform: sendUserPasswordReset,
+    description: 'A password reset link will go to the current email address on this account.',
+  },
+  unlock: {
+    label: 'Unlock account', done: 'Account unlocked', icon: LockOpen, perform: unlockUser,
+    description: 'Clear the lockout caused by failed sign-ins and allow another attempt.',
+  },
+  disable: {
+    label: 'Disable account', done: 'Account disabled', icon: UserX, perform: (id: string) => updateUserStatus(id, true),
+    description: 'Sign-in will be blocked until an administrator enables this account again.',
+  },
+  enable: {
+    label: 'Enable account', done: 'Account enabled', icon: UserCheck, perform: (id: string) => updateUserStatus(id, false),
+    description: 'This user will be able to sign in again with their current role.',
+  },
+}
+
+function AccountDecision({ user, action, onClose, onUsersChanged }: Pick<UserRowActionsProps, 'user' | 'onUsersChanged'> & {
+  action: Decision; onClose: () => void
+}) {
   const [busy, setBusy] = useState(false)
-  const [deleteConfirmation, setDeleteConfirmation] = useState('')
-  const canManage = canManageUser(user, currentUserId, currentUserRank)
-  const deleteConfirmValue = user.email ?? user.id
-  const roleOptions = useMemo(
-    () => availableRoles.filter((role) => roleRank[role] < currentUserRank),
-    [availableRoles, currentUserRank],
+  const [confirmation, setConfirmation] = useState('')
+  const [error, setError] = useState('')
+  const { label, description, icon: Icon, perform, done } = decisions[action]
+  const required = user.email || user.id
+  const destructive = action === 'disable' || action === 'delete'
+  const blocked = busy || (action === 'delete' && confirmation.trim() !== required)
+  async function confirm() {
+    if (blocked) return
+    setBusy(true)
+    setError('')
+    try {
+      const result = await perform(user.id)
+      toast.success(done, { description: result.message })
+      if (action !== 'reset') await onUsersChanged()
+      onClose()
+    } catch (error) {
+      setError(error instanceof Error ? error.message : 'This action could not be completed.')
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <AlertDialog open onOpenChange={(open) => { if (!open && !busy) onClose() }}>
+      <AlertDialogContent className="person-confirm">
+        <AlertDialogHeader>
+          <AlertDialogTitle>{label}?</AlertDialogTitle>
+          <AlertDialogDescription>{description}</AlertDialogDescription>
+        </AlertDialogHeader>
+        <PersonIdentity person={user} />
+        {action === 'delete' && (
+          <label>Type <strong>{required}</strong> to confirm
+            <Input autoComplete="off" value={confirmation} onChange={(event) => setConfirmation(event.target.value)} />
+          </label>
+        )}
+        {error && <p className="form-error" role="alert">{error}</p>}
+        <AlertDialogFooter>
+          <AlertDialogCancel disabled={busy}>Cancel</AlertDialogCancel>
+          <AlertDialogAction variant={destructive ? 'destructive' : 'default'} disabled={blocked}
+            onClick={(event) => { event.preventDefault(); void confirm() }}><Icon />{busy ? 'Working…' : label}</AlertDialogAction>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
   )
+}
+
+function UserEditor({ user, availableRoles: roleOptions, restaurants, currentUserRank, isPlatformOwner, onUsersChanged, onClose }:
+  UserRowActionsProps & { onClose: () => void }) {
+  const [reset, setReset] = useState(false)
   const currentRole = (user.roles.find((role): role is ManagedUserRole =>
     managedRoles.includes(role as ManagedUserRole),
   ) ?? 'Customer')
@@ -94,20 +128,6 @@ export function UserRowActions({
       role: currentRole,
     },
   })
-
-  useEffect(() => {
-    if (!updateOpen) {
-      return
-    }
-
-    form.reset({
-      fullName: user.fullName ?? '',
-      email: user.email ?? '',
-      restaurantId: user.restaurantId ?? '',
-      role: currentRole,
-    })
-  }, [currentRole, form, updateOpen, user])
-
   const selectedRole = useWatch({ control: form.control, name: 'role' })
   const needsRestaurantId = isPlatformOwner && selectedRole !== 'Customer'
 
@@ -137,7 +157,7 @@ export function UserRowActions({
       toast.success('User updated', {
         description: response.message,
       })
-      setUpdateOpen(false)
+      onClose()
       await onUsersChanged()
     } catch (updateError) {
       toast.error('Could not update user', {
@@ -145,265 +165,147 @@ export function UserRowActions({
       })
     }
   }
+  const submitting = form.formState.isSubmitting
+  return (
+    <Dialog open onOpenChange={(open) => { if (!open && !submitting) onClose() }}>
+      <DialogContent className="person-dialog" showCloseButton={!submitting}>
+        <DialogHeader>
+          <DialogTitle>Update user</DialogTitle>
+          <DialogDescription>Change the account details or access level.</DialogDescription>
+        </DialogHeader>
+        <div className="person-overview">
+          <PersonIdentity person={user} />
+          <AccountState person={user} />
+        </div>
+        <Form {...form}>
+          <form className="person-form" onSubmit={form.handleSubmit(handleUpdate)} noValidate>
+            <FormField
+              control={form.control}
+              name="fullName"
+              render={({ field }) => (
+                <FormItem>
+                  <FormLabel>Full name</FormLabel>
+                  <FormControl>
+                    <Input autoComplete="off" placeholder="Jane Smith" {...field} />
+                  </FormControl>
+                  <FormMessage />
+                </FormItem>
+              )}
+            />
+            <FormField
+              control={form.control}
+              name="email"
+              render={({ field }) => (
+                <FormItem>
+                  <FormLabel>Email</FormLabel>
+                  <FormControl>
+                    <Input type="email" autoComplete="off" placeholder="jane@restaurant.com" {...field} />
+                  </FormControl>
+                  <FormMessage />
+                </FormItem>
+              )}
+            />
+            <FormField
+              control={form.control}
+              name="role"
+              render={({ field }) => (
+                <FormItem>
+                  <FormLabel>Role</FormLabel>
+                  <Select value={field.value} onValueChange={field.onChange}>
+                    <FormControl>
+                      <SelectTrigger>
+                        <SelectValue placeholder="Select role" />
+                      </SelectTrigger>
+                    </FormControl>
+                    <SelectContent position="popper">
+                      {roleOptions.map((role) => (
+                        <SelectItem key={role} value={role}>
+                          {userRoleLabels[role]}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                  <FormMessage />
+                </FormItem>
+              )}
+            />
+            {needsRestaurantId && (
+              <FormField
+                control={form.control}
+                name="restaurantId"
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>Restaurant</FormLabel>
+                    <FormControl>
+                      <RestaurantCombobox compact
+                        value={field.value}
+                        restaurants={restaurants}
+                        onValueChange={field.onChange}
+                      />
+                    </FormControl>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+            )}
+            {selectedRole === 'Customer' && user.restaurantId && (
+              <p className="person-caution">Changing to Customer removes restaurant access.</p>
+            )}
+            <div className="person-reset">
+              <div><strong>Password</strong><p>Reset links go to {user.email || 'the saved email address'}.</p></div>
+              <Button type="button" size="sm" variant="outline" disabled={submitting || !user.email}
+                onClick={() => setReset(true)}><KeyRound />Send reset link</Button>
+            </div>
+            <div className="person-buttons">
+              <Button type="button" variant="outline" disabled={submitting} onClick={onClose}>Cancel</Button>
+              <Button type="submit" disabled={submitting || !roleOptions.length}><Pencil />{submitting ? 'Updating…' : 'Update user'}</Button>
+            </div>
+          </form>
+        </Form>
+        {reset && <AccountDecision user={user} action="reset" onClose={() => setReset(false)} onUsersChanged={onUsersChanged} />}
+      </DialogContent>
+    </Dialog>
+  )
+}
 
-  const handleDelete = async () => {
-    try {
-      const response = await deleteUser(user.id)
+export function UserRowActions(props: UserRowActionsProps) {
+  const { user, currentUserId, currentUserRank, disabled, onUsersChanged } = props
+  const [dialog, setDialog] = useState<{ action: Decision | 'edit'; trigger: HTMLButtonElement }>()
+  const action = dialog?.action
+  if (user.id === currentUserId) return <Link className="person-profile" to="/me">My profile<ArrowUpRight /></Link>
+  if (!canManageUser(user, currentUserId, currentUserRank)) return <span className="person-readonly"><LockKeyhole />View only</span>
+  const identity = user.email || user.fullName || user.id
 
-      toast.success('User deleted', {
-        description: response.message,
-      })
-      await onUsersChanged()
-    } catch (deleteError) {
-      toast.error('Could not delete user', {
-        description: deleteError instanceof Error ? deleteError.message : 'Failed to delete user',
-      })
-    }
+  function open(action: Decision | 'edit', trigger: HTMLButtonElement) {
+    setDialog({ action, trigger })
   }
 
-  const handleSendReset = async () => {
-    setBusy(true)
-
-    try {
-      const response = await sendUserPasswordReset(user.id)
-      toast.success('Reset link sent', { description: response.message })
-    } catch (error) {
-      toast.error('Could not send the reset link', {
-        description: error instanceof Error ? error.message : 'The request failed.',
-      })
-    } finally {
-      setBusy(false)
-    }
+  function close() {
+    const trigger = dialog?.trigger
+    setDialog(undefined)
+    requestAnimationFrame(() => trigger?.focus({ preventScroll: true }))
   }
 
-  const handleStatusChange = async (isDisabled: boolean) => {
-    setBusy(true)
-
-    try {
-      const response = await updateUserStatus(user.id, isDisabled)
-      toast.success(isDisabled ? 'Account disabled' : 'Account enabled', { description: response.message })
-      await onUsersChanged()
-    } catch (error) {
-      toast.error('Could not change the account status', {
-        description: error instanceof Error ? error.message : 'The request failed.',
-      })
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  const handleUnlock = async () => {
-    setBusy(true)
-
-    try {
-      const response = await unlockUser(user.id)
-      toast.success('Account unlocked', { description: response.message })
-      await onUsersChanged()
-    } catch (error) {
-      toast.error('Could not unlock the account', {
-        description: error instanceof Error ? error.message : 'The request failed.',
-      })
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  if (!canManage) {
-    return <span className="muted-action">No access</span>
+  function option(action: Decision) {
+    const { label, icon } = decisions[action]
+    return { label, icon, danger: action === 'delete', caution: action === 'disable', opensDialog: true,
+      disabled: action === 'reset' && !user.email, onSelect: (trigger: HTMLButtonElement) => open(action, trigger) }
   }
 
   return (
-    <div className="row-actions">
-      <Dialog open={updateOpen} onOpenChange={setUpdateOpen}>
-        <DialogTrigger asChild>
-          <Button type="button" variant="outline" size="icon" aria-label={`Update ${user.email ?? 'user'}`}>
-            <Pencil size={16} />
-          </Button>
-        </DialogTrigger>
-        <DialogContent className="create-user-dialog">
-          <DialogHeader>
-            <DialogTitle>Update user</DialogTitle>
-            <DialogDescription>Only lower-permission roles are available for your account.</DialogDescription>
-          </DialogHeader>
-          <Form {...form}>
-            <form className="form-grid" onSubmit={form.handleSubmit(handleUpdate)}>
-              <FormField
-                control={form.control}
-                name="fullName"
-                render={({ field }) => (
-                  <FormItem>
-                    <FormLabel>Full name</FormLabel>
-                    <FormControl>
-                      <Input placeholder="Jane Smith" {...field} />
-                    </FormControl>
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
-              <FormField
-                control={form.control}
-                name="email"
-                render={({ field }) => (
-                  <FormItem>
-                    <FormLabel>Email</FormLabel>
-                    <FormControl>
-                      <Input type="email" autoComplete="email" placeholder="jane@restaurant.com" {...field} />
-                    </FormControl>
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
-              {/*
-                * Password is deliberately not editable here. An admin typing a password has to
-                * read it out to the user, and now knows their credential. A reset link expires on
-                * its own and never passes through anyone else's hands.
-                */}
-              <div className="user-reset-password-row">
-                <div>
-                  <span>Password</span>
-                  <small>Send the user a reset link instead of setting one for them.</small>
-                </div>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  disabled={busy || !user.email}
-                  title={user.email ? undefined : 'This account has no email address'}
-                  onClick={() => void handleSendReset()}
-                >
-                  <KeyRound size={15} />
-                  Send reset link
-                </Button>
-              </div>
-              <FormField
-                control={form.control}
-                name="role"
-                render={({ field }) => (
-                  <FormItem>
-                    <FormLabel>Role</FormLabel>
-                    <Select value={field.value} onValueChange={field.onChange}>
-                      <FormControl>
-                        <SelectTrigger>
-                          <SelectValue placeholder="Select role" />
-                        </SelectTrigger>
-                      </FormControl>
-                      <SelectContent position="popper">
-                        {roleOptions.map((role) => (
-                          <SelectItem key={role} value={role}>
-                            {userRoleLabels[role]}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
-              {needsRestaurantId && (
-                <FormField
-                  control={form.control}
-                  name="restaurantId"
-                  render={({ field }) => (
-                    <FormItem>
-                      <FormLabel>Restaurant</FormLabel>
-                      <FormControl>
-                        <RestaurantCombobox
-                          value={field.value}
-                          restaurants={restaurants}
-                          onValueChange={field.onChange}
-                        />
-                      </FormControl>
-                      <FormMessage />
-                    </FormItem>
-                  )}
-                />
-              )}
-              <Button type="submit" disabled={form.formState.isSubmitting || roleOptions.length === 0}>
-                <Pencil size={18} />
-                {form.formState.isSubmitting ? 'Updating user' : 'Update user'}
-              </Button>
-            </form>
-          </Form>
-        </DialogContent>
-      </Dialog>
-
-      {/* Locked by failed sign-ins is a different problem from deliberately disabled, so the
-          recovery action shown depends on which one it is. */}
-      {user.isLockedOut && !user.isDisabled && (
-        <Button
-          type="button"
-          variant="outline"
-          size="icon"
-          disabled={busy}
-          aria-label={`Unlock ${user.email ?? 'user'}`}
-          title="Clear the failed sign-in lockout"
-          onClick={() => void handleUnlock()}
-        >
-          <LockOpen size={16} />
-        </Button>
-      )}
-
-      <Button
-        type="button"
-        variant="outline"
-        size="icon"
-        disabled={busy}
-        aria-label={user.isDisabled ? `Enable ${user.email ?? 'user'}` : `Disable ${user.email ?? 'user'}`}
-        title={user.isDisabled ? 'Enable this account' : 'Disable sign-in without deleting the account'}
-        onClick={() => void handleStatusChange(!user.isDisabled)}
-      >
-        {user.isDisabled ? <UserCheck size={16} /> : <UserX size={16} />}
-      </Button>
-
-      <Button asChild type="button" variant="outline" size="icon">
-        <Link
-          to={`/admin/reports?q=${encodeURIComponent(user.id)}`}
-          aria-label={`View activity for ${user.email ?? 'user'}`}
-          title="View this user's audit activity"
-        >
-          <History size={16} />
-        </Link>
-      </Button>
-
-      <AlertDialog>
-        <AlertDialogTrigger asChild>
-          <Button type="button" variant="destructive" size="icon" aria-label={`Delete ${user.email ?? 'user'}`}>
-            <Trash2 size={16} />
-          </Button>
-        </AlertDialogTrigger>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>Delete user?</AlertDialogTitle>
-            <AlertDialogDescription>
-              This permanently deletes {user.email ?? 'this user'} and cannot be undone. Audit entries
-              that reference them will no longer resolve to an account — disabling keeps that history
-              intact.
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          {/* Typing the address makes an irreversible click deliberate rather than reflexive. */}
-          <div className="delete-confirm-field">
-            <label htmlFor={`delete-confirm-${user.id}`}>
-              Type <strong>{deleteConfirmValue}</strong> to confirm
-            </label>
-            <Input
-              id={`delete-confirm-${user.id}`}
-              value={deleteConfirmation}
-              autoComplete="off"
-              onChange={(event) => setDeleteConfirmation(event.target.value)}
-            />
-          </div>
-          <AlertDialogFooter>
-            <AlertDialogCancel onClick={() => setDeleteConfirmation('')}>Cancel</AlertDialogCancel>
-            <AlertDialogAction
-              variant="destructive"
-              disabled={deleteConfirmation.trim() !== deleteConfirmValue}
-              onClick={() => void handleDelete()}
-            >
-              Delete
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
-    </div>
+    <>
+      <Button className="person-edit" size="sm" variant="outline" disabled={disabled}
+        aria-label={'Update ' + identity} onClick={(e) => open('edit', e.currentTarget)}><Pencil /><span>Edit</span></Button>
+      <DirectoryActions label={'Actions for ' + identity} disabled={disabled} items={[
+        ...(user.isLockedOut && !user.isDisabled ? [option('unlock')] : []),
+        option('reset'),
+        { label: 'View activity', icon: History, href: '/admin/reports?q=' + encodeURIComponent(user.id) },
+        option(user.isDisabled ? 'enable' : 'disable'),
+        option('delete'),
+      ]} />
+      {action === 'edit'
+        ? <UserEditor {...props} onClose={close} />
+        : action && <AccountDecision user={user} action={action} onClose={close} onUsersChanged={onUsersChanged} />}
+    </>
   )
 }

@@ -14,20 +14,24 @@ function functionBody(startMarker: string, endMarker: string) {
 }
 
 describe('restaurant order-type URL synchronisation', () => {
+  // End at the handler's closing brace, independent of which handler comes next.
+  const handlerEnd = '\n  }'
+
   it.each([
-    ['initial selection', 'const chooseOrderType', 'const switchOrderType'],
-    ['cart switch', 'const switchOrderType', 'const requestOrderTypeSwitch'],
-  ])('replaces the URL after %s succeeds', (_name, start, end) => {
-    const body = functionBody(start, end)
+    ['initial selection', 'const chooseOrderType'],
+    ['cart switch', 'const switchOrderType'],
+  ])('replaces the URL after %s succeeds', (_name, start) => {
+    const body = functionBody(start, handlerEnd)
 
     expect(body).toContain(
       'navigate(buildRestaurantMenuPath(state.context.restaurant.id, orderType), { replace: true })',
     )
+    expect(body).toContain('await loadOrJoinCart(')
     expect(body.indexOf('await loadOrJoinCart(')).toBeLessThan(body.indexOf('navigate('))
   })
 
   it('continues to refuse order-type switching for table QR carts', () => {
-    const body = functionBody('const switchOrderType', 'const requestOrderTypeSwitch')
+    const body = functionBody('const switchOrderType', handlerEnd)
 
     expect(body).toContain('state.context.table')
   })

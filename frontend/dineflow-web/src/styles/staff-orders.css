@@ -1,0 +1,181 @@
+.staff-controls {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: .875rem;
+}
+/* Stage-coloured headers and a tear line keep the preparation area distinct from payment. */
+.staff-ticket {
+  --ink: #455c54;
+  --edge: #86978f;
+  --rail: var(--background);
+  border-radius: .875rem;
+  border-top: .3125rem solid var(--edge);
+  box-shadow: 0 2px 0 #2431260b, 0 5px 12px #24312608;
+}
+.staff-ticket[data-status="Pending"] { --ink: #a43c1c; --edge: #e7784c; }
+.staff-ticket[data-status="Accepted"] { --ink: #255b9a; --edge: #5991cf; }
+.staff-ticket[data-status="Preparing"] { --ink: #614295; --edge: #9b81cc; }
+.staff-ticket[data-status="Ready"] { --ink: #056048; --edge: #229776; }
+.staff-ticket[data-held="true"] { --ink: #9d2941; --edge: #cf5867; }
+.staff-ticket .ticket-heading {
+  position: relative;
+  background: color-mix(in srgb, var(--edge) 8%, white);
+  border-radius: .625rem .625rem 0 0;
+  border-bottom: 1px dashed color-mix(in srgb, var(--edge) 43%, var(--border));
+}
+.staff-ticket .ticket-heading::before,
+.staff-ticket .ticket-heading::after {
+  content: "";
+  position: absolute;
+  bottom: -.4375rem;
+  width: .4375rem;
+  height: .875rem;
+  background: var(--rail);
+  border: 1px solid var(--border);
+}
+.staff-ticket .ticket-heading::before { left: -1px; border-left: none; border-radius: 0 1rem 1rem 0; }
+.staff-ticket .ticket-heading::after { right: -1px; border-right: none; border-radius: 1rem 0 0 1rem; }
+.staff-ticket .ticket-id h2:not([data-fallback="true"]) {
+  font-weight: 800;
+  font-size: 1.875rem;
+  letter-spacing: -.045em;
+}
+.staff-ticket .ticket-meta { font-variant-numeric: tabular-nums; }
+.staff-ticket .ticket-meta .status-badge {
+  color: var(--ink);
+  background: transparent;
+  border: 1px solid color-mix(in srgb, var(--edge) 45%, transparent);
+  border-radius: .375rem;
+  font-weight: 730;
+  padding-block: .125rem;
+}
+.staff-ticket .ticket-meta > span:not(.status-badge) {
+  font-family: ui-monospace, 'SFMono-Regular', Consolas, monospace;
+  letter-spacing: -.02em;
+  color: #485a54;
+}
+.staff-ticket .ticket-items { border-top: 0; }
+.staff-ticket .ticket-line strong { font-size: 1.0625rem; }
+.staff-ticket .ticket-quantity {
+  background: var(--pine);
+  color: var(--card);
+  border-radius: .375rem;
+}
+.staff-ticket .ticket-footer {
+  border-top: 1px dashed var(--input);
+  border-radius: 0 0 .875rem .875rem;
+}
+.staff-ticket :is(.ticket-request, .ticket-message) { margin-block: .75rem 0; }
+.staff-ticket :is(.ticket-request, .ticket-message) + .ticket-items { margin-top: .125rem; }
+.staff-ticket .ticket-wait, .staff-ticket .ticket-age {
+  border: none;
+  padding: .25rem .5rem;
+  font-size: .875rem;
+  font-weight: 730;
+  border-radius: .625rem;
+  background: #ffffffcf;
+  box-shadow: 0 1px 3px #0d29190c;
+}
+.staff-ticket .ticket-wait[aria-label$="overdue"] { background: var(--danger-bg); color: var(--destructive); }
+.staff-ticket .ticket-wait svg { width: .9375rem; height: .9375rem; }
+.staff-ticket .ticket-age { color: var(--ink); }
+.ticket-age {
+  display: flex;
+  align-items: center;
+  gap: .25rem;
+  color: var(--muted-foreground);
+  font-size: .8125rem;
+  font-weight: 610;
+}
+.ticket-age svg { width: .9375rem; height: .9375rem; }
+.staff-ticket[data-late="true"] .ticket-age {
+  background: var(--danger-bg);
+  color: var(--destructive);
+  border-radius: .625rem;
+  padding: .25rem .5rem;
+}
+.ticket-wait { height: auto; white-space: normal; }
+.ticket-tools .ticket-print { width: 2.5rem; height: 2.5rem; border-radius: .8125rem; }
+.ticket-actions .staff-order-primary-action { flex: 1 1 9rem; }
+.ticket-actions button { min-width: 0; max-width: 100%; }
+.ticket-actions .staff-order-recover-action { flex: 1; }
+.ticket-actions .staff-order-danger-action { color: var(--destructive); }
+.ticket-actions .staff-order-danger-action:hover { background: var(--danger-bg); }
+.staff-paging, .kitchen-shortcuts { display: flex; align-items: center; gap: .5rem; }
+.staff-paging {
+  flex-wrap: wrap;
+  justify-content: center;
+  padding: 1rem 0;
+  color: var(--muted-foreground);
+  font-size: .875rem;
+}
+.staff-paging button { min-height: 2.75rem; }
+.kitchen-shortcuts button { height: 2.75rem; border-radius: .875rem; }
+.kitchen-stage-picker { display: none; }
+.kitchen-stage-picker .service-queues { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.staff-kitchen-board {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: .875rem;
+  align-items: start;
+}
+.kitchen-column {
+  --stage: #a54323;
+  border-radius: 1.5rem;
+  padding: .625rem;
+  background: color-mix(in srgb, var(--stage) 6%, var(--background));
+}
+.kitchen-column[data-stage="preparing"] { --stage: #604895; }
+.kitchen-column[data-stage="ready"] { --stage: var(--primary); }
+.kitchen-column > header {
+  display: flex;
+  align-items: center;
+  gap: .5rem;
+  color: var(--stage);
+  padding: .25rem .5rem .875rem;
+}
+.kitchen-column > header h2 { font: 770 1.0625rem/1.35 var(--display); }
+.kitchen-column > header svg { width: 1.25rem; height: 1.25rem; }
+.kitchen-column > header strong {
+  background: var(--stage);
+  color: white;
+  margin-left: auto;
+  padding: .125rem .625rem;
+  font-size: .875rem;
+  border-radius: .625rem;
+}
+.kitchen-column > div { display: grid; grid-template-columns: minmax(0, 1fr); gap: .75rem; align-items: start; }
+.kitchen-column > p {
+  padding: 1.25rem .5rem;
+  font-size: .875rem;
+  color: var(--muted-foreground);
+  text-align: center;
+}
+.kitchen-column .ticket-line {
+  grid-template-columns: auto minmax(0, 1fr);
+}
+
+.kitchen-column .ticket-line strong { font-size: 1.1875rem; }
+@container service (width >= 56rem) {
+  .kitchen-column .staff-ticket { --rail: color-mix(in srgb, var(--stage) 6%, var(--background)); }
+}
+@container ticket (width < 22rem) {
+  .staff-ticket .ticket-id h2:not([data-fallback="true"]) { font-size: 1.5rem; }
+  .staff-ticket .ticket-age, .staff-ticket .ticket-wait { font-size: .8125rem; padding-inline: .3125rem; }
+}
+.kitchen-column .ticket-quantity { font-size: 1.0625rem; }
+.kitchen-column :is(.ticket-note, .my-order-options, .my-order-allergens) { font-size: .9375rem; }
+.kitchen-column .ticket-actions button { min-height: 3rem; }
+@container service (width < 56rem) {
+  .staff-kitchen-board { grid-template-columns: 1fr; }
+  .kitchen-stage-picker { display: flex; }
+  .kitchen-column:not([data-active="true"]), .kitchen-column > header { display: none; }
+  .kitchen-column { background: transparent; padding: 0; }
+  .kitchen-column > div { grid-template-columns: repeat(auto-fill, minmax(min(100%, 21rem), 1fr)); }
+}
+@container service (width < 39rem) {
+  .staff-controls { gap: .625rem; }
+  .kitchen-shortcuts { flex: 1 0 100%; }
+  .kitchen-shortcuts button { flex: 1 1 auto; padding: .5rem; font-size: .8125rem; white-space: normal; }
+  .staff-paging span { order: -1; flex-basis: 100%; text-align: center; }
+}

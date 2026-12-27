@@ -18,6 +18,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
+using Npgsql;
 using System.Globalization;
 using System.Security.Claims;
 using System.Security.Cryptography;
@@ -1749,6 +1750,12 @@ public class AuthController : ControllerBase
             {
                 return permissionError;
             }
+
+            if (!restaurantId.HasValue ||
+                !await _dbContext.Restaurants.AnyAsync(r => r.Id == restaurantId.Value, HttpContext.RequestAborted))
+            {
+                return BadRequest(new { message = "Restaurant not found. Select an existing restaurant." });
+            }
         }
 
         if (!sendPasswordSetupEmail && string.IsNullOrWhiteSpace(request.Password))
@@ -1827,9 +1834,22 @@ public class AuthController : ControllerBase
             user.LegalAcceptanceUserAgent = Request.Headers.UserAgent.ToString();
         }
 
-        var result = sendPasswordSetupEmail
-            ? await _userManager.CreateAsync(user)
-            : await _userManager.CreateAsync(user, request.Password);
+        IdentityResult result;
+        try
+        {
+            result = sendPasswordSetupEmail
+                ? await _userManager.CreateAsync(user)
+                : await _userManager.CreateAsync(user, request.Password);
+        }
+        catch (DbUpdateException error) when (error.InnerException is PostgresException
+        {
+            SqlState: PostgresErrorCodes.ForeignKeyViolation,
+            ConstraintName: "FK_AspNetUsers_Restaurants_RestaurantId"
+        })
+        {
+            // The restaurant may have been deleted after validation, while the user was being created.
+            return BadRequest(new { message = "Restaurant not found. Select an existing restaurant." });
+        }
 
         if (!result.Succeeded)
         {

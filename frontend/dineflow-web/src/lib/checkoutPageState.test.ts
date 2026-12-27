@@ -28,4 +28,18 @@ describe('deciding what the checkout page reopens on', () => {
     expect(resolveCheckoutResumeState({ paymentMethod: 'payatcounter' })).toBe('ready')
     expect(resolveCheckoutResumeState({ paymentMethod: 'Counter' })).toBe('ready')
   })
+
+  it.each(['Paid', 'PartiallyRefunded', 'NotRequired'])('does not bill %s orders twice', (paymentStatus) => {
+    for (const paymentMethod of ['Online', 'PayAtCounter']) {
+      expect(resolveCheckoutResumeState({ paymentStatus, paymentMethod })).toBe('settled')
+    }
+  })
+
+  it('keeps closed orders out of online checkout and supports paying after dining', () => {
+    expect(resolveCheckoutResumeState({ paymentStatus: 'Refunded', paymentMethod: 'PayAtCounter' })).toBe('closed')
+    expect(resolveCheckoutResumeState({ status: 5, paymentStatus: 'Paid' })).toBe('closed')
+    expect(resolveCheckoutResumeState({ status: 6 })).toBe('closed')
+    expect(resolveCheckoutResumeState({ status: 4, paymentMethod: 'Online' })).toBe('closed')
+    expect(resolveCheckoutResumeState({ status: 4, paymentMethod: 'PayAtCounter' })).toBe('pay_offline')
+  })
 })

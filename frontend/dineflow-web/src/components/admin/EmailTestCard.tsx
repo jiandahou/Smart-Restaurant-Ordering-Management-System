@@ -1,28 +1,21 @@
 import { useMemo, useState } from 'react'
 import { zodResolver } from '@hookform/resolvers/zod'
-import { Check, ChevronsUpDown, Mail, Send } from 'lucide-react'
+import { Check, ChevronsUpDown, LockKeyhole, Mail, Send } from 'lucide-react'
 import { useForm, useWatch } from 'react-hook-form'
 import { toast } from 'sonner'
 import { z } from 'zod'
-import { sendTestEmail, type UserListItem } from '../../api/auth'
+import { sendTestEmail, type UserListItem } from '@/api/auth'
 import { Button } from '../ui/button'
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '../ui/card'
-import {
-  Command,
-  CommandEmpty,
-  CommandGroup,
-  CommandInput,
-  CommandItem,
-  CommandList,
-} from '../ui/command'
+import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from '../ui/command'
 import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from '../ui/form'
 import { Input } from '../ui/input'
+import { Textarea } from '../ui/textarea'
 import { Popover, PopoverContent, PopoverTrigger } from '../ui/popover'
 
 const emailTestSchema = z.object({
   to: z.email('Enter a valid recipient email.'),
-  subject: z.string().min(1, 'Subject is required.'),
-  message: z.string().min(1, 'Message is required.'),
+  subject: z.string().trim().min(1, 'Subject is required.'),
+  message: z.string().trim().min(1, 'Message is required.'),
 })
 
 type EmailTestFormValues = z.infer<typeof emailTestSchema>
@@ -31,14 +24,12 @@ type EmailTestCardProps = {
   users: UserListItem[]
   canSendEmail: boolean
   usersLoading?: boolean
-  usersError?: string | null
 }
 
 export function EmailTestCard({
   users,
   canSendEmail,
   usersLoading = false,
-  usersError,
 }: EmailTestCardProps) {
   const [recipientOpen, setRecipientOpen] = useState(false)
   const recipientOptions = useMemo(() => {
@@ -56,7 +47,7 @@ export function EmailTestCard({
     },
   })
 
-  const selectedEmail = useWatch({ control: form.control, name: 'to' })
+  const [selectedEmail, subject, message] = useWatch({ control: form.control, name: ['to', 'subject', 'message'] })
 
   const handleSubmit = async (values: EmailTestFormValues) => {
     if (!canSendEmail) {
@@ -83,23 +74,16 @@ export function EmailTestCard({
     }
   }
 
+  if (!canSendEmail) {
+    return <div className="dir-empty"><LockKeyhole /><h2>Test email</h2><p>Only platform owners can send test emails.</p></div>
+  }
+
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle>Email</CardTitle>
-        <CardDescription>Send a Resend SMTP test message from the backend.</CardDescription>
-      </CardHeader>
-      <CardContent>
-        {!canSendEmail && (
-          <p className="form-error">Only platform owners can send test emails.</p>
-        )}
-        {usersError && (
-          <p className="form-error" role="alert">
-            The user picker could not be loaded. You can still enter a recipient manually.
-          </p>
-        )}
+    <div className="people-compose">
+      <section>
+        <h2>Send a test email</h2>
         <Form {...form}>
-          <form className="form-grid email-test-form" onSubmit={form.handleSubmit(handleSubmit)}>
+          <form className="person-form person-email" noValidate onSubmit={form.handleSubmit(handleSubmit)}>
             <FormField
               control={form.control}
               name="to"
@@ -108,7 +92,7 @@ export function EmailTestCard({
                   <FormLabel>Recipient</FormLabel>
                   <div className="recipient-row">
                     <FormControl>
-                      <Input type="email" autoComplete="email" placeholder="name@example.com" {...field} />
+                      <Input type="email" autoComplete="off" placeholder="name@example.com" {...field} />
                     </FormControl>
                     <Popover open={recipientOpen} onOpenChange={setRecipientOpen}>
                       <PopoverTrigger asChild>
@@ -120,12 +104,12 @@ export function EmailTestCard({
                           aria-label="Choose a user recipient"
                         >
                           <Mail size={16} />
-                          {usersLoading ? 'Loading users' : 'User'}
+                          {usersLoading ? 'Loading users' : 'Choose user'}
                           <ChevronsUpDown size={14} />
                         </Button>
                       </PopoverTrigger>
-                      <PopoverContent align="end" className="recipient-picker-content">
-                        <Command>
+                      <PopoverContent aria-label="Choose email recipients" align="end" className="recipient-picker-content">
+                        <Command label="Find a user">
                           <CommandInput placeholder="Search users..." />
                           <CommandList>
                             <CommandEmpty>No matching users.</CommandEmpty>
@@ -180,19 +164,30 @@ export function EmailTestCard({
                 <FormItem>
                   <FormLabel>Message</FormLabel>
                   <FormControl>
-                    <Input placeholder="Your DineFlow email configuration is working." {...field} />
+                    <Textarea rows={3} placeholder="Your DineFlow email configuration is working." {...field} />
                   </FormControl>
                   <FormMessage />
                 </FormItem>
               )}
             />
-            <Button type="submit" disabled={form.formState.isSubmitting || !canSendEmail}>
-              <Send size={18} />
-              {form.formState.isSubmitting ? 'Sending email' : 'Send test email'}
-            </Button>
+            <div className="person-buttons">
+              <Button type="submit" disabled={form.formState.isSubmitting || !canSendEmail}>
+                <Send size={18} />
+                {form.formState.isSubmitting ? 'Sending email' : 'Send test email'}
+              </Button>
+            </div>
           </form>
         </Form>
-      </CardContent>
-    </Card>
+      </section>
+      <aside className="people-letter" aria-label="Email preview">
+        <header><Mail />Email preview</header>
+        <div>
+          <span>To</span>
+          <strong>{selectedEmail || 'Choose a recipient'}</strong>
+        </div>
+        <h3>{subject || 'No subject'}</h3>
+        <p>{message}</p>
+      </aside>
+    </div>
   )
 }

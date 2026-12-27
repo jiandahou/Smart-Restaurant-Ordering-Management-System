@@ -48,6 +48,21 @@ describe('reordering a past order', () => {
     getCart.mockResolvedValue(emptyCart)
   })
 
+  it('copies two extras per dish without multiplying them by the number of dishes', async () => {
+    const order = orderWith([{ menuItemId: 'curry', name: 'Butter Chicken' }])
+    const [line] = order.orderItems
+    line.quantity = 3
+    line.selectedOptions = [
+      { menuItemOptionId: 'mild', quantity: 1 },
+      { menuItemOptionId: 'extra-chicken', quantity: 2 },
+    ] as typeof line.selectedOptions
+    addCartItem.mockResolvedValueOnce(emptyCart)
+    await reorderIntoCart(order, { identity: 'guest' })
+    expect(addCartItem).toHaveBeenCalledWith('cart-1', 'token', {
+      menuItemId: 'curry', quantity: 3, selectedOptionIds: ['mild', 'extra-chicken', 'extra-chicken'],
+    })
+  })
+
   /**
    * The bug this guards: a restaurant adds a required option group after the order was placed, the
    * server answers 400 (choose something), and reorder counted that as "unavailable" — so a customer

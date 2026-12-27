@@ -719,11 +719,12 @@ public class AdminOrdersController : ControllerBase
             });
         }
 
-        if (RequiresPaymentEligibility(order, action) && !CanProcess(order))
+        if (PaymentBlockReason(order, action) is { } reasonToWait)
         {
             return Conflict(new
             {
-                message = "Only paid or pay-at-counter orders can enter the staff workflow.",
+                message = reasonToWait,
+                availableActions = GetAvailableActions(order),
                 paymentStatus = order.PaymentStatus.ToString(),
                 paymentMethod = order.PaymentMethod.ToString()
             });
@@ -740,8 +741,11 @@ public class AdminOrdersController : ControllerBase
         // The tracked order is only a snapshot. Two staff tabs can both have read Accepted and both
         // reach this point, so the database row itself is the lock: exactly one request may replace
         // the status it read. The loser wakes after the winner commits and affects zero rows.
+        // A tender correction can undo payment while the handover screen is still open.
+        var checkPayment = RequiresSettlement(order, action);
         var claimed = await _dbContext.Orders
-            .Where(item => item.Id == order.Id && item.Status == previousStatus)
+            .Where(item => item.Id == order.Id && item.Status == previousStatus &&
+                (!checkPayment || item.PaymentStatus == order.PaymentStatus))
             .ExecuteUpdateAsync(
                 setters => setters
                     .SetProperty(item => item.Status, nextStatus)
@@ -751,16 +755,13 @@ public class AdminOrdersController : ControllerBase
         if (claimed == 0)
         {
             await transaction.RollbackAsync(cancellationToken);
-            var currentStatus = await _dbContext.Orders
-                .AsNoTracking()
-                .Where(item => item.Id == order.Id)
-                .Select(item => item.Status)
-                .SingleAsync(cancellationToken);
-            order.Status = currentStatus;
+            await _dbContext.Entry(order).ReloadAsync(cancellationToken);
             return Conflict(new
             {
-                message = $"The order changed to {currentStatus} before the action was applied.",
-                currentStatus = currentStatus.ToString(),
+                message = order.Status == previousStatus
+                    ? "Payment changed before handover. Check the outstanding balance and try again."
+                    : $"The order changed to {order.Status} before the action was applied.",
+                currentStatus = order.Status.ToString(),
                 availableActions = GetAvailableActions(order)
             });
         }
@@ -1370,13 +1371,28 @@ public class AdminOrdersController : ControllerBase
 
     private static List<string> GetAvailableActions(Infrastructure.Orders.Order order) =>
         OrderStatusTransitions.GetAvailableActions(order.Status)
-            .Where(action => !RequiresPaymentEligibility(order, action) || CanProcess(order))
+            .Where(action => PaymentBlockReason(order, action) is null)
             .Select(action => action.ToString())
             .ToList();
 
-    private static bool RequiresPaymentEligibility(
+    private static bool RequiresSettlement(
         Infrastructure.Orders.Order order,
         OrderTransitionAction action) =>
-        OrderStatusTransitions.RequiresPaymentEligibility(action) ||
-        (order.Status == OrderStatus.Completed && action == OrderTransitionAction.Reopen);
+        action == OrderTransitionAction.Complete && order.OrderType != OrderType.DineIn;
+
+    private static string? PaymentBlockReason(
+        Infrastructure.Orders.Order order,
+        OrderTransitionAction action)
+    {
+        if (RequiresSettlement(order, action) && !OrderPaymentEligibility.IsSettledForFulfillment(order.PaymentStatus))
+        {
+            return "Record payment before completing this pickup.";
+        }
+
+        var requiresEligibility = OrderStatusTransitions.RequiresPaymentEligibility(action) ||
+            (order.Status == OrderStatus.Completed && action == OrderTransitionAction.Reopen);
+        return requiresEligibility && !CanProcess(order)
+            ? "Only paid or pay-at-counter orders can enter the staff workflow."
+            : null;
+    }
 }

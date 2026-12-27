@@ -2,7 +2,6 @@ import { useState } from 'react'
 import { AlertTriangle, Bell, CheckCircle2, CircleAlert, Info, Printer, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
-import { cn } from '@/lib/utils'
 
 export type OperationalNoticeSeverity = 'error' | 'warning' | 'success' | 'info'
 
@@ -42,10 +41,8 @@ function NoticeIcon({ notice }: { notice: OperationalNotice }) {
 
 export function OperationalNotificationButton({
   notices,
-  compact = false,
 }: {
   notices: OperationalNotice[]
-  compact?: boolean
 }) {
   const [open, setOpen] = useState(false)
   const sortedNotices = sortOperationalNotices(notices)
@@ -57,9 +54,9 @@ export function OperationalNotificationButton({
       <PopoverTrigger asChild>
         <Button
           type="button"
-          variant="outline"
+          variant="ghost"
           size="icon"
-          className={cn('operational-notification-trigger', compact && 'mobile-topbar-icon')}
+          className="operational-notification-trigger"
           aria-label={notices.length > 0 ? `Operational notifications: ${notices.length}` : 'Operational notifications: all clear'}
         >
           <Bell size={18} />
@@ -69,7 +66,7 @@ export function OperationalNotificationButton({
           ) : null}
         </Button>
       </PopoverTrigger>
-      <PopoverContent align="end" className="operational-notification-popover">
+      <PopoverContent align="end" className="operational-notification-popover" aria-label="Operational notifications">
         <div className="operational-notification-heading">
           <div>
             <strong>Operations</strong>

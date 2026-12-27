@@ -1,4 +1,4 @@
-import { AlertTriangle, Loader2, ShieldCheck } from 'lucide-react'
+import { AlertTriangle, Loader2 } from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
 import { toast } from 'sonner'
 
@@ -116,24 +116,21 @@ export function AdminPrivacyRequestsPage() {
   const overdue = requests.filter((request) => request.isOverdue).length
 
   return (
-    <main className="mx-auto w-full max-w-4xl space-y-4 p-4 sm:p-6">
-      <h1 className="flex items-center gap-2 font-heading text-xl font-medium">
-        <ShieldCheck size={20} />
-        Privacy requests
-      </h1>
+    <main className="content-grid privacy-workspace">
+      <header className="workspace-heading">
+        <div>
+          <h1>Privacy requests</h1>
+          <p>Access, correction, deletion and complaint requests</p>
+        </div>
+        <Button type="button" variant="outline" onClick={() => setOpenOnly((current) => !current)}>
+          {openOnly ? 'Show answered too' : 'Show open only'}
+        </Button>
+      </header>
 
       <Card>
-        <CardHeader className="flex flex-row flex-wrap items-start justify-between gap-3">
-          <div>
-            <CardTitle className="text-base">Queue</CardTitle>
-            <CardDescription>
-              Access, correction, deletion and complaint requests from customers. Answer within 30
-              days of the date the request was made.
-            </CardDescription>
-          </div>
-          <Button type="button" variant="outline" onClick={() => setOpenOnly((current) => !current)}>
-            {openOnly ? 'Show answered too' : 'Show open only'}
-          </Button>
+        <CardHeader>
+          <CardTitle className="text-base">{openOnly ? 'Open requests' : 'All requests'}</CardTitle>
+          <CardDescription>Answer within 30 days of the date the request was made.</CardDescription>
         </CardHeader>
 
         {overdue > 0 ? (

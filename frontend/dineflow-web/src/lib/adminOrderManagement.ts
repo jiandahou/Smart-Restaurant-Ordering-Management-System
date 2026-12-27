@@ -1,4 +1,4 @@
-import type { AdminOrder, OrderTransitionAction } from '../api/auth'
+import type { AdminOrder, AdminOrderType, OrderTransitionAction } from '../api/auth'
 
 export type AdminOrderSortKey =
   | 'createdAt'
@@ -16,6 +16,33 @@ export const adminOrderSortKeys = [
   'paymentStatus',
   'totalAmount',
 ] as const satisfies readonly AdminOrderSortKey[]
+
+export type AdminOrderSort = { key: AdminOrderSortKey; direction: 'asc' | 'desc' }
+
+export const adminOrderSortLabels: Record<AdminOrderSortKey, string> = {
+  createdAt: 'Created',
+  orderNumber: 'Order',
+  restaurantName: 'Restaurant',
+  status: 'Order status',
+  paymentStatus: 'Payment',
+  totalAmount: 'Amount',
+}
+
+export const adminOrderTypeLabels: Record<AdminOrderType, string> = {
+  DineIn: 'Dine in',
+  Takeaway: 'Takeaway',
+  Scheduled: 'Scheduled',
+}
+
+export const transitionLabels: Record<OrderTransitionAction, string> = {
+  Accept: 'Accept',
+  StartPreparing: 'Start preparing',
+  MarkReady: 'Mark ready',
+  Complete: 'Complete',
+  Reject: 'Reject',
+  Cancel: 'Cancel',
+  Reopen: 'Reopen',
+}
 
 export const adminOrderPageSizes = [10, 20, 50, 100] as const
 

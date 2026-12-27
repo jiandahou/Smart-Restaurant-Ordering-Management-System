@@ -2,6 +2,7 @@ import { Link, useLocation } from 'react-router-dom'
 import { Home, ShieldOff } from 'lucide-react'
 import { useAuth } from '../auth/AuthContext'
 import { Button } from '../components/ui/button'
+import { AuthLayout } from '../layout/AuthLayout'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '../components/ui/card'
 
 /**
@@ -19,10 +20,9 @@ export function AccessDeniedPage({ requiredRoles }: { requiredRoles?: string[] }
   const ownRoles = user?.roles ?? []
 
   return (
-    <main className="login-screen">
+    <AuthLayout compact>
       <Card className="login-card">
         <CardHeader>
-          <p className="eyebrow">DineFlow</p>
           <CardTitle asChild><h1>Access denied</h1></CardTitle>
           <CardDescription>
             You do not have permission to open this page. If you think that is wrong, contact your
@@ -63,6 +63,6 @@ export function AccessDeniedPage({ requiredRoles }: { requiredRoles?: string[] }
           </Button>
         </CardContent>
       </Card>
-    </main>
+    </AuthLayout>
   )
 }

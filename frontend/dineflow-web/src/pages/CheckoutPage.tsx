@@ -1,5 +1,7 @@
+import '../styles/checkout.css'
+import { BrandLogo } from '@/components/BrandLogo'
 import { useEffect, useState } from 'react'
-import { Navigate, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
+import { Navigate, useLocation, useNavigate, useNavigationType, useSearchParams } from 'react-router-dom'
 import { AlertCircle, ArrowLeft, Banknote, CheckCircle, CreditCard, Loader2, Receipt, ShoppingBag, Utensils } from 'lucide-react'
 import { toast } from 'sonner'
 import { createPublicPaymentSession, selectOrderPaymentMethod, type SubmittedOrder } from '@/api/carts'
@@ -7,7 +9,6 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Separator } from '@/components/ui/separator'
-import { rememberGuestOrder } from '@/lib/guestOrders'
 import { buildRestaurantMenuPath } from '@/lib/customerMenuNavigation'
 import { beginHostedCheckoutHandoff } from '@/lib/hostedCheckoutHandoff'
 import { resolveCheckoutResumeState } from '@/lib/checkoutPageState'
@@ -44,11 +45,16 @@ type PageState =
   | { status: 'paying'; method: 'online' | 'counter' }
   /** Checkout is open in another tab and this one is the way back if it goes wrong. */
   | { status: 'awaiting_online_payment' }
-  | { status: 'pay_offline' }
   | { status: 'error'; message: string }
 
 export function CheckoutPage() {
+  // History can point to different orders without leaving /checkout.
+  return <CheckoutEntry key={useLocation().key} />
+}
+
+function CheckoutEntry() {
   const location = useLocation()
+  const navigation = useNavigationType()
   const navigate = useNavigate()
   const [searchParams] = useSearchParams()
   const handedOver = location.state as CheckoutNavigationState | null
@@ -108,15 +114,42 @@ export function CheckoutPage() {
       cancelled = true
     }
   }, [handedOver, reopenOrderId])
-  // Derived, not defaulted: a refresh must not offer to take payment for an order the customer
-  // already chose to settle at the counter.
-  const [pageState, setPageState] = useState<PageState>(
-    () => ({ status: resolveCheckoutResumeState(routerState?.order) }),
-  )
+  const [pageState, setPageState] = useState<PageState>({ status: 'ready' })
+  const [latest, setLatest] = useState<Pick<SubmittedOrder, 'status' | 'paymentStatus' | 'paymentMethod'> | null>(null)
+  const snapshot = routerState?.order
 
+  // History holds the order as it was at submission. Staff may have collected the bill or
+  // closed the order since then. Recheck the customer's own record on refresh and tab return.
   useEffect(() => {
-    rememberGuestOrder(routerState?.order.id)
-  }, [routerState?.order.id])
+    if (!snapshot) return
+    let cancelled = false
+    let running = false
+    async function refresh() {
+      if (!snapshot || running || document.visibilityState === 'hidden') return
+      running = true
+      try {
+        const entry = getStoredGuestOrders().find((item) => item.orderId === snapshot.id)
+        const orders = entry?.guestAccessToken
+          ? await getGuestOrders([entry])
+          : snapshot.customerId && getStoredToken() ? await getMyOrders() : []
+        const current = orders.find((item) => item.id === snapshot.id)
+        if (current && !cancelled) setLatest(current)
+      } catch {
+        // Keep the known order and the link to My orders if the network is unavailable.
+      } finally {
+        running = false
+      }
+    }
+
+    if (handedOver && navigation === 'POP') void refresh()
+    window.addEventListener('focus', refresh)
+    document.addEventListener('visibilitychange', refresh)
+    return () => {
+      cancelled = true
+      window.removeEventListener('focus', refresh)
+      document.removeEventListener('visibilitychange', refresh)
+    }
+  }, [handedOver, navigation, snapshot])
 
   if (!routerState?.order) {
     // Still fetching, or the fetch failed: either way there is nothing to bill for yet, and
@@ -125,9 +158,7 @@ export function CheckoutPage() {
       return <CheckoutReopenScreen error={reopenError} onLeave={() => navigate('/my-orders')} />
     }
 
-    // `/` is not an application route, so sending an expired/stale checkout there strands the
-    // customer on the 404 page. My Orders is available to both signed-in customers and guests with
-    // remembered order tokens, and gives them a useful place to recover from.
+    // Guests and signed-in customers can both recover recent orders here.
     return <Navigate to="/my-orders" replace />
   }
 
@@ -179,7 +210,6 @@ export function CheckoutPage() {
             returnTo: returnPath,
             guestAccessToken: guestAccessTokenForOrder(),
           })
-      rememberGuestOrder(result.orderId)
 
       if (handoff.complete(result.checkoutUrl) === 'new-tab') {
         // This page survives, so a customer who meets Stripe's expired dead end still has somewhere
@@ -201,15 +231,12 @@ export function CheckoutPage() {
       const updated = cartId && participantToken
         ? (await selectOrderPaymentMethod(cartId, participantToken, 'PayAtCounter')).order
         : await changeOrderPaymentMethod(order.id, 'PayAtCounter', guestAccessTokenForOrder())
-      const result = { order: updated }
-      rememberGuestOrder(result.order.id)
       // Written back into history state so a reload reads the order as it now stands. Without this
       // the page would reopen from the snapshot taken at checkout, which still says Online.
       navigate(location.pathname, {
         replace: true,
-        state: { ...routerState, order: result.order } satisfies CheckoutNavigationState,
+        state: { ...routerState, order: updated } satisfies CheckoutNavigationState,
       })
-      setPageState({ status: 'pay_offline' })
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Could not select counter payment'
       setPageState({ status: 'error', message })
@@ -221,15 +248,31 @@ export function CheckoutPage() {
     navigate(returnPath)
   }
 
-  if (pageState.status === 'awaiting_online_payment') {
+  const header = (
+    <>
+      <header className="checkout-header">
+        <BrandLogo />
+      </header>
+      <div className="checkout-heading">
+        <h1>{restaurantName}</h1>
+        <Button type="button" variant="ghost" size="sm" onClick={handleBack}>
+          <ArrowLeft /> {returnPath === '/my-orders' ? 'My orders' : 'Back to menu'}
+        </Button>
+      </div>
+    </>
+  )
+
+  const currentOrder = latest ?? order
+  const resume = resolveCheckoutResumeState(currentOrder)
+  if (resume === 'ready' && pageState.status === 'awaiting_online_payment') {
     return (
-      <main className="flex min-h-svh flex-col items-center justify-start bg-background px-4 pt-6 pb-12">
-        <div className="w-full max-w-lg space-y-4">
-          <CheckoutBackButton onClick={handleBack} />
-          <OrderContextHeader restaurantName={restaurantName} tableNumber={displayedTableNumber} isDineIn={isDineIn} />
+      <main className="checkout-page checkout-confirmation">
+        {header}
+        <div className="checkout-result">
+          <Badge variant="secondary" className="checkout-scope">{isDineIn ? <Utensils /> : <ShoppingBag />}{orderScope}</Badge>
           <Card size="sm">
             <CardContent className="flex flex-col items-center gap-4 p-6 text-center">
-              <div className="flex size-12 items-center justify-center rounded-full bg-blue-100 text-blue-600">
+              <div className="flex size-12 items-center justify-center rounded-full bg-secondary text-secondary-foreground">
                 <CreditCard className="size-6" />
               </div>
               <div className="space-y-1">
@@ -270,29 +313,37 @@ export function CheckoutPage() {
     )
   }
 
-  if (pageState.status === 'pay_offline') {
+  if (resume !== 'ready') {
+    const closed = resume === 'closed'
+    const ResultIcon = closed ? AlertCircle : CheckCircle
+    const title = closed ? 'Order closed' : resume === 'settled' ? 'Order settled' : 'Order placed'
+    const message = closed
+      ? 'Check My orders for the latest order and refund details.'
+      : resume === 'settled'
+        ? 'No further payment is needed.'
+        : 'You chose to pay at the counter. Check My orders for the latest payment status.'
     return (
-      <main className="flex min-h-svh flex-col items-center justify-start bg-background px-4 pt-6 pb-12">
-        <div className="w-full max-w-lg space-y-4">
-          <CheckoutBackButton onClick={handleBack} />
-          <OrderContextHeader restaurantName={restaurantName} tableNumber={displayedTableNumber} isDineIn={isDineIn} />
+      <main className="checkout-page checkout-confirmation">
+        {header}
+        <div className="checkout-result">
+          <Badge variant="secondary" className="checkout-scope">{isDineIn ? <Utensils /> : <ShoppingBag />}{orderScope}</Badge>
           <Card size="sm">
             <CardContent className="flex flex-col items-center gap-3 p-6 text-center">
-              <div className="flex size-12 items-center justify-center rounded-full bg-green-100 text-green-600">
-                <CheckCircle className="size-6" />
+              <div className="flex size-12 items-center justify-center rounded-full bg-secondary text-secondary-foreground">
+                <ResultIcon className="size-6" />
               </div>
               <div className="space-y-1">
-                <h2 className="font-heading text-lg font-semibold">Order placed</h2>
+                <h2 className="font-heading text-lg font-semibold">{title}</h2>
                 <p className="text-sm leading-5 text-muted-foreground">
-                  Your order <span className="font-medium text-foreground">{order.orderNumber}</span> has been
-                  received. {isDineIn
-                    ? 'Enjoy your meal and pay at the counter when you are ready.'
-                    : 'We will prepare it now. Pay at the counter when you pick it up.'}
+                  <span className="font-medium text-foreground">{order.orderNumber}</span> · {message}
                 </p>
               </div>
               <Badge variant="secondary" className="h-8 px-3 text-sm">
                 {currencyFormatter.format(order.totalAmount)}
               </Badge>
+              <Button className="h-11 w-full" onClick={() => navigate('/my-orders')}>
+                <Receipt /> View my orders
+              </Button>
             </CardContent>
           </Card>
         </div>
@@ -305,27 +356,25 @@ export function CheckoutPage() {
   const isCounterPaying = pageState.status === 'paying' && pageState.method === 'counter'
 
   return (
-    <main className="flex min-h-svh flex-col items-center justify-start bg-background px-4 pt-6 pb-12">
-      <div className="w-full max-w-lg space-y-4">
-        <CheckoutBackButton onClick={handleBack} />
-        <OrderContextHeader restaurantName={restaurantName} tableNumber={displayedTableNumber} isDineIn={isDineIn} />
-
-        <Card size="sm">
+    <main className="checkout-page">
+      {header}
+      <div className="checkout-grid">
+        <Card className="checkout-receipt">
           <CardHeader className="pb-2">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <CardTitle className="flex items-center gap-2 text-base">
                 <Receipt className="size-4" />
                 Order {order.orderNumber}
               </CardTitle>
-              <Badge variant="outline">{orderScope}</Badge>
+              <Badge variant="secondary">{isDineIn ? <Utensils /> : <ShoppingBag />}{orderScope}</Badge>
             </div>
           </CardHeader>
           <CardContent className="space-y-3">
-            <div className="space-y-2.5">
+            <div className="checkout-lines">
               {order.orderItems.map((item) => (
                 <div key={item.id} className="flex items-start justify-between gap-3">
                   <div className="min-w-0 space-y-1">
-                    <p className="font-medium leading-snug">{item.itemNameSnapshot}</p>
+                    <p className="font-semibold leading-snug">{item.itemNameSnapshot}</p>
                     {item.selectedOptions.length > 0 ? (
                       <div className="flex flex-wrap gap-x-2 gap-y-0.5 text-xs leading-5 text-muted-foreground">
                         {item.selectedOptions.map((option, index) => (
@@ -344,7 +393,7 @@ export function CheckoutPage() {
                     ) : null}
                   </div>
                   <div className="shrink-0 text-right text-sm tabular-nums">
-                    <span className="text-muted-foreground">{item.quantity} x</span>{' '}
+                    <span className="text-muted-foreground">{item.quantity} ×</span>{' '}
                     <span className="font-medium">{currencyFormatter.format(item.unitPrice)}</span>
                   </div>
                 </div>
@@ -372,96 +421,98 @@ export function CheckoutPage() {
             {/* Consumer prices in Australia are shown GST-inclusive, so the charged total is the
                 only honest base — pricesIncludeGst does not change what was charged. */}
             {gstRegistered ? <p className="text-right text-xs text-muted-foreground">Total price includes GST</p> : null}
+            <div className="checkout-supplier">
+              <p>Supplier: {restaurantLegalBusinessName || restaurantName}{restaurantAbn ? ` · ABN ${restaurantAbn}` : ''}</p>
+              {customerSurchargeNotice ? <p className="font-semibold text-foreground">{customerSurchargeNotice}</p> : null}
+              {refundContactEmail ? <p>Refund enquiries: {refundContactEmail}</p> : null}
+            </div>
           </CardContent>
         </Card>
 
-        <div className="rounded-lg border bg-muted/30 px-3 py-2 text-xs leading-5 text-muted-foreground">
-          <p>Supplier: {restaurantLegalBusinessName || restaurantName}{restaurantAbn ? ` · ABN ${restaurantAbn}` : ''}</p>
-          {customerSurchargeNotice ? <p className="font-semibold text-foreground">{customerSurchargeNotice}</p> : null}
-          {refundContactEmail ? <p>Refund enquiries: {refundContactEmail}</p> : null}
-        </div>
-
-        {pageState.status === 'error' ? (
-          <div className="flex items-start gap-2 rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2">
-            <AlertCircle className="mt-0.5 size-4 shrink-0 text-destructive" />
-            <div className="flex-1 space-y-2">
-              <p className="text-sm text-destructive">{pageState.message}</p>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={() => setPageState({ status: 'ready' })}
-                className="h-7 border-destructive/40 text-xs text-destructive hover:bg-destructive/10 hover:text-destructive"
-              >
-                Dismiss and try again
-              </Button>
+        <section className="checkout-methods" aria-labelledby="payment-heading">
+          <h2 id="payment-heading">Payment</h2>
+          {pageState.status === 'error' ? (
+            <div className="flex items-start gap-2 rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2">
+              <AlertCircle className="mt-0.5 size-4 shrink-0 text-destructive" />
+              <div className="flex-1 space-y-2">
+                <p className="text-sm text-destructive">{pageState.message}</p>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setPageState({ status: 'ready' })}
+                  className="h-7 border-destructive/40 text-xs text-destructive hover:bg-destructive/10 hover:text-destructive"
+                >
+                  Dismiss and try again
+                </Button>
+              </div>
             </div>
-          </div>
-        ) : null}
+          ) : null}
 
-        <Button
-          type="button"
-          className="h-12 w-full rounded-xl text-base"
-          disabled={isPaying || !onlinePaymentsEnabled}
-          onClick={() => void handlePay()}
-        >
-          {isOnlinePaying ? (
-            <Loader2 className="size-5 animate-spin" />
-          ) : (
-            <CreditCard className="size-5" />
-          )}
-          {!onlinePaymentsEnabled
-            ? 'Online payment unavailable'
-            : isOnlinePaying
-            ? 'Redirecting to payment...'
-            : `Pay ${currencyFormatter.format(order.totalAmount)}`}
-        </Button>
-
-        {paymentPolicy === 'PayAtCounterAllowed' ? (
           <Button
             type="button"
-            variant="outline"
-            // Stacked so the icon travels with the title as one centred row, the way the online
-            // button above carries its own icon and label. Keeping the icon beside the whole text
-            // block instead let the wrapping second line stretch the block to full width, which
-            // pinned the icon to the left edge and left the two choices visibly out of line.
-            className="h-auto min-h-14 w-full flex-col justify-center gap-1 rounded-xl px-3 py-3 text-center font-normal whitespace-normal sm:px-5 sm:py-2.5"
-            disabled={isPaying}
-            onClick={() => void handlePayAtCounter()}
+            className="min-h-12 w-full rounded-xl text-base whitespace-normal"
+            disabled={isPaying || !onlinePaymentsEnabled}
+            onClick={() => void handlePay()}
           >
-            <span className="flex min-w-0 max-w-full items-center justify-center gap-2 sm:gap-3">
-              <span className="flex size-5 shrink-0 items-center justify-center">
-                {isCounterPaying ? <Loader2 className="size-5 animate-spin" /> : <Banknote className="size-5" />}
-              </span>
-              <span className="min-w-0 break-words text-base font-medium leading-5">
-                {isDineIn ? 'Pay at counter after your meal' : 'Pay at counter on pickup'}
-              </span>
-            </span>
-            <span className="w-full break-words text-xs font-normal leading-4 text-muted-foreground">
-              {isDineIn ? 'Confirm this order now and settle the bill when you are ready' : 'Confirm this order now and pay when you collect it'}
-            </span>
+            {isOnlinePaying ? (
+              <Loader2 className="size-5 animate-spin" />
+            ) : (
+              <CreditCard className="size-5" />
+            )}
+            {!onlinePaymentsEnabled
+              ? 'Online payment unavailable'
+              : isOnlinePaying
+              ? 'Redirecting to payment...'
+              : `Pay ${currencyFormatter.format(order.totalAmount)}`}
           </Button>
-        ) : null}
 
-        <p className="text-center text-xs leading-5 text-muted-foreground">
-          {!onlinePaymentsEnabled
-            ? paymentPolicy === 'PayAtCounterAllowed'
-              ? 'Online payment is not configured yet. You can still place the order and pay at the counter.'
-              : 'This restaurant must finish Stripe setup before it can accept prepaid orders.'
-            : paymentPolicy === 'PrepayRequired'
-            ? 'Online payment is required before the restaurant can process this order.'
-            : 'Choose secure online payment or settle this order at the counter.'}
-        </p>
-        <p className="text-center text-xs leading-5 text-muted-foreground">
-          Your acceptance was recorded when the order was submitted.{' '}
-          <a className="underline" href="/terms/customer" target="_blank">Terms</a>
-          {' · '}
-          <a className="underline" href="/privacy" target="_blank">Privacy</a>
-          {' · '}
-          <a className="underline" href="/refunds-and-cancellations" target="_blank">Refunds &amp; cancellations</a>
-          {' · '}
-          <a className="underline" href="/allergen-information" target="_blank">Allergen information</a>
-        </p>
+          {paymentPolicy === 'PayAtCounterAllowed' ? (
+            <Button
+              type="button"
+              variant="outline"
+              // Stacked so the icon travels with the title as one centred row, the way the online
+              // button above carries its own icon and label. Keeping the icon beside the whole text
+              // block instead let the wrapping second line stretch the block to full width, which
+              // pinned the icon to the left edge and left the two choices visibly out of line.
+              className="h-auto min-h-14 w-full flex-col justify-center gap-1 rounded-xl px-3 py-3 text-center font-normal whitespace-normal sm:px-5 sm:py-2.5"
+              disabled={isPaying}
+              onClick={() => void handlePayAtCounter()}
+            >
+              <span className="flex min-w-0 max-w-full items-center justify-center gap-2 sm:gap-3">
+                <span className="flex size-5 shrink-0 items-center justify-center">
+                  {isCounterPaying ? <Loader2 className="size-5 animate-spin" /> : <Banknote className="size-5" />}
+                </span>
+                <span className="min-w-0 break-words text-base font-medium leading-5">
+                  {isDineIn ? 'Pay at counter after your meal' : 'Pay at counter on pickup'}
+                </span>
+              </span>
+              <span className="w-full break-words text-xs font-normal leading-4 text-muted-foreground">
+                {isDineIn ? 'Confirm this order now and settle the bill when you are ready' : 'Confirm this order now and pay when you collect it'}
+              </span>
+            </Button>
+          ) : null}
+
+          <p className="text-center text-xs leading-5 text-muted-foreground">
+            {!onlinePaymentsEnabled
+              ? paymentPolicy === 'PayAtCounterAllowed'
+                ? 'Online payment is not configured yet. You can still place the order and pay at the counter.'
+                : 'This restaurant must finish Stripe setup before it can accept prepaid orders.'
+              : paymentPolicy === 'PrepayRequired'
+              ? 'Online payment is required before the restaurant can process this order.'
+              : 'Choose secure online payment or settle this order at the counter.'}
+          </p>
+          <p className="text-center text-xs leading-5 text-muted-foreground">
+            Your acceptance was recorded when the order was submitted.{' '}
+            <a className="underline" href="/terms/customer" target="_blank">Terms</a>
+            {' · '}
+            <a className="underline" href="/privacy" target="_blank">Privacy</a>
+            {' · '}
+            <a className="underline" href="/refunds-and-cancellations" target="_blank">Refunds &amp; cancellations</a>
+            {' · '}
+            <a className="underline" href="/allergen-information" target="_blank">Allergen information</a>
+          </p>
+        </section>
       </div>
     </main>
   )
@@ -478,6 +529,7 @@ export function CheckoutPage() {
 function CheckoutReopenScreen({ error, onLeave }: { error: string | null; onLeave: () => void }) {
   return (
     <main className="flex min-h-svh flex-col items-center justify-center bg-background px-4">
+      <BrandLogo className="mb-6" />
       <Card size="sm" className="w-full max-w-sm">
         <CardContent className="flex flex-col items-center gap-4 p-6 text-center">
           {error ? (
@@ -499,50 +551,6 @@ function CheckoutReopenScreen({ error, onLeave }: { error: string | null; onLeav
         </CardContent>
       </Card>
     </main>
-  )
-}
-
-function CheckoutBackButton({ onClick }: { onClick: () => void }) {
-  return (
-    <Button
-      type="button"
-      variant="ghost"
-      size="sm"
-      className="-ml-2 h-9 w-fit gap-2 rounded-full px-2 text-muted-foreground hover:text-foreground"
-      onClick={onClick}
-    >
-      <ArrowLeft className="size-4" />
-      Back to menu
-    </Button>
-  )
-}
-
-function OrderContextHeader({
-  restaurantName,
-  tableNumber,
-  isDineIn,
-}: {
-  restaurantName: string
-  tableNumber: string | null
-  isDineIn: boolean
-}) {
-  return (
-    <div className="flex items-center gap-3">
-      <div className="flex size-10 shrink-0 items-center justify-center rounded-full border bg-muted/60">
-        {isDineIn ? <Utensils className="size-5" /> : <ShoppingBag className="size-5" />}
-      </div>
-      <div className="min-w-0">
-        <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Checkout</p>
-        {/* The page heading: a screen reader arriving here needs to know which restaurant and
-            table this checkout belongs to, not just that it is a checkout. */}
-        <h1 className="font-heading truncate text-lg font-semibold leading-tight">
-          {restaurantName}
-          {tableNumber ? (
-            <span className="font-sans text-sm font-normal text-muted-foreground"> · Table {tableNumber}</span>
-          ) : null}
-        </h1>
-      </div>
-    </div>
   )
 }
 

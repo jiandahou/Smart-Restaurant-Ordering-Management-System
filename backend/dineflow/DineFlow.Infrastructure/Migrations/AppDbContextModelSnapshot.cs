@@ -50,6 +50,9 @@ namespace DineFlow.Infrastructure.Migrations
                     b.Property<int>("Status")
                         .HasColumnType("integer");
 
+                    b.Property<Guid?>("SubmittedByParticipantId")
+                        .HasColumnType("uuid");
+
                     b.Property<Guid?>("TableId")
                         .HasColumnType("uuid");
 

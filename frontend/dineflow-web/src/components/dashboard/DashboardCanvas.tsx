@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties} from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import {
   closestCenter,
   DndContext,
@@ -248,7 +248,9 @@ export function DashboardCanvas({
   // concern, and applying it to the stored value discards every widget that has not registered yet.
   const initialStored = useMemo(() => loadStoredLayout(storageScope), [storageScope])
   const storedRef = useRef<DashboardLayout | null>(initialStored)
-  const [layout, setLayout] = useState<DashboardLayout>(() => reconcileLayout(widgets, initialStored))
+  // The restaurant request registers more widgets on this same mount. Keep their placements
+  // in state until then, so the first render cannot drop or move them on the next refresh.
+  const [layout, setLayout] = useState<DashboardLayout>(() => initialStored ?? createDefaultLayout(widgets))
   const [draftLayout, setDraftLayout] = useState<DashboardLayout | null>(null)
   const [undoStack, setUndoStack] = useState<DashboardLayout[]>([])
   const [activeId, setActiveId] = useState<string | null>(null)
@@ -287,19 +289,28 @@ export function DashboardCanvas({
   ) => {
     if (!draftLayout) return
 
-    const next = updater(draftLayout)
-    if (next === draftLayout || layoutsEqual(next, draftLayout)) return
+    const current = reconcileLayout(widgets, draftLayout)
+    const next = updater(current)
+    if (next === current || layoutsEqual(next, current)) return
 
     setUndoStack((current) => [...current, draftLayout].slice(-maxUndoDepth))
     setDraftLayout(next)
-  }, [draftLayout])
+  }, [draftLayout, widgets])
 
   const beginEditing = () => {
-    setDraftLayout(reconciledLayout.map((placement) => ({ ...placement })))
+    setDraftLayout(layout)
     setUndoStack([])
   }
 
+  // Cancel and Undo can also hide a schedule the user just restored and started editing.
+  const confirmDiscard = (next: DashboardLayout) => {
+    const editors = next.filter(({ id, hidden }) => hidden && widgetsById.get(id)?.hasUnsavedChanges)
+      .map(({ id }) => widgetsById.get(id)?.title)
+    return !editors.length || window.confirm(`Hide ${editors.join(' and ')} and discard unsaved changes?`)
+  }
+
   const cancelEditing = () => {
+    if (!confirmDiscard(reconciledLayout)) return
     setDraftLayout(null)
     setUndoStack([])
     setActiveId(null)
@@ -310,7 +321,7 @@ export function DashboardCanvas({
     if (!draftLayout) return
 
     const previous = reconciledLayout
-    const next = draftLayout
+    const next = workingLayout
     setDraftLayout(null)
     setUndoStack([])
     setActiveId(null)
@@ -331,7 +342,7 @@ export function DashboardCanvas({
 
   const undoDraft = () => {
     const previous = undoStack.at(-1)
-    if (!previous) return
+    if (!previous || !confirmDiscard(previous)) return
 
     setDraftLayout(previous)
     setUndoStack((current) => current.slice(0, -1))
@@ -353,24 +364,18 @@ export function DashboardCanvas({
   }
 
   const setHidden = (id: string, hiddenValue: boolean) => {
-    updateDraft((current) =>
-      current.map((placement) =>
-        placement.id === id ? { ...placement, hidden: hiddenValue } : placement,
-      ),
-    )
+    const next = workingLayout.map((item) => item.id === id ? { ...item, hidden: hiddenValue } : item)
+    if (!hiddenValue || confirmDiscard(next)) updateDraft(() => next)
   }
 
-  const hasDraftChanges = Boolean(draftLayout && !layoutsEqual(reconciledLayout, draftLayout))
+  const hasDraftChanges = Boolean(draftLayout && !layoutsEqual(reconciledLayout, workingLayout))
 
   return (
     <TooltipProvider>
       <div className={`dashboard-workspace${editing ? ' is-customizing' : ''}`}>
         {!editing ? (
           <div className="dashboard-layout-launcher">
-            <div>
-              <strong>Dashboard layout</strong>
-              <span>Arrange, resize, or hide widgets without affecting restaurant data.</span>
-            </div>
+            <h2>Operations</h2>
             <Button type="button" variant="outline" size="sm" onClick={beginEditing}>
               <Pencil />
               Customize
@@ -387,7 +392,7 @@ export function DashboardCanvas({
               <div className="dashboard-customize-title">
                 <LayoutGrid size={17} />
                 <div>
-                  <strong>Customize dashboard</strong>
+                  <h2>Customize dashboard</h2>
                   <span>Drag cards, use the arrow buttons, or choose an exact size.</span>
                 </div>
               </div>

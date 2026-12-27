@@ -1,0 +1,479 @@
+.admin-payments-page {
+  --orders-inset: clamp(.875rem, 1.5vw, 1.25rem);
+  container: ledger / inline-size;
+  gap: 1rem;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.admin-payments-page :is(button, input, a, .ledger-directory) {
+  scroll-margin-top: calc(var(--header-height) + var(--offline-height, 0px) + 1rem);
+}
+.ledger-title, .ledger-title span, .ledger-error, .ledger-review-actions,
+.ledger-warning, .ledger-reference button {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: .625rem;
+  min-width: 0;
+}
+.ledger-title { gap: 1rem; }
+.ledger-title span {
+  gap: .4375rem;
+  font-size: .8125rem;
+  color: #385992;
+  background: #e8eef9;
+  padding: .375rem .6875rem;
+  font-weight: 640;
+  border-radius: 1rem;
+}
+.ledger-title span::before { content: ""; border-radius: 50%; width: .4375rem; height: .4375rem; background: currentColor; }
+.ledger-title [data-mode="Live"] { color: #a02a3b; background: #fce8eb; }
+.ledger-title :is([data-mode="Checking"], [data-mode="Unconfigured"]) { background: #e9ede8; color: #485a54; }
+.ledger-summary {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: .875rem;
+}
+.ledger-summary > div, .ledger-directory {
+  background: var(--card);
+  min-width: 0;
+  border: 1px solid var(--border);
+  border-radius: 1.125rem;
+  box-shadow: var(--shadow);
+}
+.ledger-summary > div {
+  --ink: #0a674c;
+  --wash: #e3f4ea;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: .0625rem .875rem;
+  align-content: center;
+  align-items: center;
+  padding: .875rem var(--orders-inset);
+}
+.ledger-summary > [data-tone="pending"] { --ink: #604595; --wash: #f0ebfc; }
+.ledger-summary > [data-tone="all"] { --ink: #235b92; --wash: #e8f1fb; }
+.ledger-summary > [data-tone="failed"] { --ink: #ac3141; --wash: #fcedee; }
+.ledger-summary dt { display: contents; }
+.ledger-summary svg {
+  grid-row: 1 / 3;
+  width: 2.625rem;
+  height: 2.625rem;
+  color: var(--ink);
+  background: var(--wash);
+  border-radius: .875rem;
+  padding: .625rem;
+}
+.ledger-summary dt span, .ledger-summary small { font-size: .8125rem; font-weight: 590; color: var(--muted-foreground); }
+.ledger-summary dd { font: 760 1.6875rem/1.25 var(--display); letter-spacing: -.04em; }
+.ledger-summary small {
+  display: block;
+  margin-top: .25rem;
+  font: 550 .8125rem/1.4 var(--sans);
+  letter-spacing: 0;
+  color: var(--ink);
+}
+.ledger-directory { border-radius: 1.25rem; }
+.records-filters[data-platform="true"] { grid-template-columns: minmax(0, 1fr) minmax(0, 25%) minmax(0, 20%) auto; }
+.ledger-error {
+  gap: .625rem;
+  padding: .625rem .875rem;
+  color: var(--destructive);
+  background: var(--danger-bg);
+  margin: 0 var(--orders-inset) var(--orders-inset);
+  justify-content: space-between;
+  border-radius: .875rem;
+}
+.ledger-empty, .ledger-skeleton { display: grid; padding: 2rem var(--orders-inset); gap: 1rem; }
+.ledger-empty { justify-items: center; text-align: center; }
+.ledger-empty > svg { width: 3rem; height: 3rem; color: var(--primary); background: var(--secondary); padding: .75rem; border-radius: 1rem; }
+.ledger-empty h2 { font: 740 1.125rem/1.375 var(--display); }
+.ledger-skeleton div { height: 4rem; border-radius: .875rem; background: var(--muted); }
+
+/* One reading order for desktop rows, touch layouts and expanded receipts. */
+.ledger-orders {
+  --tracks: minmax(14.25rem, 1.65fr) minmax(8rem, 1.2fr) minmax(7rem, .97fr)
+    minmax(7rem, 1fr) minmax(5.75rem, .77fr) minmax(5rem, .65fr) 7.125rem;
+}
+.ledger-columns, .ledger-row, .ledger-refund-row {
+  display: grid;
+  position: relative;
+  grid-template-columns: var(--tracks);
+  gap: .75rem;
+  align-items: center;
+  padding: .9375rem var(--orders-inset);
+  min-width: 0;
+}
+.ledger-row {
+  grid-template-areas: "identity venue payment progress created amount action";
+  font-size: .875rem;
+}
+.ledger-row > *, .ledger-refund-row > * { min-width: 0; }
+.ledger-columns {
+  min-height: 2.75rem;
+  padding-block: .5rem;
+  border-block: 1px solid var(--border);
+  background: #f3f5f2;
+  color: var(--muted-foreground);
+  font-size: .8125rem;
+  font-weight: 600;
+}
+.ledger-columns button { display: flex; align-items: center; gap: .375rem; min-width: 0; text-align: left; }
+.ledger-columns :is(button:last-of-type, span) { justify-self: end; }
+.ledger-columns svg { width: .875rem; height: .875rem; flex: none; }
+.ledger-columns button:is(:hover, [data-active=true]) { color: var(--primary); }
+.ledger-order + .ledger-order, .ledger-refund { border-top: 1px solid var(--border); }
+.ledger-row:has(.orders-toggle:hover), .ledger-refund-row:has(.ledger-refund-toggle:hover) { background: #f7faf7; }
+.ledger-list [data-expanded=true] > :is(.ledger-row, .ledger-refund-row) { background: #f0f8f3; box-shadow: inset 3px 0 var(--primary); }
+.ledger-list [data-expanded=true] > .admin-order-detail { box-shadow: inset 3px 0 var(--primary); }
+.ledger-row .orders-toggle { grid-area: identity; gap: .5rem; }
+.ledger-row .orders-art { width: 2.25rem; height: 2.25rem; }
+.ledger-row .orders-toggle strong { font-size: .90625rem; }
+.ledger-venue, .ledger-payment, .ledger-progress, .ledger-created, .ledger-reference, .ledger-refund-state,
+.ledger-refund-amount, .ledger-reason {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: start;
+  gap: .3125rem;
+  color: var(--muted-foreground);
+  font-size: .8125rem;
+  line-height: 1.375;
+}
+.ledger-venue { grid-area: venue; }
+.ledger-venue strong, .ledger-reference > span:first-of-type { font-weight: 640; color: var(--foreground); }
+.ledger-payment { grid-area: payment; }
+.ledger-progress { grid-area: progress; }
+.ledger-created { grid-area: created; gap: .125rem; }
+.ledger-payment .status-badge, .ledger-progress .status-badge, .ledger-badge {
+  display: inline-flex;
+  white-space: normal;
+  max-width: 100%;
+  text-align: left;
+  line-height: 1.35;
+  font-size: .75rem;
+  padding: .25rem .5625rem;
+  border-radius: .6875rem;
+  font-weight: 650;
+  height: auto;
+  overflow: visible;
+}
+.ledger-payment .status-badge[data-tone="warning"] { color: #644398; background: #f0ebfc; }
+.ledger-progress .status-badge { font-weight: 560; padding: 0; background: transparent; color: var(--muted-foreground); border: 0; }
+.ledger-warning { color: var(--destructive); gap: .3125rem; font-weight: 570; }
+.ledger-warning svg { width: .9375rem; height: .9375rem; }
+.ledger-amount {
+  font: 780 1rem/1.35 var(--display);
+  font-variant-numeric: tabular-nums;
+  color: var(--foreground);
+  letter-spacing: -.02em;
+  text-align: right;
+}
+.ledger-row > .ledger-amount { grid-area: amount; }
+.ledger-action {
+  position: relative;
+  grid-area: action;
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  justify-self: end;
+  gap: .375rem;
+}
+.ledger-action-note { font-size: .8125rem; color: var(--muted-foreground); }
+.ledger-action button { border-radius: .75rem; height: auto; min-height: 2.25rem; padding-block: .375rem; }
+.ledger-action [data-variant="outline"] { color: var(--pine); }
+.ledger-review-actions { gap: .375rem; }
+.ledger-review-actions [data-variant="destructive"] { background: white; border-color: #eac9cf; }
+.ledger-review-actions [data-variant="destructive"]:hover { background: var(--danger-bg); }
+
+/* The amount and review controls stay beside the reason. IDs stay with the breakdown. */
+.ledger-refund-row {
+  grid-template-columns: minmax(12.5rem, 1.15fr) minmax(0, 1.8fr) minmax(8.5rem, .85fr) minmax(6.5rem, .65fr);
+  grid-template-areas: "reference reason state amount";
+  gap: 1.125rem;
+  padding-block: 1.125rem;
+}
+.ledger-refund-row[data-request=true] {
+  grid-template-columns: minmax(12.5rem, 1.15fr) minmax(0, 1.35fr) minmax(8rem, .9fr) minmax(6rem, .6fr) 12rem;
+  grid-template-areas: "reference reason state amount action";
+}
+.ledger-reference { grid-area: reference; gap: .25rem; }
+.ledger-reference h2 { min-width: 0; width: 100%; }
+.ledger-reference button {
+  flex-wrap: nowrap;
+  gap: .375rem;
+  font: 780 .9375rem/1.4 var(--display);
+  letter-spacing: -.018em;
+  text-align: left;
+  color: var(--pine);
+  max-width: 100%;
+  border-radius: .375rem;
+}
+.ledger-reference button::after { content: ""; position: absolute; inset: 0; }
+.ledger-reference button svg { width: 1rem; height: 1rem; flex: none; color: var(--primary); }
+.ledger-reference button[aria-expanded=true] svg:last-child { transform: rotate(180deg); }
+.ledger-reference button:hover { color: var(--primary); }
+.ledger-reason { grid-area: reason; }
+.ledger-reason > strong { color: var(--primary); font-weight: 650; }
+.ledger-reason p { white-space: pre-wrap; }
+.ledger-reason p:not(.ledger-note, .ledger-warning) { color: var(--foreground); font-size: .875rem; }
+.ledger-reason .ledger-note { padding-left: .625rem; border-left: 2px solid var(--input); }
+.ledger-refund[data-expanded=false] .ledger-reason > :not(.ledger-warning) {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.ledger-refund-state { grid-area: state; }
+.ledger-badge { background: var(--muted); color: var(--muted-foreground); }
+.ledger-badge[data-status="Pending"] { background: #f1edfc; color: #5d458e; }
+.ledger-badge[data-status="Processing"] { background: #e9f1fb; color: #29588b; }
+.ledger-badge:is([data-status="Approved"], [data-status="Succeeded"]) { background: var(--secondary); color: var(--primary); }
+.ledger-badge:is([data-status="Failed"], [data-status="Rejected"]) { background: var(--danger-bg); color: var(--destructive); }
+.ledger-refund-amount { grid-area: amount; justify-items: end; text-align: right; }
+.ledger-refund-amount span { font-weight: 570; font-size: .75rem; }
+.ledger-refund-amount strong { font-size: 1.125rem; }
+
+.ledger-detail .orders-panel-stack { grid-template-columns: minmax(0, 1fr); }
+.ledger-detail .payment-identifier button, .ledger-approval .payment-identifier button, .ledger-refund-detail .payment-identifier button {
+  padding: 0;
+  width: 2rem;
+  height: 2rem;
+}
+.ledger-detail fieldset { min-width: 0; }
+.ledger-detail .payment-settlement, .ledger-identifiers { margin-top: .875rem; }
+.ledger-identifiers { border-top: 1px solid var(--border); padding-top: .75rem; }
+.ledger-detail .payment-settlement {
+  padding: .875rem;
+  gap: .75rem;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  background: var(--background);
+  border: 0;
+  border-radius: .875rem;
+}
+.ledger-detail .payment-settlement-grid { font-size: .8125rem; gap: .5rem .75rem; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+.ledger-detail .payment-settlement-grid strong { text-align: right; color: var(--foreground); }
+.ledger-detail .payment-settlement-grid :is(span, strong):nth-last-child(-n+2) {
+  color: var(--primary);
+  font-weight: 700;
+  padding-top: .5rem;
+  border-top: 1px dashed var(--input);
+}
+.ledger-detail .payment-settlement-actions { display: flex; gap: .375rem; flex-wrap: wrap; }
+.ledger-detail .payment-settlement-actions > * {
+  white-space: normal;
+  height: auto;
+  padding-block: .5rem;
+  border-radius: .625rem;
+}
+.ledger-detail .payment-settlement-meta { font-size: .75rem; }
+.ledger-detail .payment-settlement-alert { min-width: 0; }
+.ledger-refund-detail .payment-identifier code { white-space: normal; }
+.order-decision.ledger-approval[data-slot="dialog-content"] { width: min(35rem, 100vw - 1.5rem); }
+.ledger-approval-lines, .ledger-approval-info dl {
+  display: grid;
+  gap: .75rem;
+  grid-template-columns: minmax(0, 1fr);
+}
+.ledger-approval-line, .ledger-approval-info dl > div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: .5rem;
+  font-variant-numeric: tabular-nums;
+}
+.ledger-approval-line > :first-child { min-width: 0; flex: 1 1 9rem; font-weight: 580; }
+.ledger-approval-line input { width: min(100%, 7.5rem); text-align: right; }
+.ledger-approval-info {
+  background: var(--background);
+  padding: .75rem .875rem;
+  border-radius: .875rem;
+  font-size: .8125rem;
+}
+.ledger-approval-info summary { color: var(--pine); font-weight: 640; cursor: pointer; }
+.ledger-approval-info dl { margin-top: .75rem; gap: .5rem; color: var(--muted-foreground); }
+.ledger-approval-info dd { font-weight: 600; color: var(--foreground); min-width: 0; }
+.ledger-approval-warning {
+  display: flex;
+  gap: .5rem;
+  flex: 1 0 100%;
+  color: var(--destructive);
+  font-weight: 560;
+  font-size: .8125rem;
+}
+.ledger-approval-warning svg { width: 1rem; height: 1rem; flex: none; margin-top: .125rem; }
+@container decision (width < 24rem) {
+  .ledger-approval .order-refund-mode { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); }
+  .ledger-approval .order-refund-mode button { padding: .5rem .25rem; font-size: .8125rem; height: 100%; }
+}
+@container decision (width < 16rem) {
+  .ledger-approval .order-refund-mode { grid-auto-flow: row; }
+}
+@media (max-height: 680px) {
+  .ledger-approval [data-slot="dialog-footer"] { position: static; }
+}
+
+@container ledger (width < 64rem) {
+  .ledger-columns { display: none; }
+  .records-filters[data-view=orders] { grid-template-columns: minmax(0, 1fr) minmax(0, 24%) auto auto; }
+  .records-filters[data-platform=true][data-view=orders] { grid-template-columns: minmax(0, 1fr) minmax(0, 25%) minmax(0, 21%) auto auto; }
+  .records-toolbar .orders-compact-sort { display: inline-flex; }
+  .ledger-order:first-of-type { border-top: 1px solid var(--border); }
+  .ledger-row {
+    grid-template-columns: minmax(13.5rem, 1.5fr) minmax(0, 1.1fr) minmax(0, 1fr) minmax(6rem, .7fr) 7rem;
+    grid-template-areas: "identity venue payment amount action" "identity venue progress created action";
+    gap: .25rem .75rem;
+    padding-block: .875rem;
+  }
+  .ledger-payment { gap: .25rem; }
+  .ledger-created { justify-items: end; text-align: right; font-size: .75rem; }
+  .ledger-venue { gap: .25rem; }
+  .ledger-refund-row, .ledger-refund-row[data-request=true] {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr) minmax(0, 1fr);
+    grid-template-areas: "reference reason amount" "state reason action";
+    gap: .625rem 1rem;
+  }
+  .ledger-refund-row[data-request=false] .ledger-refund-amount { grid-row: 1 / -1; }
+  .ledger-review-actions { justify-content: flex-end; }
+}
+@container ledger (width < 54rem) {
+  .ledger-summary { gap: .625rem; }
+  .ledger-summary > div { padding: .75rem; gap: .1875rem .625rem; }
+  .ledger-summary svg { width: 2.125rem; height: 2.125rem; border-radius: .6875rem; padding: .5rem; }
+  .ledger-summary dd { font-size: 1.375rem; }
+  .records-toolbar :is(.records-more, .orders-compact-sort) { width: 2.6875rem; padding: .25rem; gap: .25rem; }
+  .records-toolbar .records-more:has(strong) { width: auto; }
+  .records-toolbar :is(.records-more, .orders-compact-sort) span { display: none; }
+  .ledger-row { grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr) minmax(0, 1fr) 7rem; grid-template-areas:
+    "identity venue payment amount"
+    "identity venue progress action"
+    "identity created progress action"; }
+  .ledger-created { display: flex; flex-wrap: wrap; gap: .25rem; text-align: left; }
+  .ledger-venue { gap: .125rem; }
+  .ledger-action .ledger-action-note { font-size: .78125rem; }
+}
+@container ledger (width < 44rem) {
+  .ledger-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .5rem; }
+  .records-views [role="tab"] { flex: 1; gap: .375rem; font-size: .875rem; padding-inline: .125rem; }
+  .records-tabs .records-views { gap: .625rem; }
+  .records-filters, .records-filters[data-platform=true] { grid-template-columns: minmax(0, 1fr) auto; gap: .5rem; }
+  .records-filters[data-view=orders], .records-filters[data-platform=true][data-view=orders] {
+    grid-template-columns: minmax(0, 1fr) auto auto;
+  }
+  .records-search { grid-column: 1; }
+  .records-filters .records-more { grid-row: 1; grid-column: 2; }
+  .records-filters .orders-compact-sort { grid-row: 1; grid-column: 3; }
+  .records-filters .restaurant-combobox-trigger { grid-column: 1 / -1; grid-row: 2; }
+  .ledger-status-filter { grid-column: 1 / -1; }
+  .records-filters[data-platform=true] .restaurant-combobox-trigger, .records-filters[data-platform=true] .ledger-status-filter {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    width: calc(50% - .25rem);
+  }
+  .records-filters[data-platform=true] .ledger-status-filter { justify-self: end; }
+  .records-extra:not([hidden]) { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .5rem; padding: .625rem; }
+  .records-extra > button:last-child { grid-column: 1 / -1; }
+  .records-toolbar [data-slot="select-trigger"], .records-toolbar .restaurant-combobox-trigger { padding-inline: .625rem; font-size: .8125rem; }
+  .ledger-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas: "identity amount" "venue venue" "payment progress" "created action";
+    gap: .625rem;
+  }
+  .ledger-venue, .ledger-payment, .ledger-progress { display: flex; flex-wrap: wrap; align-items: center; gap: .375rem .5rem; }
+  .ledger-venue span::before { content: '·'; padding-right: .5rem; }
+  .ledger-progress { justify-content: end; text-align: right; }
+  .ledger-row .ledger-amount { max-width: 8rem; }
+  .ledger-row .orders-toggle strong { font-size: .9375rem; }
+  .ledger-row .orders-toggle > span { gap: .125rem; }
+  .ledger-detail.admin-order-detail, .ledger-refund-detail.admin-order-detail { grid-template-columns: minmax(0, 1fr); }
+  .ledger-detail .orders-panel-stack { display: contents; }
+  .ledger-detail .orders-payment-detail { grid-row: 1; }
+  .ledger-refund-row, .ledger-refund-row[data-request=true] {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas: "reference amount" "reason reason" "state action";
+    gap: .75rem;
+  }
+  .ledger-refund-row[data-request=false] .ledger-refund-amount { grid-row: 1; }
+  .ledger-refund-amount { max-width: 8rem; align-self: start; }
+  .ledger-refund-state { font-size: .75rem; }
+  .ledger-review-actions { gap: .375rem; }
+  .ledger-review-actions button { min-height: 2.5rem; padding-inline: .5rem; }
+  .ledger-refund-row[data-request=false] .ledger-refund-state { grid-column: 1 / -1; display: flex; align-items: center; flex-wrap: wrap; gap: .5rem; }
+  .ledger-refund-row .ledger-reason { gap: .25rem; }
+  .ledger-directory .orders-pagination > div { width: 100%; justify-content: space-between; }
+}
+@container ledger (width < 35rem) {
+  .ledger-title { flex: 1; gap: .5rem; justify-content: space-between; }
+  .records-views [role="tab"] { font-size: .8125rem; }
+  .records-views [role="tab"] svg { display: none; }
+  .ledger-summary > div { padding: .625rem .75rem; border-radius: .875rem; }
+  .ledger-summary dt span { font-size: .75rem; }
+  .ledger-summary small { font-size: .75rem; }
+  .ledger-summary dd { font-size: 1.25rem; }
+  .records-toolbar input { font-size: 1rem; }
+  .records-toolbar input::placeholder { font-size: .875rem; }
+  .ledger-refund-row .ledger-reference h2 button { font-size: .875rem; }
+  .ledger-refund-row .ledger-reference h2 svg:first-child { display: none; }
+  .ledger-row .orders-art { width: 2rem; height: 2rem; }
+  .ledger-row .orders-toggle { gap: .4375rem; }
+  .ledger-detail.admin-order-detail, .ledger-refund-detail.admin-order-detail {
+    --panel-gap: .625rem;
+    --panel-pad: .8125rem;
+    padding: .625rem;
+  }
+  .ledger-detail .payment-settlement-actions > * { flex: 1 0 45%; font-size: .75rem; gap: .25rem; }
+  .ledger-detail .payment-settlement { padding: .625rem; }
+  .records-views [role="tab"]::after { bottom: -2px; }
+}
+@container ledger (width < 25rem) {
+  .ledger-row .orders-toggle strong { font-size: .84375rem; }
+  .ledger-row .orders-art { width: 1.75rem; height: 1.75rem; }
+  .ledger-row .ledger-amount { font-size: .9375rem; }
+  .records-tabs .records-views { gap: .375rem; }
+  .records-views [role="tab"] { font-size: .78125rem; }
+  .ledger-refund-row[data-request=true] { grid-template-areas: "reference amount" "reason reason" "state state" "action action"; }
+  .ledger-refund-state { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; }
+  .ledger-review-actions, .ledger-refund-row .ledger-action { width: 100%; }
+  .ledger-review-actions button { flex: 1; }
+  .records-extra:not([hidden]) { grid-template-columns: minmax(0, 1fr); }
+}
+@container ledger (21rem <= width < 44rem) {
+  .ledger-row {
+    grid-template-columns: minmax(0, 1fr) 1.5rem minmax(6.375rem, 29%);
+    grid-template-areas: "identity identity amount" "venue venue venue" "payment progress progress" "created created action";
+  }
+  .ledger-progress .status-badge { text-align: right; }
+}
+@container ledger (width < 21rem) {
+  .records-views [role="tab"] { font-size: .75rem; }
+  .ledger-summary > div { gap: .25rem; padding: .625rem .5rem; }
+  .ledger-summary svg { width: 1.625rem; height: 1.625rem; padding: .375rem; border-radius: .5625rem; }
+  .ledger-row .orders-art, .records-search > svg { display: none; }
+  .ledger-row .orders-toggle { grid-template-columns: minmax(0, 1fr); }
+  .records-search input { padding-left: .625rem; }
+  .ledger-row { grid-template-areas: "identity amount" "venue venue" "payment payment" "progress action" "created action"; gap: .5rem; }
+  .ledger-row .ledger-progress { justify-content: start; text-align: left; }
+  .ledger-refund-amount strong { font-size: 1rem; }
+  .ledger-refund-row, .ledger-refund-row[data-request=true] { gap: .625rem; }
+  .ledger-refund-amount { max-width: 6.25rem; }
+  .records-filters[data-platform=true] .restaurant-combobox-trigger, .records-filters[data-platform=true] .ledger-status-filter { width: 100%; grid-row: auto; }
+}
+@container ledger (width < 17rem) {
+  .ledger-row, .ledger-refund-row, .ledger-refund-row[data-request=true] {
+    grid-template-columns: minmax(0, 1fr);
+    gap: .375rem;
+  }
+  .ledger-row { grid-template-areas: "identity" "venue" "payment" "progress" "created" "amount" "action"; }
+  .ledger-refund-row, .ledger-refund-row[data-request=true] { grid-template-areas: "reference" "reason" "state" "amount" "action"; }
+  .ledger-refund-row[data-request=false] .ledger-refund-amount { grid-row: auto; }
+  .ledger-row .ledger-amount, .ledger-refund-amount { max-width: none; text-align: left; justify-items: start; }
+  .ledger-action { justify-self: stretch; justify-content: flex-start; }
+  .ledger-action button { flex: 1 1 100%; white-space: normal; }
+  .ledger-directory .orders-pagination [data-slot="select-trigger"] { white-space: normal; width: 100%; height: auto; }
+  .ledger-directory .orders-pagination [data-slot="select-value"] { white-space: normal; -webkit-line-clamp: unset; }
+  .ledger-detail .my-order-options > div { display: flex; flex-wrap: wrap; justify-content: space-between; }
+}
+@media (width < 36rem) {
+  .admin-payments-page, .admin-payments-page .records-tabs, .records-content:not([hidden]) { gap: .75rem; }
+}

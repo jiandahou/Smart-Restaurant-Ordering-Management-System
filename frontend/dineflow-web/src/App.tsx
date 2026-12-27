@@ -1,5 +1,5 @@
-import { Suspense, lazy } from 'react'
-import { Route, Routes } from 'react-router-dom'
+import { Suspense, lazy, useLayoutEffect, useRef } from 'react'
+import { Navigate, Route, Routes, useLocation, useNavigationType } from 'react-router-dom'
 import './App.css'
 import { ProtectedRoute } from './routes/ProtectedRoute'
 import { Toaster } from './components/ui/sonner'
@@ -65,12 +65,27 @@ const RefundPolicyPage = lazy(() => import('./pages/LegalPages').then((module) =
 const RestaurantTermsPage = lazy(() => import('./pages/LegalPages').then((module) => ({ default: module.RestaurantTermsPage })))
 
 function App() {
+  const { pathname, hash } = useLocation()
+  const navigation = useNavigationType()
+  const lastPath = useRef(pathname)
+
+  // Open a new screen at its heading. Leave history restoration, hash links
+  // and changes to the current page's filters alone.
+  useLayoutEffect(() => {
+    if (lastPath.current !== pathname && !hash && navigation !== 'POP') {
+      window.scrollTo({ top: 0, behavior: 'instant' })
+    }
+    lastPath.current = pathname
+  }, [hash, navigation, pathname])
+
   return (
     <>
+      <OfflineNotice />
       {/* One boundary around the whole table: a per-route boundary would remount the fallback on
           every navigation, and the chunks are small enough that nobody sees this twice. */}
       <Suspense fallback={<div className="route-loading" role="status" aria-live="polite">Loading…</div>}>
         <Routes>
+          <Route path="/" element={<Navigate to="/login" replace />} />
           <Route path="/login" element={<LoginPage />} />
           <Route path="/register" element={<RegisterCustomerPage />} />
           <Route path="/forgot-password" element={<ForgotPasswordPage />} />
@@ -130,7 +145,6 @@ function App() {
           <Route path="*" element={<NotFoundPage />} />
         </Routes>
       </Suspense>
-      <OfflineNotice />
       <LegalFooter />
       <Toaster position="top-center" richColors />
     </>

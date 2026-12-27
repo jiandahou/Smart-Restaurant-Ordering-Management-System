@@ -52,6 +52,40 @@ describe('DashboardCanvas customization', () => {
     expect(screen.getByRole('region', { name: 'Alpha' })).toBeInTheDocument()
   })
 
+  it('protects an unsaved editor from being unmounted during layout changes', () => {
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true)
+    try {
+      const dirty = { ...widgets[0], hasUnsavedChanges: true }
+      render(<DashboardCanvas widgets={[dirty]} storageScope="owner-1" />)
+      fireEvent.click(screen.getByRole('button', { name: 'Customize' }))
+      const hide = screen.getByRole('button', { name: 'Hide Alpha' })
+      fireEvent.click(hide)
+      expect(screen.getByText('Alpha content')).toBeVisible()
+      fireEvent.click(hide)
+      expect(screen.queryByText('Alpha content')).toBeNull()
+    } finally {
+      confirm.mockRestore()
+    }
+  })
+
+  it('asks before cancelling or undoing the restoration of an editor with a new draft', () => {
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
+    const scope = 'owner-1'
+    localStorage.setItem(dashboardStorageKey(scope), JSON.stringify([{ id: 'alpha', w: 1, h: 1, hidden: true }]))
+    try {
+      const { rerender } = render(<DashboardCanvas widgets={widgets} storageScope={scope} />)
+      fireEvent.click(screen.getByRole('button', { name: 'Customize' }))
+      fireEvent.click(screen.getByRole('button', { name: 'Show Alpha' }))
+      rerender(<DashboardCanvas widgets={[{ ...widgets[0], hasUnsavedChanges: true }, widgets[1]]} storageScope={scope} />)
+      fireEvent.click(screen.getByRole('button', { name: 'Undo' }))
+      fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+      expect(confirm).toHaveBeenCalledTimes(2)
+      expect(screen.getByText('Alpha content')).toBeVisible()
+    } finally {
+      confirm.mockRestore()
+    }
+  })
+
   it('supports undo before saving a draft', () => {
     render(<DashboardCanvas widgets={widgets} storageScope="owner-1" />)
 
@@ -143,6 +177,27 @@ describe('a widget that has not registered yet', () => {
     }]} storageScope={scope} />)
 
     expect(screen.queryByText('Hours')).not.toBeInTheDocument()
+  })
+
+  it('restores the order, size and visibility of widgets registered after a restaurant load', () => {
+    const lateWidgets: DashboardWidget[] = [
+      { id: 'opening-hours', title: 'Hours', allowedSizes: [{ w: 2, h: 1 }, { w: 1, h: 2 }], render: () => 'Hours' },
+      { id: 'watch', title: 'Watched items', allowedSizes: [{ w: 1, h: 1 }], render: () => 'Watched' },
+    ]
+    const preferences = [
+      { id: 'opening-hours', w: 1, h: 2, hidden: false },
+      stored[0], stored[1],
+      { id: 'watch', w: 1, h: 1, hidden: true },
+    ]
+    localStorage.setItem(key, JSON.stringify(preferences))
+    const { rerender } = render(<DashboardCanvas widgets={widgets} storageScope={scope} />)
+    expect(screen.queryByText('Hours')).toBeNull()
+    rerender(<DashboardCanvas widgets={[...widgets, ...lateWidgets]} storageScope={scope} />)
+    const regions = screen.getAllByRole('region')
+    expect(regions.map((region) => region.getAttribute('aria-label'))).toEqual(['Hours', 'Alpha'])
+    expect(regions[0]).toHaveAttribute('data-w', '1')
+    expect(regions[0]).toHaveAttribute('data-h', '2')
+    expect(JSON.parse(localStorage.getItem(key)!)).toEqual(preferences)
   })
 
   it('still records what the visible widgets are doing', () => {

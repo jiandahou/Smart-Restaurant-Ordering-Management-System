@@ -56,6 +56,17 @@ describe('OfflineNotice', () => {
     expect(screen.getByRole('status')).toHaveTextContent(/you are offline/i)
   })
 
+  it('reserves the notice height for sticky controls and releases it on reconnect', () => {
+    vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(72)
+    setOnLine(false)
+    const { container } = render(<OfflineNotice />)
+    expect(container.style.getPropertyValue('--offline-height')).toBe('72px')
+
+    setOnLine(true)
+    fire('online')
+    expect(container.style.getPropertyValue('--offline-height')).toBe('')
+  })
+
   it('takes the notice away once the connection is back', () => {
     setOnLine(false)
     render(<OfflineNotice />)

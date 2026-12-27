@@ -27,7 +27,7 @@ export function PasswordRequirements({
           <li
             key={rule.id}
             className={`flex items-center gap-1.5 text-xs ${
-              rule.met ? 'text-emerald-700 dark:text-emerald-400' : 'text-muted-foreground'
+              rule.met ? 'text-emerald-700' : 'text-muted-foreground'
             }`}
           >
             {rule.met

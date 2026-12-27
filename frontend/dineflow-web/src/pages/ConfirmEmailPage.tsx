@@ -4,6 +4,7 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { toast } from 'sonner'
 import { confirmEmail } from '../auth/authSlice'
 import { Button } from '../components/ui/button'
+import { AuthLayout } from '../layout/AuthLayout'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '../components/ui/card'
 import { useAppDispatch } from '../hooks'
 
@@ -60,10 +61,9 @@ export function ConfirmEmailPage() {
   }, [dispatch, navigate, token, userId])
 
   return (
-    <main className="login-screen">
+    <AuthLayout>
       <Card className="login-card">
         <CardHeader>
-          <p className="eyebrow">DineFlow</p>
           <CardTitle asChild><h1>Email confirmation</h1></CardTitle>
           <CardDescription>{message}</CardDescription>
         </CardHeader>
@@ -82,6 +82,6 @@ export function ConfirmEmailPage() {
           )}
         </CardContent>
       </Card>
-    </main>
+    </AuthLayout>
   )
 }

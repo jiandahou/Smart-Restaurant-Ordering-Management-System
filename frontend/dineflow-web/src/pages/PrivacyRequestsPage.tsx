@@ -99,11 +99,10 @@ export function PrivacyRequestsPage() {
   const selected = requestTypes.find((type) => type.value === requestType)
 
   return (
-    <main className="mx-auto w-full max-w-3xl space-y-5 p-4 sm:p-6">
-      <h1 className="flex items-center gap-2 font-heading text-xl font-medium">
-        <ShieldCheck size={20} />
-        Your privacy requests
-      </h1>
+    <main className="content-grid privacy-workspace">
+      <header className="workspace-heading">
+        <h1>Your privacy requests</h1>
+      </header>
 
       <Card>
         <CardHeader>

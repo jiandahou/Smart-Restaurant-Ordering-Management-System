@@ -1,5 +1,5 @@
 import { zodResolver } from '@hookform/resolvers/zod'
-import { Fingerprint, Link2, LogIn, Mail, OctagonAlert, ShieldCheck } from 'lucide-react'
+import { ArrowRight, Fingerprint, KeyRound, Link2, Mail, OctagonAlert, ShieldCheck } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useForm } from 'react-hook-form'
 import { Link, Navigate, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
@@ -24,6 +24,7 @@ import { resolvePostLoginDestination } from '../auth/postLoginDestination'
 import { getSafeMenuReturnPath } from '../lib/customerMenuNavigation'
 import { passkeyLogin, verifyMfaLogin } from '../auth/authSlice'
 import { Button } from '../components/ui/button'
+import { AuthLayout } from '../layout/AuthLayout'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '../components/ui/card'
 import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from '../components/ui/form'
 import { Input } from '../components/ui/input'
@@ -350,12 +351,13 @@ export function LoginPage() {
   }
 
   return (
-    <main className="login-screen">
+    <AuthLayout>
       <Card className="login-card">
         <CardHeader>
-          <p className="eyebrow">DineFlow</p>
-          <CardTitle asChild><h1>Sign in</h1></CardTitle>
-          <CardDescription>Use your account to access the restaurant console.</CardDescription>
+          <CardTitle asChild><h1>{mfaChallenge ? 'Verify your sign-in' : 'Welcome back'}</h1></CardTitle>
+          {!mfaChallenge && (
+            <CardDescription>Sign in to manage your restaurant or track your orders.</CardDescription>
+          )}
         </CardHeader>
         <CardContent>
           {mfaChallenge ? (
@@ -424,141 +426,163 @@ export function LoginPage() {
             </Form>
           ) : (
             <Tabs defaultValue="password" className="auth-tabs">
-            {oauthErrorMessage ? (
-              <div className="confirm-status error" role="alert">
-                <OctagonAlert size={22} />
-                <span>{oauthErrorMessage}</span>
-              </div>
-            ) : null}
-            <TabsList className="grid w-full grid-cols-2">
-              <TabsTrigger value="password">
-                <LogIn size={16} />
-                Password
-              </TabsTrigger>
-              <TabsTrigger value="magic-link">
-                <Link2 size={16} />
-                Email link
-              </TabsTrigger>
-            </TabsList>
-            <TabsContent value="password">
-              <Form {...passwordForm}>
-                <form className="form-grid" onSubmit={passwordForm.handleSubmit(handlePasswordSubmit)}>
-                  {/* Only ever rendered in a development build — the branch is compiled out of
-                      production along with the credentials themselves. */}
-                  {isDemoLoginAutofilled ? (
-                    <p className="auth-note">
-                      Development build: prefilled with the seeded demo account. Set
-                      {' '}<code>VITE_DEMO_LOGIN=off</code> to start from empty fields.
-                    </p>
-                  ) : null}
-                  <FormField
-                    control={passwordForm.control}
-                    name="email"
-                    render={({ field }) => (
-                      <FormItem>
-                        <FormLabel>Email</FormLabel>
-                        <FormControl>
-                          <Input type="email" autoComplete="email" {...field} />
-                        </FormControl>
-                        <FormMessage />
-                      </FormItem>
-                    )}
-                  />
-                  <FormField
-                    control={passwordForm.control}
-                    name="password"
-                    render={({ field }) => (
-                      <FormItem>
-                        <FormLabel>Password</FormLabel>
-                        <FormControl>
-                          <PasswordInput autoComplete="current-password" {...field} />
-                        </FormControl>
-                        <FormMessage />
-                      </FormItem>
-                    )}
-                  />
-
-                  <label className="flex items-center gap-2 text-sm text-muted-foreground">
-                    <input
-                      type="checkbox"
-                      className="size-4"
-                      checked={rememberMe}
-                      onChange={(event) => setRememberMe(event.target.checked)}
+              {oauthErrorMessage ? (
+                <div className="confirm-status error" role="alert">
+                  <OctagonAlert size={22} />
+                  <span>{oauthErrorMessage}</span>
+                </div>
+              ) : null}
+              <TabsList className="grid w-full grid-cols-2">
+                <TabsTrigger value="password">
+                  <KeyRound size={16} />
+                  Password
+                </TabsTrigger>
+                <TabsTrigger value="magic-link">
+                  <Link2 size={16} />
+                  Email link
+                </TabsTrigger>
+              </TabsList>
+              <TabsContent value="password">
+                <Form {...passwordForm}>
+                  <form className="form-grid" onSubmit={passwordForm.handleSubmit(handlePasswordSubmit)}>
+                    {/* Only ever rendered in a development build — the branch is compiled out of
+                        production along with the credentials themselves. */}
+                    {isDemoLoginAutofilled ? (
+                      <p className="auth-demo">
+                        Demo account prefilled for development.
+                      </p>
+                    ) : null}
+                    <FormField
+                      control={passwordForm.control}
+                      name="email"
+                      render={({ field }) => (
+                        <FormItem>
+                          <FormLabel>Email</FormLabel>
+                          <FormControl>
+                            <Input type="email" autoComplete="email" placeholder="you@example.com" {...field} />
+                          </FormControl>
+                          <FormMessage />
+                        </FormItem>
+                      )}
                     />
-                    <span>Remember me on this device</span>
-                  </label>
+                    <FormField
+                      control={passwordForm.control}
+                      name="password"
+                      render={({ field }) => (
+                        <FormItem>
+                          <div className="auth-password-label">
+                            <FormLabel>Password</FormLabel>
+                            <Link to="/forgot-password">Forgot password?</Link>
+                          </div>
+                          <FormControl>
+                            <PasswordInput autoComplete="current-password" placeholder="Enter your password" {...field} />
+                          </FormControl>
+                          <FormMessage />
+                        </FormItem>
+                      )}
+                    />
 
-                  {passwordForm.formState.errors.root && (
-                    <p className="form-error">{passwordForm.formState.errors.root.message}</p>
-                  )}
+                    <label className="flex items-center gap-2 text-sm text-muted-foreground">
+                      <input
+                        type="checkbox"
+                        className="size-4"
+                        checked={rememberMe}
+                        onChange={(event) => setRememberMe(event.target.checked)}
+                      />
+                      <span>Remember me on this device</span>
+                    </label>
 
-                  <Button type="submit" disabled={passwordForm.formState.isSubmitting}>
-                    <LogIn size={18} />
-                    {passwordForm.formState.isSubmitting ? 'Signing in' : 'Sign in'}
-                  </Button>
-                  <div className="auth-divider">
-                    <span />
-                    <strong>or</strong>
-                    <span />
-                  </div>
-                  <div className={showSocialLegalError && !socialLegalAccepted ? 'rounded-lg border border-destructive bg-destructive/5 p-2' : ''}>
-                    <label className="flex items-start gap-2 text-xs leading-5 text-muted-foreground"><input type="checkbox" className="mt-1 size-4" checked={socialLegalAccepted} onChange={(event) => { setSocialLegalAccepted(event.target.checked); if (event.target.checked) setShowSocialLegalError(false) }} /><span>For first-time social registration, I accept the <Link className="underline" to="/terms/customer" target="_blank">Customer Terms</Link> and acknowledge the <Link className="underline" to="/privacy" target="_blank">Privacy Policy</Link>.</span></label>
-                    {showSocialLegalError && !socialLegalAccepted ? <p className="mt-1 text-xs font-medium text-destructive">Tick this box before continuing with Google.</p> : null}
-                  </div>
-                  <Button type="button" variant="outline" className="google-login-button" onClick={handleGoogleLogin}>
-                    <img aria-hidden="true" className="google-mark" src={googleLogo} alt="" />
-                    Continue with Google
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    onClick={handlePasskeyLogin}
-                    disabled={signingInWithPasskey}
-                  >
-                    <Fingerprint size={18} />
-                    {signingInWithPasskey ? 'Checking passkey' : 'Sign in with passkey'}
-                  </Button>
-                  <p className="auth-switch compact">
-                    <Link to="/forgot-password">Forgot password?</Link>
-                  </p>
-                </form>
-              </Form>
-            </TabsContent>
-            <TabsContent value="magic-link">
-              <Form {...magicLinkForm}>
-                <form className="form-grid" onSubmit={magicLinkForm.handleSubmit(handleMagicLinkSubmit)}>
-                  <FormField
-                    control={magicLinkForm.control}
-                    name="email"
-                    render={({ field }) => (
-                      <FormItem>
-                        <FormLabel>Email</FormLabel>
-                        <FormControl>
-                          <Input type="email" autoComplete="email" placeholder="you@example.com" {...field} />
-                        </FormControl>
-                        <FormMessage />
-                      </FormItem>
+                    {passwordForm.formState.errors.root && (
+                      <p className="form-error">{passwordForm.formState.errors.root.message}</p>
                     )}
-                  />
 
-                  {magicLinkForm.formState.errors.root && (
-                    <p className="form-error">{magicLinkForm.formState.errors.root.message}</p>
-                  )}
+                    <Button type="submit" disabled={passwordForm.formState.isSubmitting}>
+                      {passwordForm.formState.isSubmitting ? 'Signing in' : 'Sign in'}
+                      <ArrowRight size={18} />
+                    </Button>
+                    <div className="auth-divider">
+                      <span />
+                      <strong>or</strong>
+                      <span />
+                    </div>
+                    <div className="auth-alternatives">
+                      <Button type="button" variant="outline" onClick={handleGoogleLogin}>
+                        <img aria-hidden="true" width={18} height={18} src={googleLogo} alt="" />
+                        <span><span className="sr-only">Continue with </span>Google</span>
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        onClick={handlePasskeyLogin}
+                        disabled={signingInWithPasskey}
+                      >
+                        <Fingerprint size={18} />
+                        {signingInWithPasskey
+                          ? 'Checking passkey'
+                          : <span><span className="sr-only">Sign in with </span>Passkey</span>}
+                      </Button>
+                    </div>
+                    <div className="auth-consent">
+                      <label>
+                        <input
+                          type="checkbox"
+                          checked={socialLegalAccepted}
+                          aria-invalid={showSocialLegalError && !socialLegalAccepted}
+                          onChange={(event) => {
+                            setSocialLegalAccepted(event.target.checked)
+                            if (event.target.checked) setShowSocialLegalError(false)
+                          }}
+                        />
+                        <span>
+                          For first-time Google registration, I accept the{' '}
+                          <Link to="/terms/customer" target="_blank">Customer Terms</Link> and acknowledge the{' '}
+                          <Link to="/privacy" target="_blank">Privacy Policy</Link>.
+                        </span>
+                      </label>
+                      {showSocialLegalError && !socialLegalAccepted && (
+                        <p role="alert" className="mt-1 font-medium text-destructive">
+                          Tick this box before continuing with Google.
+                        </p>
+                      )}
+                    </div>
+                  </form>
+                </Form>
+              </TabsContent>
+              <TabsContent value="magic-link">
+                <Form {...magicLinkForm}>
+                  <form className="form-grid" onSubmit={magicLinkForm.handleSubmit(handleMagicLinkSubmit)}>
+                    <FormField
+                      control={magicLinkForm.control}
+                      name="email"
+                      render={({ field }) => (
+                        <FormItem>
+                          <FormLabel>Email</FormLabel>
+                          <FormControl>
+                            <Input type="email" autoComplete="email" placeholder="you@example.com" {...field} />
+                          </FormControl>
+                          <FormMessage />
+                        </FormItem>
+                      )}
+                    />
 
-                  <Button type="submit" disabled={magicLinkForm.formState.isSubmitting}>
-                    <Mail size={18} />
-                    {magicLinkForm.formState.isSubmitting ? 'Sending link' : 'Send magic link'}
-                  </Button>
-                </form>
-              </Form>
-            </TabsContent>
+                    {magicLinkForm.formState.errors.root && (
+                      <p className="form-error">{magicLinkForm.formState.errors.root.message}</p>
+                    )}
+
+                    <Button type="submit" disabled={magicLinkForm.formState.isSubmitting}>
+                      <Mail size={18} />
+                      {magicLinkForm.formState.isSubmitting ? 'Sending link' : 'Send magic link'}
+                    </Button>
+                  </form>
+                </Form>
+              </TabsContent>
             </Tabs>
           )}
           <p className="auth-switch">
-            Need a customer account? <Link to="/register">Create one</Link>
+            New to DineFlow? <Link to="/register">Create a customer account</Link>
           </p>
         </CardContent>
       </Card>
-    </main>
+    </AuthLayout>
   )
 }

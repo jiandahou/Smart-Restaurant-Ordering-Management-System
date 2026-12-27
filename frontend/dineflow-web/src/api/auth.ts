@@ -2960,8 +2960,8 @@ export function getAdminOrderSummary(
   return request<AdminOrderSummary>(`/api/admin/orders/summary${toQueryString(params)}`, options)
 }
 
-export function getAdminOrderStatusHistory(orderId: string) {
-  return request<AdminOrderStatusHistory[]>(`/api/admin/orders/${orderId}/status-history`)
+export function getAdminOrderStatusHistory(orderId: string, options: Pick<RequestInit, 'signal'> = {}) {
+  return request<AdminOrderStatusHistory[]>(`/api/admin/orders/${orderId}/status-history`, options)
 }
 
 export function recordCounterPayment(orderId: string) {

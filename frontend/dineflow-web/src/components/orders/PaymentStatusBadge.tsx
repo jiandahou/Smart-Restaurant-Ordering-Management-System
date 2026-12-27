@@ -25,16 +25,12 @@ const paymentStatusLabels: Record<string, string> = {
   NotRequired: 'Not required',
 }
 
-const paymentStatusClasses: Record<string, string> = {
-  Unpaid: 'border-slate-300 bg-slate-100 text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200',
-  Pending: 'border-amber-300 bg-amber-100 text-amber-800 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-200',
-  Paid: 'border-emerald-300 bg-emerald-100 text-emerald-800 dark:border-emerald-800 dark:bg-emerald-950 dark:text-emerald-200',
-  Failed: 'border-destructive/30 bg-destructive/10 text-destructive',
-  Refunded: 'border-blue-300 bg-blue-100 text-blue-800 dark:border-blue-800 dark:bg-blue-950 dark:text-blue-200',
-  PartiallyRefunded: 'border-blue-300 bg-blue-100 text-blue-800 dark:border-blue-800 dark:bg-blue-950 dark:text-blue-200',
-  Cancelled: 'border-slate-300 bg-background text-muted-foreground dark:border-slate-700',
-  Expired: 'border-slate-300 bg-background text-muted-foreground dark:border-slate-700',
-  NotRequired: 'border-slate-300 bg-slate-100 text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200',
+const paymentStatusTones: Record<string, string> = {
+  Pending: 'warning',
+  Paid: 'success',
+  Failed: 'danger',
+  Refunded: 'info',
+  PartiallyRefunded: 'info',
 }
 
 export function getPaymentStatusLabel(status: string) {
@@ -51,7 +47,8 @@ export function PaymentStatusBadge({
   return (
     <Badge
       variant="outline"
-      className={cn(paymentStatusClasses[status], className)}
+      className={cn('status-badge', className)}
+      data-tone={paymentStatusTones[status] ?? 'neutral'}
       aria-label={`Payment status: ${getPaymentStatusLabel(status)}`}
     >
       {getPaymentStatusLabel(status)}

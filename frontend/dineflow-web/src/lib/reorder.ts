@@ -3,9 +3,8 @@ import type { CustomerOrder } from '@/api/auth'
 import { normalizeCustomerMenuOrderType, type CustomerMenuOrderType } from '@/lib/customerMenuNavigation'
 import { cartSessionIsGone } from '@/lib/cartSessionRecovery'
 
-// Must match the session key scheme used by CustomerMenuPage's loadOrJoinCart:
-//   `${cartSessionPrefix}.restaurant:${restaurantId}:${orderType.toLowerCase()}`
-const cartSessionPrefix = 'dineflow.customer-cart'
+import { cartOptionIds } from './cartOptionIds'
+import { cartStorageKey } from './customerCartSession'
 
 export type ReorderResult = {
   restaurantId: string
@@ -48,10 +47,6 @@ export type ExistingCart = {
   participantId: string
 }
 
-function storageKeyFor(restaurantId: string, orderType: CustomerMenuOrderType) {
-  return `${cartSessionPrefix}.restaurant:${restaurantId}:${orderType.toLowerCase()}`
-}
-
 /**
  * The cart this browser is already holding for the restaurant, or null.
  *
@@ -68,7 +63,7 @@ export async function findOpenCart(
   let stored: { cartId?: string; participantToken?: string; participantId?: string; identity?: string }
 
   try {
-    stored = JSON.parse(sessionStorage.getItem(storageKeyFor(restaurantId, orderType)) ?? 'null') ?? {}
+    stored = JSON.parse(sessionStorage.getItem(cartStorageKey(restaurantId, orderType)) ?? 'null') ?? {}
   } catch {
     return null
   }
@@ -169,9 +164,7 @@ export async function reorderIntoCart(
       continue
     }
 
-    const selectedOptionIds = item.selectedOptions
-      .map((option) => option.menuItemOptionId)
-      .filter((id): id is string => Boolean(id))
+    const selectedOptionIds = cartOptionIds(item.selectedOptions)
 
     try {
       cart = await addCartItem(cart.id, participantToken, {
@@ -199,7 +192,7 @@ export async function reorderIntoCart(
   }
 
   sessionStorage.setItem(
-    storageKeyFor(restaurantId, orderType),
+    cartStorageKey(restaurantId, orderType),
     JSON.stringify({ cartId: cart.id, participantToken, participantId, identity }),
   )
 

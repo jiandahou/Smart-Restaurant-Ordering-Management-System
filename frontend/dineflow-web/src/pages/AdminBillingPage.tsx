@@ -15,6 +15,8 @@ import { useAuth } from '../auth/AuthContext'
 import { useRestaurantPrinting } from '../printing/RestaurantPrintingContext'
 import { publishOperationalStatusInvalidated } from '../lib/operationalNotifications'
 import { formatMoney } from '../lib/formatMoney'
+import { RestaurantCombobox } from '../components/admin/RestaurantCombobox'
+import { usePrimaryRestaurant } from '../components/admin/usePrimaryRestaurant'
 import { Button } from '../components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '../components/ui/card'
 
@@ -88,16 +90,59 @@ function StandingBadge({ billing }: { billing: RestaurantBillingStanding }) {
  */
 export function AdminBillingPage() {
   const { user } = useAuth()
-  const printing = useRestaurantPrinting()
+  const { printRestaurants, isPlatformOwner } = useRestaurantPrinting()
   const [searchParams, setSearchParams] = useSearchParams()
-  // A restaurant admin has one. A platform owner has none of their own, and arrives from a warning
-  // that names the shop it is about, so the link carries it.
-  const restaurantId =
-    searchParams.get('restaurantId') ?? user?.restaurantId ?? printing.activeRestaurantId ?? null
+  const { primaryRestaurant } = usePrimaryRestaurant(isPlatformOwner ? user?.id : undefined, printRestaurants)
+  const requested = searchParams.get('restaurantId')
+  // A stale billing link must never fall through to the charges of another shop.
+  const restaurantId = isPlatformOwner
+    ? requested ? printRestaurants.find((item) => item.id === requested)?.id : primaryRestaurant?.id
+    : user?.restaurantId
+
+  return (
+    <main className="content-grid admin-billing">
+      <header className="workspace-heading">
+        <div>
+          <h1>Platform billing</h1>
+          <p>Fees, payment status and billing details</p>
+        </div>
+        {isPlatformOwner && (
+          <RestaurantCombobox
+            aria-label="Billing restaurant"
+            restaurants={printRestaurants}
+            value={restaurantId ?? ''}
+            compact
+            onValueChange={(id) => {
+              const next = new URLSearchParams(searchParams)
+              next.set('restaurantId', id)
+              next.delete('platformFee')
+              setSearchParams(next)
+            }}
+          />
+        )}
+      </header>
+      {restaurantId ? (
+        <RestaurantBilling key={restaurantId} restaurantId={restaurantId} />
+      ) : (
+        <Card>
+          <CardHeader>
+            <CardDescription>
+              {isPlatformOwner
+                ? 'Select a restaurant to see its platform charges.'
+                : 'This account is not assigned to a restaurant.'}
+            </CardDescription>
+          </CardHeader>
+        </Card>
+      )}
+    </main>
+  )
+}
+
+function RestaurantBilling({ restaurantId }: { restaurantId: string }) {
+  const [searchParams, setSearchParams] = useSearchParams()
   const [operations, setOperations] = useState<RestaurantOperations | null>(null)
-  // Nothing to wait for when there is no restaurant, so the page starts settled rather than
-  // flashing a spinner it would have to clear synchronously.
-  const [loading, setLoading] = useState(Boolean(restaurantId))
+  const [loading, setLoading] = useState(true)
+  const active = useRef(false)
   const [startingCheckout, setStartingCheckout] = useState(false)
   // The countdown has to move. A page left open on "13 days" for a week is worse than no
   // countdown, because it is a number somebody will act on.
@@ -105,24 +150,27 @@ export function AdminBillingPage() {
   const returnHandledRef = useRef<string | null>(null)
 
   const load = useCallback(async () => {
-    if (!restaurantId) return
-
     try {
-      setOperations(await getRestaurantOperations(restaurantId))
+      const result = await getRestaurantOperations(restaurantId)
+      if (active.current && result.id === restaurantId) setOperations(result)
     } catch (error) {
+      if (!active.current) return
       toast.error('Could not load billing', {
         description: error instanceof Error ? error.message : 'Please try again.',
       })
     } finally {
-      setLoading(false)
+      if (active.current) setLoading(false)
     }
   }, [restaurantId])
 
   useEffect(() => {
-    // Off an await, so the state it sets lands after this effect rather than cascading out of it.
-    void (async () => {
-      await load()
-    })()
+    active.current = true
+    let cancelled = false
+    void Promise.resolve().then(() => { if (!cancelled) return load() })
+    return () => {
+      cancelled = true
+      active.current = false
+    }
   }, [load])
 
   useEffect(() => {
@@ -138,22 +186,19 @@ export function AdminBillingPage() {
     if (!result || returnHandledRef.current === result) return
 
     returnHandledRef.current = result
-    void (async () => {
-      if (result === 'success') {
-        toast.success('Payment submitted', {
-          description: 'Stripe confirmation can take a moment. This page updates itself.',
-        })
-        publishOperationalStatusInvalidated(restaurantId ?? undefined)
-        await load()
-      } else if (result === 'cancelled') {
-        toast.info('Checkout cancelled', { description: 'No charge was made.' })
-      }
+    if (result === 'success') {
+      toast.success('Payment submitted', {
+        description: 'Stripe confirmation can take a moment. Use Check with Stripe to refresh.',
+      })
+      publishOperationalStatusInvalidated(restaurantId)
+    } else if (result === 'cancelled') {
+      toast.info('Checkout cancelled')
+    }
 
-      const next = new URLSearchParams(searchParams)
-      next.delete('platformFee')
-      setSearchParams(next, { replace: true })
-    })()
-  }, [searchParams, setSearchParams, load, restaurantId])
+    const next = new URLSearchParams(searchParams)
+    next.delete('platformFee')
+    setSearchParams(next, { replace: true })
+  }, [searchParams, setSearchParams, restaurantId])
 
   const billing = operations?.billing ?? null
   const remaining = useMemo(
@@ -174,11 +219,12 @@ export function AdminBillingPage() {
     start: (id: string) => Promise<{ checkoutUrl?: string | null; message?: string }>,
     failureTitle: string,
   ) => {
-    if (!restaurantId) return
+    if (startingCheckout) return
     setStartingCheckout(true)
 
     try {
       const response = await start(restaurantId)
+      if (!active.current) return
       if (response.checkoutUrl) {
         window.location.assign(response.checkoutUrl)
         return
@@ -187,6 +233,7 @@ export function AdminBillingPage() {
       toast.info(response.message ?? 'Nothing to do.')
       await load()
     } catch (error) {
+      if (!active.current) return
       toast.error(failureTitle, {
         description: error instanceof Error ? error.message : 'Please try again.',
       })
@@ -196,15 +243,17 @@ export function AdminBillingPage() {
   }
 
   const syncFromStripe = async () => {
-    if (!restaurantId) return
+    if (startingCheckout) return
     setStartingCheckout(true)
 
     try {
       await syncRestaurantBilling(restaurantId)
+      if (!active.current) return
       publishOperationalStatusInvalidated(restaurantId)
       await load()
       toast.success('Checked with Stripe')
     } catch (error) {
+      if (!active.current) return
       toast.error('Could not check with Stripe', {
         description: error instanceof Error ? error.message : 'Please try again.',
       })
@@ -216,158 +265,156 @@ export function AdminBillingPage() {
   const owes = billing !== null
     && (billing.standing === 'PastDue' || billing.standing === 'Suspended')
 
-  return (
-    <div className="admin-billing">
-      <h1 className="admin-billing-title">Platform billing</h1>
-
-      {loading ? (
-        <div className="admin-billing-loading">
-          <Loader2 className="animate-spin" size={20} />
-          <span>Loading billing…</span>
-        </div>
-      ) : !restaurantId || !billing ? (
-        <Card>
-          <CardHeader>
-            <CardDescription>
-              This account is not assigned to a restaurant, so there is nothing to bill. Open a
-              restaurant from the Restaurants page to see its platform charges.
-            </CardDescription>
-          </CardHeader>
-        </Card>
-      ) : (
+  if (loading) {
+    return (
+      <div className="admin-billing-loading">
+        <Loader2 className="animate-spin" size={20} />
+        <span>Loading billing…</span>
+      </div>
+    )
+  }
+  if (!billing) {
+    return (
       <Card>
         <CardHeader>
-          <div className="admin-billing-heading">
-            <div>
-              <CardTitle>
-                What {operations?.name ?? 'this restaurant'} pays DineFlow
-              </CardTitle>
-              <CardDescription>
-                Separate from Stripe's own processing fees, and from what your customers pay you.
-              </CardDescription>
-            </div>
-            <StandingBadge billing={billing} />
-          </div>
+          <CardDescription>Could not load billing for this restaurant.</CardDescription>
+          <Button variant="outline" onClick={() => { setLoading(true); void load() }}>Try again</Button>
         </CardHeader>
+      </Card>
+    )
+  }
+  return (
+    <Card className="billing-overview">
+      <CardHeader>
+        <div className="admin-billing-heading">
+          <div>
+            <CardTitle>
+              {operations?.name ?? 'Your restaurant'}
+            </CardTitle>
+            <CardDescription>
+              DineFlow fees exclude Stripe processing fees and customer payments.
+            </CardDescription>
+          </div>
+          <StandingBadge billing={billing} />
+        </div>
+      </CardHeader>
 
-        <CardContent className="admin-billing-body">
-          {billing.blocksOrdering ? (
-            <p className="admin-billing-alert" data-tone="error">
-              <AlertTriangle size={16} />
+      <CardContent className="admin-billing-body">
+        {billing.blocksOrdering ? (
+          <p className="admin-billing-alert" data-tone="error">
+            <AlertTriangle size={16} />
+            <span>
+              Customers cannot order online right now. Your orders, history and settings are
+              untouched — paying reopens ordering straight away.
+            </span>
+          </p>
+        ) : null}
+
+        {!billing.blocksOrdering && owes ? (
+          <p className="admin-billing-alert" data-tone={remaining ? 'warning' : 'error'}>
+            <AlertTriangle size={16} />
+            {remaining ? (
               <span>
-                Customers cannot order online right now. Your orders, history and settings are
-                untouched — paying reopens ordering straight away.
+                Online ordering stops in <strong>{remaining}</strong>
+                {billing.suspendsAt
+                  ? ` — ${formatMoment(billing.suspendsAt, billing.timezone)}, restaurant time`
+                  : null}.
               </span>
-            </p>
-          ) : null}
+            ) : (
+              <span>
+                This account is <strong>overdue</strong>
+                {billing.suspendsAt
+                  ? `. Payment was due ${formatMoment(billing.suspendsAt, billing.timezone)}, restaurant time`
+                  : null}
+                . Online ordering can be paused at any time until it is settled.
+              </span>
+            )}
+          </p>
+        ) : null}
 
-          {!billing.blocksOrdering && owes ? (
-            <p className="admin-billing-alert" data-tone={remaining ? 'warning' : 'error'}>
-              <AlertTriangle size={16} />
-              {remaining ? (
-                <span>
-                  Online ordering stops in <strong>{remaining}</strong>
-                  {billing.suspendsAt
-                    ? ` — ${formatMoment(billing.suspendsAt, billing.timezone)}, restaurant time`
-                    : null}.
-                </span>
-              ) : (
-                <span>
-                  This account is <strong>overdue</strong>
-                  {billing.suspendsAt
-                    ? `. Payment was due ${formatMoment(billing.suspendsAt, billing.timezone)}, restaurant time`
-                    : null}
-                  . Online ordering can be paused at any time until it is settled.
-                </span>
-              )}
-            </p>
-          ) : null}
-
-          <dl className="admin-billing-facts">
+        <dl className="admin-billing-facts">
+          <div>
+            <dt>Charge</dt>
+            <dd>
+              {billing.model === 'OneTimeActivation'
+                ? 'One-time activation fee'
+                : billing.model === 'Subscription'
+                  ? 'Subscription'
+                  : 'Nothing — this restaurant is not charged'}
+            </dd>
+          </div>
+          {owes && billing.amountDueCents > 0 ? (
             <div>
-              <dt>Charge</dt>
+              <dt>Amount due</dt>
               <dd>
-                {billing.model === 'OneTimeActivation'
-                  ? 'One-time activation fee'
-                  : billing.model === 'Subscription'
-                    ? 'Subscription'
-                    : 'Nothing — this restaurant is not charged'}
+                <strong>{formatMoney(billing.amountDueCents / 100, billing.currency)}</strong>
               </dd>
             </div>
-            {owes && billing.amountDueCents > 0 ? (
-              <div>
-                <dt>Amount due</dt>
-                <dd>
-                  <strong>{formatMoney(billing.amountDueCents / 100, billing.currency)}</strong>
-                </dd>
-              </div>
-            ) : null}
-            {billing.standing === 'Current' ? (
-              <div>
-                <dt>Status</dt>
-                <dd>Settled. Nothing is outstanding.</dd>
-              </div>
-            ) : null}
-            {billing.currentPeriodEndAt ? (
-              <div>
-                <dt>{billing.subscriptionCancelAtPeriodEnd ? 'Ends' : 'Renews'}</dt>
-                <dd>{formatMoment(billing.currentPeriodEndAt, billing.timezone)}</dd>
-              </div>
-            ) : null}
-          </dl>
+          ) : null}
+          {billing.standing === 'Current' ? (
+            <div>
+              <dt>Status</dt>
+              <dd>Settled. Nothing is outstanding.</dd>
+            </div>
+          ) : null}
+          {billing.currentPeriodEndAt ? (
+            <div>
+              <dt>{billing.subscriptionCancelAtPeriodEnd ? 'Ends' : 'Renews'}</dt>
+              <dd>{formatMoment(billing.currentPeriodEndAt, billing.timezone)}</dd>
+            </div>
+          ) : null}
+        </dl>
 
-          <div className="admin-billing-actions">
-            {billing.model === 'OneTimeActivation' && billing.standing !== 'Current'
-              && billing.standing !== 'NotBilled' ? (
-              <Button
-                type="button"
-                onClick={() => void goToStripe(createRestaurantPlatformFeeCheckout, 'Could not start checkout')}
-                disabled={startingCheckout}
-              >
-                {startingCheckout ? <Loader2 className="animate-spin" size={16} /> : <CreditCard size={16} />}
-                Pay activation fee
-              </Button>
-            ) : null}
+        <div className="admin-billing-actions">
+          {billing.model === 'OneTimeActivation' && billing.standing !== 'Current'
+            && billing.standing !== 'NotBilled' ? (
+            <Button
+              type="button"
+              onClick={() => void goToStripe(createRestaurantPlatformFeeCheckout, 'Could not start checkout')}
+              disabled={startingCheckout}
+            >
+              {startingCheckout ? <Loader2 className="animate-spin" size={16} /> : <CreditCard size={16} />}
+              Pay activation fee
+            </Button>
+          ) : null}
 
-            {billing.model === 'Subscription' && billing.standing !== 'Current' ? (
-              <Button
-                type="button"
-                onClick={() => void goToStripe(startRestaurantSubscriptionCheckout, 'Could not start subscription')}
-                disabled={startingCheckout}
-              >
-                {startingCheckout ? <Loader2 className="animate-spin" size={16} /> : <CreditCard size={16} />}
-                Start subscription
-              </Button>
-            ) : null}
+          {billing.model === 'Subscription' && billing.standing !== 'Current' ? (
+            <Button
+              type="button"
+              onClick={() => void goToStripe(startRestaurantSubscriptionCheckout, 'Could not start subscription')}
+              disabled={startingCheckout}
+            >
+              {startingCheckout ? <Loader2 className="animate-spin" size={16} /> : <CreditCard size={16} />}
+              Start subscription
+            </Button>
+          ) : null}
 
-            {/* Cards, invoices and cancellation all live in Stripe's portal, so no card number
-                ever reaches DineFlow and the invoice history is already there. */}
-            {billing.model === 'Subscription' && operations?.billing.factsSyncedAt !== null ? (
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => void goToStripe(openRestaurantBillingPortal, 'Could not open billing portal')}
-                disabled={startingCheckout}
-              >
-                Manage billing
-              </Button>
-            ) : null}
-
-            {/* For the payment whose webhook never arrived. The sweep finds it within the hour;
-                somebody who has already paid should not have to wait that long to be believed. */}
+          {/* Cards, invoices and cancellation all live in Stripe's portal, so no card number
+              ever reaches DineFlow and the invoice history is already there. */}
+          {billing.model === 'Subscription' && operations?.billing.factsSyncedAt !== null ? (
             <Button
               type="button"
               variant="outline"
-              onClick={() => void syncFromStripe()}
+              onClick={() => void goToStripe(openRestaurantBillingPortal, 'Could not open billing portal')}
               disabled={startingCheckout}
             >
-              <RefreshCw size={16} />
-              Check with Stripe
+              Manage billing
             </Button>
-          </div>
-        </CardContent>
-      </Card>
-      )}
-    </div>
+          ) : null}
+
+          {/* For the payment whose webhook never arrived. The sweep finds it within the hour;
+              somebody who has already paid should not have to wait that long to be believed. */}
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => void syncFromStripe()}
+            disabled={startingCheckout}
+          >
+            <RefreshCw size={16} />
+            Check with Stripe
+          </Button>
+        </div>
+      </CardContent>
+    </Card>
   )
 }

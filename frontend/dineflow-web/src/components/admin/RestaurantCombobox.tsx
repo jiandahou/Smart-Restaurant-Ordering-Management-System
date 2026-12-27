@@ -19,6 +19,8 @@ type RestaurantComboboxProps = Omit<ComponentProps<typeof Button>, 'value' | 'on
   loading?: boolean
   placeholder?: string
   loadingText?: string
+  compact?: boolean
+  allOption?: string
   onValueChange: (value: string) => void
 }
 
@@ -30,6 +32,8 @@ export function RestaurantCombobox({
   placeholder = 'Select restaurant',
   loadingText = 'Loading restaurants...',
   className,
+  compact = false,
+  allOption,
   onValueChange,
   ...buttonProps
 }: RestaurantComboboxProps) {
@@ -58,16 +62,32 @@ export function RestaurantCombobox({
           disabled={disabled || loading}
           {...buttonProps}
         >
-          <span>{selectedRestaurant?.name ?? (loading ? loadingText : placeholder)}</span>
+          <span>{selectedRestaurant?.name ?? (loading ? loadingText : value === 'all' && allOption ? allOption : placeholder)}</span>
           {loading ? <Loader2 size={16} className="spinner" /> : <ChevronsUpDown size={16} />}
         </Button>
       </PopoverTrigger>
-      <PopoverContent className="restaurant-combobox-content" align="start">
-        <Command>
+      <PopoverContent
+        aria-label="Choose a restaurant"
+        className={cn('restaurant-combobox-content', compact && 'restaurant-combobox-compact')}
+        align={compact ? 'end' : 'start'}
+      >
+        <Command label="Search restaurants">
           <CommandInput placeholder="Search restaurants..." />
           <CommandList>
             <CommandEmpty>No restaurants found.</CommandEmpty>
             <CommandGroup>
+              {allOption && (
+                <CommandItem
+                  value={allOption}
+                  data-checked={value === 'all'}
+                  onSelect={() => {
+                    onValueChange('all')
+                    setOpen(false)
+                  }}
+                >
+                  {allOption}
+                </CommandItem>
+              )}
               {restaurantOptions.map((restaurant) => (
                 <CommandItem
                   key={restaurant.id}
@@ -81,7 +101,7 @@ export function RestaurantCombobox({
                   <div className="restaurant-combobox-option">
                     <strong>{restaurant.name}</strong>
                     <span>{restaurant.address}</span>
-                    <code>{restaurant.id}</code>
+                    {(!compact || !restaurant.address) && <code>{restaurant.id}</code>}
                   </div>
                 </CommandItem>
               ))}

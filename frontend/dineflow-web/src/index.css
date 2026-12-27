@@ -22,9 +22,32 @@
   unicode-range: U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD;
 }
 
+@font-face {
+  font-family: 'Fraunces Variable';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 100 900;
+  src: url('@fontsource-variable/fraunces/files/fraunces-latin-wght-normal.woff2') format('woff2');
+}
+
+@font-face {
+  font-family: 'Fraunces Variable';
+  font-style: italic;
+  font-display: swap;
+  font-weight: 100 900;
+  src: url('@fontsource-variable/fraunces/files/fraunces-latin-wght-italic.woff2') format('woff2');
+}
+
 :root {
+  color-scheme: light;
   --sans: 'Inter Variable', Inter, ui-sans-serif, system-ui, 'Segoe UI', Roboto, sans-serif;
   --display: 'Plus Jakarta Sans Variable', 'Plus Jakarta Sans', var(--sans);
+
+  --serif: 'Fraunces Variable', Georgia, serif;
+  --pine: #073f34;
+  --cream: #fff6de;
+  --butter: #ffd175;
+  --tomato: #ed572b;
 
   font: 16px/1.45 var(--sans);
   font-synthesis: none;
@@ -32,33 +55,33 @@
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
 
-  --brand-primary: oklch(0.47 0.128 166.5);
-  --brand-primary-hover: oklch(0.42 0.12 166.5);
-  --brand-primary-soft: oklch(0.95 0.04 166.5);
-  --brand-accent: oklch(0.79 0.155 72);
-  --brand-accent-soft: oklch(0.965 0.018 158);
-  --brand-success: oklch(0.61 0.15 153);
-  --brand-warning: oklch(0.76 0.16 72);
-  --brand-info: oklch(0.58 0.13 230);
-  --brand-danger: oklch(0.58 0.22 27);
+  --brand-primary: #08634e;
+  --brand-primary-hover: #064d3d;
+  --brand-primary-soft: #e2f2e9;
+  --brand-accent: #d15120;
+  --brand-accent-soft: #eef4ef;
+  --brand-success: #16734a;
+  --brand-warning: #a4560b;
+  --brand-info: #305ea6;
+  --brand-danger: #a52332;
 
-  --background: oklch(0.985 0.004 165);
-  --foreground: oklch(0.205 0.018 160);
-  --card: oklch(1 0 0);
+  --background: #f6f7f3;
+  --foreground: #192c26;
+  --card: #fff;
   --card-foreground: var(--foreground);
-  --popover: oklch(1 0 0);
+  --popover: var(--card);
   --popover-foreground: var(--foreground);
   --primary: var(--brand-primary);
-  --primary-foreground: #ffffff;
-  --secondary: oklch(0.958 0.016 162);
-  --secondary-foreground: oklch(0.27 0.062 162);
-  --muted: oklch(0.958 0.01 160);
-  --muted-foreground: oklch(0.48 0.028 155);
+  --primary-foreground: #fff;
+  --secondary: #e7f2eb;
+  --secondary-foreground: #14503d;
+  --muted: #eff1ec;
+  --muted-foreground: #5a6963;
   --accent: var(--brand-accent-soft);
-  --accent-foreground: oklch(0.28 0.058 160);
+  --accent-foreground: #154534;
   --destructive: var(--brand-danger);
-  --border: oklch(0.89 0.012 165);
-  --input: oklch(0.905 0.012 165);
+  --border: #dee4dd;
+  --input: #cdd6cf;
   --ring: var(--brand-primary);
   --chart-1: var(--brand-primary);
   --chart-2: var(--brand-accent);
@@ -66,14 +89,14 @@
   --chart-4: var(--brand-success);
   --chart-5: var(--brand-warning);
   --radius: 0.625rem;
-  --sidebar: oklch(0.976 0.01 162);
-  --sidebar-foreground: var(--foreground);
-  --sidebar-primary: var(--primary);
-  --sidebar-primary-foreground: var(--primary-foreground);
-  --sidebar-accent: var(--secondary);
-  --sidebar-accent-foreground: var(--secondary-foreground);
-  --sidebar-border: var(--border);
-  --sidebar-ring: var(--ring);
+  --sidebar: var(--pine);
+  --sidebar-foreground: #edf9f1;
+  --sidebar-primary: var(--butter);
+  --sidebar-primary-foreground: var(--pine);
+  --sidebar-accent: #1f554a;
+  --sidebar-accent-foreground: #fff;
+  --sidebar-border: #ffffff24;
+  --sidebar-ring: var(--butter);
 
   --text: var(--foreground);
   --text-h: var(--foreground);
@@ -88,10 +111,10 @@
   --danger-bg: oklch(0.96 0.025 27);
   --danger-border: oklch(0.82 0.09 27);
   --surface: var(--card);
-  --shadow: rgba(15, 23, 42, 0.08) 0 10px 18px -12px;
+  --shadow: 0 1px 2px #1b332709, 0 5px 16px -8px #1b332717;
+  --shadow-raised: 0 3px 6px #1b33270a, 0 14px 36px -12px #1b332728;
 }
 
-@custom-variant dark (&:is(.dark *));
 
 * {
   box-sizing: border-box;
@@ -119,6 +142,7 @@ h2 {
 }
 
 @theme inline {
+  --font-serif: var(--serif);
   --font-heading: var(--display);
   --font-display: var(--display);
   --font-sans: var(--sans);
@@ -162,57 +186,6 @@ h2 {
   --radius-4xl: calc(var(--radius) * 2.6);
 }
 
-.dark {
-  color-scheme: dark;
-  --brand-primary: oklch(0.68 0.145 166.5);
-  --brand-primary-hover: oklch(0.73 0.135 166.5);
-  --brand-primary-soft: oklch(0.28 0.06 166.5);
-  --brand-accent: oklch(0.82 0.16 78);
-  --brand-accent-soft: oklch(0.29 0.055 78);
-  --brand-success: oklch(0.68 0.15 153);
-  --brand-warning: oklch(0.82 0.16 78);
-  --brand-info: oklch(0.72 0.12 230);
-  --brand-danger: oklch(0.71 0.19 23);
-
-  --background: oklch(0.145 0.018 160);
-  --foreground: oklch(0.965 0.006 95);
-  --card: oklch(0.205 0.018 160);
-  --card-foreground: var(--foreground);
-  --popover: oklch(0.205 0.018 160);
-  --popover-foreground: var(--foreground);
-  --primary: var(--brand-primary);
-  --primary-foreground: oklch(0.12 0.018 160);
-  --secondary: oklch(0.28 0.02 160);
-  --secondary-foreground: oklch(0.93 0.022 160);
-  --muted: oklch(0.255 0.018 160);
-  --muted-foreground: oklch(0.73 0.02 150);
-  --accent: var(--brand-accent-soft);
-  --accent-foreground: oklch(0.92 0.06 82);
-  --destructive: var(--brand-danger);
-  --border: oklch(1 0 0 / 12%);
-  --input: oklch(1 0 0 / 16%);
-  --ring: var(--brand-primary);
-  --chart-1: var(--brand-primary);
-  --chart-2: var(--brand-accent);
-  --chart-3: var(--brand-info);
-  --chart-4: var(--brand-success);
-  --chart-5: var(--brand-warning);
-  --sidebar: oklch(0.18 0.018 160);
-  --sidebar-foreground: var(--foreground);
-  --sidebar-primary: var(--primary);
-  --sidebar-primary-foreground: var(--primary-foreground);
-  --sidebar-accent: var(--secondary);
-  --sidebar-accent-foreground: var(--secondary-foreground);
-  --sidebar-border: var(--border);
-  --sidebar-ring: var(--ring);
-
-  --focus: oklch(0.68 0.145 166.5 / 22%);
-  --badge-bg: var(--secondary);
-  --danger-bg: oklch(0.28 0.055 23);
-  --danger-border: oklch(0.53 0.12 23);
-  --shadow: rgba(0, 0, 0, 0.3) 0 12px 20px -14px;
-}
-
 @layer base {
   * {
     @apply border-border outline-ring/50;
@@ -220,7 +193,46 @@ h2 {
   body {
     @apply bg-background text-foreground;
   }
+  button:enabled, [role='button']:not([aria-disabled='true']), summary {
+    cursor: pointer;
+  }
+  input[type='checkbox'], input[type='radio'] {
+    accent-color: var(--primary);
+    flex-shrink: 0;
+  }
+  :focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 3px;
+  }
   html {
     @apply font-sans;
   }
 }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    scroll-behavior: auto !important;
+    transition-duration: 0s !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+  }
+}
+
+/* Order and payment states are read side by side in queues and receipts. */
+.status-badge {
+  --status-color: var(--muted-foreground);
+  height: auto;
+  min-height: 1.375rem;
+  max-width: 100%;
+  border-color: transparent;
+  background: color-mix(in srgb, var(--status-color) 10%, var(--card));
+  color: var(--status-color);
+  line-height: 1.3;
+  font-weight: 600;
+  white-space: normal;
+}
+
+.status-badge[data-tone='info'] { --status-color: var(--brand-info); }
+.status-badge[data-tone='warning'] { --status-color: var(--brand-warning); }
+.status-badge[data-tone='success'] { --status-color: var(--brand-success); }
+.status-badge[data-tone='danger'] { --status-color: var(--destructive); }

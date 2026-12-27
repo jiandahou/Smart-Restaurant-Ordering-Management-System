@@ -1,0 +1,335 @@
+/* Schedules appear full width in restaurant management and in resizable dashboard widgets. */
+.venue-schedule {
+  container: schedule / inline-size;
+  --schedule-pad: clamp(14px, 1.5vw, 1.25rem);
+  gap: 1rem;
+  padding-block: var(--schedule-pad);
+  border-radius: 1.25rem;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.venue-schedule > :is([data-slot="card-header"], [data-slot="card-content"]) {
+  padding-inline: var(--schedule-pad);
+  min-width: 0;
+}
+.venue-schedule [data-slot="button"] {
+  height: auto;
+  min-height: 2.375rem;
+  white-space: normal;
+  border-radius: .75rem;
+}
+.schedule-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: .875rem 1.25rem;
+}
+.schedule-title, .schedule-venue, .restaurant-status-banner {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  gap: .75rem;
+}
+.schedule-title { flex: 1 1 auto; }
+.schedule-title > svg {
+  width: 2.5rem;
+  height: 2.5rem;
+  flex: none;
+  padding: .5625rem;
+  color: var(--primary);
+  border-radius: .875rem;
+  background: var(--secondary);
+}
+#restaurant-special-calendar .schedule-title > svg { color: #63478c; background: #f1edfa; }
+.schedule-title h2 { font: 750 1.0625rem/1.3 var(--display); letter-spacing: -.025em; }
+.schedule-title p { color: var(--muted-foreground); font-size: .8125rem; margin-top: .125rem; }
+.schedule-venue { gap: .5rem; order: 1; }
+.schedule-venue > strong { font-weight: 650; }
+.schedule-venue .restaurant-combobox-trigger {
+  width: auto;
+  height: auto;
+  min-width: min(12rem, 30cqi);
+  max-width: 21rem;
+  text-align: left;
+  font-size: .8125rem;
+}
+.schedule-venue .restaurant-combobox-trigger span { white-space: normal; overflow-wrap: anywhere; }
+.restaurant-status-banner { --signal: #5d706a; gap: .625rem; }
+.restaurant-status-banner[data-reason="Open"] { --signal: var(--primary); }
+.restaurant-status-banner[data-reason="Paused"] { --signal: #92441d; }
+.restaurant-status-banner[data-reason="Inactive"] { --signal: var(--destructive); }
+.restaurant-status-dot {
+  width: .5rem;
+  height: .5rem;
+  border-radius: 50%;
+  flex: none;
+  background: var(--signal);
+  box-shadow: 0 0 0 .25rem color-mix(in srgb, var(--signal) 11%, transparent);
+}
+.restaurant-status-banner strong { display: block; font-weight: 700; }
+.restaurant-status-banner small { color: var(--muted-foreground); font-size: .8125rem; }
+.restaurant-hours-form { display: grid; grid-template-columns: minmax(0, 1fr); gap: .875rem; }
+.restaurant-hours-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
+.restaurant-autosave-status { margin-right: auto; color: var(--muted-foreground); font-weight: 650; font-size: .8125rem; }
+.restaurant-autosave-status[data-state="pending"] { color: var(--primary); }
+.restaurant-autosave-status[data-state="error"] { color: var(--destructive); }
+
+/* Each strip shows the portion of the 24-hour day covered by each shift. */
+.schedule-week {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: .5rem;
+}
+.schedule-day {
+  display: grid;
+  grid-template-rows: auto 1fr auto;
+  gap: .5rem;
+  padding: .75rem;
+  border: 1px solid var(--border);
+  border-radius: .875rem;
+  text-align: left;
+  cursor: pointer;
+}
+.schedule-day:hover { border-color: var(--primary); }
+.schedule-day[aria-pressed="true"] { background: var(--brand-primary-soft); border-color: var(--primary); }
+.schedule-day strong { display: flex; flex-wrap: wrap; align-items: center; gap: .375rem; font-weight: 720; }
+.schedule-day small { color: var(--primary); font-size: .6875rem; }
+.schedule-day-times { display: flex; flex-direction: column; color: #394e46; font-weight: 550; font-size: .8125rem; }
+.schedule-day-times sup { font-size: .625rem; margin-left: .125rem; color: var(--primary); font-weight: 800; }
+.schedule-day-track { position: relative; height: .3125rem; background: #e4e9e4; border-radius: 1rem; }
+.schedule-day-track span { position: absolute; height: 100%; border-radius: inherit; background: #62a390; }
+.schedule-day[aria-pressed="true"] .schedule-day-track { background: #cadfd3; }
+.schedule-day[aria-pressed="true"] .schedule-day-track span { background: var(--primary); }
+.schedule-day[data-closed="true"] .schedule-day-times { color: var(--muted-foreground); }
+.schedule-day[data-invalid="true"] { border-color: var(--destructive); }
+.schedule-day[data-invalid="true"] .schedule-day-times { color: var(--destructive); }
+.venue-schedule .opening-hours-row {
+  padding: .875rem 1rem;
+  border-radius: .875rem;
+  background: var(--muted);
+  border: 0;
+  align-items: center;
+  grid-template-columns: minmax(7.25rem, auto) minmax(0, 1fr);
+  gap: 1rem;
+}
+.venue-schedule .opening-hours-day { align-items: center; column-gap: .75rem; font-size: .875rem; }
+.venue-schedule .opening-hours-day small { font-weight: 550; font-size: .75rem; }
+.venue-schedule .opening-hours-windows { gap: .5rem; }
+.venue-schedule .opening-hours-window { grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr) auto; }
+.venue-schedule .opening-hours-window:where(:first-child:has(+ .opening-hours-actions)) {
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+}
+.venue-schedule .opening-hours-window:has(+ .opening-hours-actions):first-child .opening-hours-remove-window { display: none; }
+.venue-schedule .opening-hours-window input { background: var(--card); font-weight: 550; font-size: .875rem; min-height: 2.5rem; }
+.venue-schedule .opening-hours-actions [data-slot="button"] { font-size: .8125rem; }
+.venue-schedule .opening-hours-actions [aria-pressed="true"] { background: var(--primary); color: white; }
+
+@container schedule (width >= 56rem) {
+  .restaurant-hours-form .opening-hours-windows {
+    grid-template-columns: minmax(0, 1fr) auto;
+    column-gap: 1rem;
+    align-items: center;
+  }
+  .restaurant-hours-form .opening-hours-window { grid-column: 1; }
+  .restaurant-hours-form .opening-hours-actions { grid-area: 1 / 2; }
+}
+@container schedule (width < 56rem) {
+  .schedule-heading .restaurant-status-banner { flex-basis: 100%; padding-inline: .25rem; order: 2; }
+  .schedule-heading .restaurant-status-banner > div { display: flex; flex-wrap: wrap; gap: .25rem .625rem; align-items: baseline; }
+  .schedule-week { grid-template-columns: minmax(0, 1fr); gap: .25rem; }
+  .schedule-day {
+    grid-template-columns: 6.25rem minmax(0, 1fr) minmax(20%, 1fr);
+    grid-template-rows: auto;
+    align-items: center;
+    padding: .5rem .75rem;
+    min-height: 2.625rem;
+    border-radius: .6875rem;
+  }
+  .schedule-day[aria-pressed="false"]:not(:hover):not([data-invalid="true"]) { border-color: transparent; }
+}
+@container schedule (width < 37rem) {
+  .schedule-venue { flex: 1 1 100%; }
+  .schedule-venue .restaurant-combobox-trigger { flex: 1; max-width: none; }
+  .schedule-venue > strong { margin-right: auto; }
+  .venue-schedule .opening-hours-row { grid-template-columns: minmax(0, 1fr); padding: .75rem; gap: .75rem; }
+  .venue-schedule .opening-hours-day { display: flex; flex-wrap: wrap; }
+  .venue-schedule .opening-hours-day small { margin: 0; }
+}
+@container schedule (width < 28rem) {
+  .schedule-day { grid-template-columns: 5.75rem minmax(0, 1fr) 18%; padding-inline: .375rem; }
+  .schedule-day-times { font-size: .75rem; }
+  .schedule-venue .restaurant-combobox-trigger { min-width: 0; }
+}
+@container schedule (width < 21rem) {
+  .schedule-day { grid-template-columns: 1fr 1.5fr; }
+  .schedule-day-track { display: none; }
+  .restaurant-autosave-status { flex-basis: 100%; }
+  .restaurant-hours-actions > button { flex: 1 1 auto; }
+}
+
+/* Special calendar */
+.restaurant-calendar-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.25fr) minmax(22rem, 1fr);
+  gap: 1rem 1.5rem;
+  align-items: start;
+}
+.restaurant-calendar-panel, .restaurant-calendar-detail, .restaurant-calendar-override-form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: .75rem;
+}
+.restaurant-calendar-toolbar, .calendar-key, .calendar-key > span, .restaurant-calendar-mode-picker {
+  display: flex;
+  align-items: center;
+  gap: .5rem;
+  flex-wrap: wrap;
+}
+.restaurant-calendar-toolbar h3 { margin-right: auto; font: 750 1.0625rem var(--display); letter-spacing: -.025em; }
+.restaurant-calendar-toolbar [data-slot="button"] { color: var(--primary); }
+.restaurant-calendar-grid, .restaurant-calendar-weekdays {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: .3125rem;
+}
+.restaurant-calendar-weekdays {
+  color: var(--muted-foreground);
+  font-size: .75rem;
+  font-weight: 650;
+  text-align: center;
+}
+.restaurant-calendar-day {
+  position: relative;
+  white-space: nowrap;
+  min-height: 2.5rem;
+  padding: .25rem 0;
+  border: 1px solid transparent;
+  border-radius: .75rem;
+  font-size: .875rem;
+  font-weight: 650;
+  text-align: center;
+  cursor: pointer;
+}
+.restaurant-calendar-day:hover { background: var(--secondary); }
+.restaurant-calendar-day.is-outside-month { color: var(--muted-foreground); font-weight: 450; }
+.restaurant-calendar-day.has-override { color: #564589; background: #f1eefb; }
+.restaurant-calendar-day.is-closed { color: #983642; background: #fff3f3; }
+.restaurant-calendar-day.is-closed .restaurant-calendar-day-number { text-decoration: line-through; }
+.restaurant-calendar-day.is-today { border-color: var(--primary); }
+.restaurant-calendar-day.is-selected { color: var(--primary-foreground); background: var(--primary); }
+.restaurant-calendar-day-overnight { position: absolute; right: 8%; top: 8%; font-size: .625rem; font-weight: 720; }
+.calendar-override-mark { display: inline-block; width: .375rem; height: .375rem; transform: rotate(45deg); background: currentColor; }
+.restaurant-calendar-day .calendar-override-mark { position: absolute; left: calc(50% - .1875rem); bottom: .25rem; }
+.calendar-key { justify-content: center; gap: .25rem 1rem; color: var(--muted-foreground); font-size: .75rem; }
+.calendar-key .calendar-override-mark { color: #63478c; }
+.calendar-key s { color: #983642; }
+.restaurant-calendar-detail {
+  container: selected-date / inline-size;
+  padding: 1.125rem;
+  gap: 1rem;
+  background: #f4f7f4;
+  border-radius: 1rem;
+}
+.restaurant-calendar-detail-header h3 { font: 720 1rem/1.4 var(--display); }
+.restaurant-calendar-detail-header strong { display: block; margin-top: .25rem; font: 760 1.375rem/1.35 var(--display); color: var(--primary); }
+.restaurant-calendar-detail-header small { color: var(--muted-foreground); }
+.restaurant-calendar-mode-picker { gap: .375rem; }
+.restaurant-calendar-mode-picker button { flex: 1 1 auto; padding-inline: .5rem; font-size: .8125rem; }
+.restaurant-calendar-mode-help { font-size: .8125rem; color: var(--muted-foreground); }
+.restaurant-calendar-note-field { display: grid; gap: .375rem; font-size: .8125rem; font-weight: 650; }
+.restaurant-calendar-note-field textarea { font-weight: 450; min-height: 4rem; background: var(--card); }
+.restaurant-calendar-upcoming {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .75rem 1.25rem;
+  align-items: baseline;
+  grid-column: 1 / -1;
+  padding-top: .875rem;
+  border-top: 1px solid var(--border);
+}
+.restaurant-calendar-upcoming h4 { font-weight: 720; font-size: .875rem; }
+.restaurant-calendar-upcoming ul {
+  flex: 1 1 28rem;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 19rem), 1fr));
+  gap: .5rem;
+}
+.restaurant-calendar-upcoming button {
+  width: 100%;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  padding: .625rem .875rem;
+  border-radius: .75rem;
+  background: #f6f5fb;
+  color: #544980;
+  text-align: left;
+  font-size: .8125rem;
+  gap: .125rem .5rem;
+  cursor: pointer;
+}
+.restaurant-calendar-upcoming button:hover { background: #edeafa; }
+.restaurant-calendar-upcoming button span { margin-left: auto; font-weight: 700; }
+.restaurant-calendar-upcoming button small { flex-basis: 100%; font-size: .75rem; color: var(--muted-foreground); }
+@container schedule (width < 52rem) {
+  .restaurant-calendar-layout { grid-template-columns: minmax(0, 1fr); }
+}
+@container schedule (width < 29rem) {
+  .restaurant-calendar-grid, .restaurant-calendar-weekdays { gap: .1875rem; }
+  .restaurant-calendar-day { border-radius: .625rem; font-size: .8125rem; }
+  .restaurant-calendar-day-overnight { right: .0625rem; top: -.1875rem; font-size: .5625rem; }
+  .restaurant-calendar-detail { padding: .875rem; }
+}
+@container selected-date (width < 21rem) {
+  .restaurant-calendar-mode-picker button svg { display: none; }
+  .restaurant-autosave-status { flex-basis: 100%; }
+  .restaurant-hours-actions > button { flex: 1 1 auto; }
+}
+@container schedule (width < 23rem) {
+  .venue-schedule .opening-hours-windows { container: time-inputs / inline-size; }
+}
+@container selected-date (width < 20rem) {
+  .venue-schedule .opening-hours-windows { container: time-inputs / inline-size; }
+}
+@container time-inputs (width < 19rem) {
+  .venue-schedule .opening-hours-window { grid-template-columns: auto minmax(0, 1fr) auto; }
+  .opening-hours-window::before { content: "From"; }
+  .opening-hours-window > span { text-align: left; grid-column: 1; text-transform: capitalize; }
+  .opening-hours-window::before, .opening-hours-window > span { font-size: .75rem; }
+  .opening-hours-window > .opening-hours-remove-window { grid-area: 1 / 3 / span 2; }
+  .venue-schedule .opening-hours-window input { padding-inline: 6px; }
+}
+@container time-inputs (width < 13rem) {
+  .venue-schedule .opening-hours-window { grid-template-columns: minmax(0, 1fr); gap: 4px; }
+  .opening-hours-window > .opening-hours-remove-window { grid-area: auto; justify-self: end; }
+  .venue-schedule .opening-hours-window input { font-size: min(.875rem, 10cqi); }
+}
+@container schedule (width < 18rem) {
+  .schedule-title > svg, .restaurant-calendar-weekdays span span { display: none; }
+  .schedule-heading { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 12px 6px; }
+  .schedule-title { grid-column: 1 / -1; }
+  .schedule-venue { display: contents; }
+  .schedule-venue .restaurant-combobox-trigger { width: 100%; padding-inline: 8px; }
+  .schedule-heading > :is(.restaurant-status-banner, span) { grid-column: 1 / -1; }
+  .schedule-venue > button, .restaurant-calendar-toolbar button { padding-inline: 4px; }
+  .schedule-venue > button:last-child, .restaurant-calendar-toolbar [data-size="icon"] { width: 44px; }
+  .restaurant-calendar-toolbar { gap: 6px; }
+  .restaurant-calendar-day { font-size: min(.8125rem, 7cqi); border-radius: 10px; }
+  .restaurant-calendar-grid, .restaurant-calendar-weekdays { gap: 2px; }
+  .restaurant-calendar-day-overnight { right: 0; top: 0; line-height: 1; font-size: min(.5625rem, 5cqi); }
+  .restaurant-calendar-detail, .venue-schedule .opening-hours-row { padding: 10px; }
+  .restaurant-hours-actions button, .opening-hours-actions button { padding-inline: 8px; }
+}
+@container schedule (width < 14rem) {
+  .schedule-day { grid-template-columns: minmax(0, 1fr); gap: 4px; }
+  .schedule-venue > button:last-child { grid-column: 2; grid-row: 1; }
+  .schedule-title { grid-column: 1; }
+  .schedule-venue .restaurant-combobox-trigger, .schedule-venue > strong { grid-column: 1 / -1; }
+  .schedule-title h2 { font-size: .9375rem; }
+  .schedule-day-times { gap: 4px; }
+  .schedule-day-times sup { white-space: nowrap; }
+  .restaurant-calendar-toolbar h3 { flex-basis: 100%; }
+  .restaurant-calendar-mode-picker button { flex-basis: 100%; }
+  .restaurant-calendar-detail-header strong { font-size: min(1.375rem, 15cqi); }
+}

@@ -3,6 +3,7 @@ import { CircleCheck, CircleX, ClipboardList, Clock, Loader2, RefreshCw, Utensil
 import { Link, useSearchParams } from 'react-router-dom'
 import { confirmStripeCheckoutSession } from '../api/auth'
 import { Button } from '../components/ui/button'
+import { AuthLayout } from '../layout/AuthLayout'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '../components/ui/card'
 import {
   confirmationDelaysMs,
@@ -18,13 +19,22 @@ type PaymentResultPageProps = {
 
 export function PaymentResultPage({ result }: PaymentResultPageProps) {
   const [searchParams] = useSearchParams()
-  const isSuccess = result === 'success'
   const rawSessionId = searchParams.get('session_id')?.trim() ?? ''
   // Stripe substitutes {CHECKOUT_SESSION_ID} on redirect, so anything that is not a cs_ id means
   // the return URL was built wrong (FS-003: the placeholder used to arrive percent-encoded).
   // Confirming with it can only 400, and retrying that left the page spinning forever.
   const sessionId = rawSessionId.startsWith('cs_') ? rawSessionId : ''
   const menuReturnPath = getSafeMenuReturnPath(searchParams.get('returnTo'))
+  return <PaymentConfirmation key={`${result}:${rawSessionId}`} isSuccess={result === 'success'}
+    rawSessionId={rawSessionId} sessionId={sessionId} menuReturnPath={menuReturnPath} />
+}
+
+function PaymentConfirmation({ isSuccess, rawSessionId, sessionId, menuReturnPath }: {
+  isSuccess: boolean
+  rawSessionId: string
+  sessionId: string
+  menuReturnPath: ReturnType<typeof getSafeMenuReturnPath>
+}) {
   // Derived, not stored: whether there is anything to confirm is fixed by the URL this page was
   // opened with, so it belongs in the first render rather than in an effect that corrects it.
   const unusableSessionMessage = !isSuccess || sessionId
@@ -112,7 +122,7 @@ export function PaymentResultPage({ result }: PaymentResultPageProps) {
         )
       }
     } finally {
-      runningRef.current = false
+      if (!signal?.cancelled) runningRef.current = false
     }
   }, [sessionId])
 
@@ -197,8 +207,7 @@ export function PaymentResultPage({ result }: PaymentResultPageProps) {
   // state because it is the only one where reassurance is the wrong answer: the restaurant turned
   // the order away, the money is going back, and no food is coming.
   const orderTurnedAway = isSuccess && confirmation === 'turnedAway'
-  const inProgress = isSuccess && !paymentConfirmed && !confirmationFailed && !sessionUnmatched
-    && !orderTurnedAway
+  const inProgress = isSuccess && confirmation === 'confirming'
   const Icon = !isSuccess || confirmationFailed || sessionUnmatched || orderTurnedAway
     ? CircleX
     : paymentConfirmed
@@ -215,12 +224,12 @@ export function PaymentResultPage({ result }: PaymentResultPageProps) {
         : sessionUnmatched
           ? 'Payment could not be matched'
           : confirmationFailed
-            ? 'Payment received'
+            ? 'Payment not confirmed'
             : stillProcessing
-              ? 'Payment received'
+              ? 'Payment still processing'
               : 'Confirming payment'
   const description = !isSuccess
-    ? 'No payment was taken. You can return to your account and try again when ready.'
+    ? 'Checkout was cancelled. Check My orders before trying again.'
     : orderTurnedAway
       ? 'Your payment went through, but the restaurant had already closed this order. It is being refunded in full — allow a few business days for it to reach your statement.'
     : paymentConfirmed
@@ -228,21 +237,20 @@ export function PaymentResultPage({ result }: PaymentResultPageProps) {
       : sessionUnmatched
         ? 'This return link does not match any payment we hold. If money left your account, My orders will show the order and the restaurant can look it up from your receipt.'
         : confirmationFailed
-          ? 'Thanks. We could not confirm it on this page, but Stripe notifies us directly and your order updates on its own.'
+          ? 'We could not verify the payment from this link. Check My orders before paying again.'
           : stillProcessing
-            ? 'Thanks. Stripe is still finishing up. Your order updates on its own, and My orders will show it either way.'
+            ? 'We are waiting for confirmation. Check again or follow the payment in My orders before retrying.'
             : 'Thanks. We are checking the payment directly with Stripe.'
 
   return (
-    <main className="login-screen">
+    <AuthLayout compact>
       <Card className="login-card payment-result-card">
         <CardHeader>
-          <p className="eyebrow">DineFlow</p>
           <CardTitle asChild><h1>{title}</h1></CardTitle>
           <CardDescription>{description}</CardDescription>
         </CardHeader>
         <CardContent className="form-grid">
-          <div className={`confirm-status ${isSuccess && !confirmationFailed && !sessionUnmatched && !orderTurnedAway ? 'success' : 'error'}`}>
+          <div className={`confirm-status ${paymentConfirmed ? 'success' : inProgress || stillProcessing ? 'pending' : 'error'}`}>
             {/* The spinner is the progress claim. It stops when the answer is in, whichever answer
                 it is — a turning spinner over a settled error is what made this page read as busy
                 for the rest of the budget. */}
@@ -266,9 +274,9 @@ export function PaymentResultPage({ result }: PaymentResultPageProps) {
           <p className="auth-note">
             {confirmationMessage || unusableSessionMessage || (isSuccess
               ? 'You can safely return to your account while confirmation finishes.'
-              : 'Your order has not been paid yet.')}
+              : 'You can return to your order to see its latest status.')}
           </p>
-          {isSuccess ? (
+          {paymentConfirmed ? (
             <p className="auth-note">Your receipt is available from My orders.</p>
           ) : null}
           {/* Offered on the settled states too. A confirmed payment can still belong to an order
@@ -296,6 +304,6 @@ export function PaymentResultPage({ result }: PaymentResultPageProps) {
           ) : null}
         </CardContent>
       </Card>
-    </main>
+    </AuthLayout>
   )
 }

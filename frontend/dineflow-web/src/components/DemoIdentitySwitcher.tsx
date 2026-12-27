@@ -159,7 +159,7 @@ export function DemoIdentitySwitcher() {
           {currentRoleLabel}
         </Button>
       </PopoverTrigger>
-      <PopoverContent align="end" className="demo-identity-popover">
+      <PopoverContent aria-label="Choose a demo account" align="end" className="demo-identity-popover">
         <PopoverHeader>
           <PopoverTitle>Demo identity</PopoverTitle>
           <PopoverDescription>

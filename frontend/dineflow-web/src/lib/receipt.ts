@@ -268,11 +268,12 @@ export function buildReceiptPaymentSummary(input: {
   refundedAmountCents: number
 }): ReceiptPaymentSummary {
   const isPaid = settledPaymentStatuses.includes(input.paymentStatus)
+  const counterLabel = isPaid && input.paymentStatus !== 'NotRequired' ? 'Paid at counter' : 'At counter'
   const refundedAmount = Math.max(0, input.refundedAmountCents) / 100
 
   return {
     statusLabel: receiptPaymentStatusLabels[input.paymentStatus] ?? input.paymentStatus,
-    methodLabel: input.paymentMethod === 'PayAtCounter' ? 'Paid at counter' : 'Card (online)',
+    methodLabel: input.paymentMethod === 'PayAtCounter' ? counterLabel : 'Card (online)',
     hasRefund: refundedAmount > 0,
     refundedAmount,
     // Rounded to cents at the end: subtracting a cents-derived figure from a decimal total is

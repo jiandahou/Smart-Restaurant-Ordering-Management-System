@@ -18,6 +18,8 @@ export const creatableRoles = [
   'Staff',
 ] as const satisfies readonly CreateRestaurantUserRole[]
 
+export const managedRoles = [...creatableRoles, 'Customer'] as const satisfies readonly ManagedUserRole[]
+
 export const userRoleLabels: Record<ManagedUserRole | 'PlatformOwner', string> = {
   PlatformOwner: 'Platform owner',
   RestaurantOwner: 'Restaurant owner',

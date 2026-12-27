@@ -32,12 +32,12 @@ import {
   type Restaurant,
   type RestaurantAvailability,
 } from '../../api/auth'
-import { Badge } from '../ui/badge'
 import { Button } from '../ui/button'
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '../ui/card'
+import { Card, CardContent, CardHeader, CardTitle } from '../ui/card'
 import { Input } from '../ui/input'
 import { Popover, PopoverContent, PopoverTrigger } from '../ui/popover'
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../ui/select'
+import { RestaurantCombobox } from '../admin/RestaurantCombobox'
+import '../../styles/schedule.css'
 import { Switch } from '../ui/switch'
 import { Textarea } from '../ui/textarea'
 
@@ -207,47 +207,21 @@ export function fromDateKey(dateKey: string) {
 }
 
 export function parseOpeningHoursJson(openingHoursJson?: string | null): OpeningHoursDay[] {
-  if (!openingHoursJson) {
-    return createDefaultOpeningHours()
-  }
-
-  try {
-    const parsed = JSON.parse(openingHoursJson)
-    if (!Array.isArray(parsed) || parsed.length !== 7) {
-      return createDefaultOpeningHours()
-    }
-
-    const normalized = parsed.map((entry) => normalizeOpeningHoursDay(entry))
-    const result = z.array(openingHoursDaySchema).length(7).safeParse(normalized)
-
-    return result.success
-      ? [...result.data].sort((first, second) => first.dayOfWeek - second.dayOfWeek)
-      : createDefaultOpeningHours()
-  } catch {
-    return createDefaultOpeningHours()
-  }
+  return readOpeningHours(openingHoursJson).value
 }
 
-/**
- * Same parse as {@link parseOpeningHoursJson}, but reports when the stored value was unreadable.
- * Silently substituting defaults is dangerous here: the editor would show 09:00-21:00, the user
- * would save, and the real schedule would be overwritten without anyone noticing.
- */
+/** Flag unreadable schedules so the editor warns before replacing them with defaults. */
 export function readOpeningHours(openingHoursJson?: string | null): {
   value: OpeningHoursDay[]
   isFallback: boolean
 } {
-  const value = parseOpeningHoursJson(openingHoursJson)
-
-  if (!openingHoursJson) {
-    return { value, isFallback: false }
+  const stored = openingHoursJson ? parseStoredOpeningHours(openingHoursJson) : []
+  return {
+    value: stored.length ? stored : createDefaultOpeningHours(),
+    isFallback: Boolean(openingHoursJson) && !stored.length,
   }
-
-  const isFallback = serializeOpeningHours(value) !== serializeOpeningHours(parseStoredOpeningHours(openingHoursJson))
-  return { value, isFallback }
 }
 
-/** Best-effort parse used only to detect whether {@link parseOpeningHoursJson} fell back. */
 export function parseStoredOpeningHours(openingHoursJson: string): OpeningHoursDay[] {
   try {
     const parsed = JSON.parse(openingHoursJson)
@@ -256,7 +230,10 @@ export function parseStoredOpeningHours(openingHoursJson: string): OpeningHoursD
     }
 
     const result = z.array(openingHoursDaySchema).length(7).safeParse(parsed.map(normalizeOpeningHoursDay))
-    return result.success ? [...result.data].sort((first, second) => first.dayOfWeek - second.dayOfWeek) : []
+    if (!result.success) return []
+    const week = result.data.sort((first, second) => first.dayOfWeek - second.dayOfWeek)
+    // The picker and editor both index by weekday. Every day must appear exactly once.
+    return week.every((day, index) => day.dayOfWeek === index) ? week : []
   } catch {
     return []
   }
@@ -409,7 +386,9 @@ export function getMonthCalendarDates(monthDate: Date) {
   const gridStart = new Date(firstDay)
   gridStart.setDate(firstDay.getDate() - firstDay.getDay())
 
-  return Array.from({ length: 42 }, (_, index) => {
+  const daysInMonth = new Date(firstDay.getFullYear(), firstDay.getMonth() + 1, 0).getDate()
+  const cells = Math.ceil((firstDay.getDay() + daysInMonth) / 7) * 7
+  return Array.from({ length: cells }, (_, index) => {
     const date = new Date(gridStart)
     date.setDate(gridStart.getDate() + index)
     return date
@@ -489,7 +468,8 @@ export function formatCalendarDate(dateKey: string) {
  * a holiday closure to the wrong date — whenever the two timezones disagree.
  */
 export function getRestaurantTodayKey(availability: RestaurantAvailability | null | undefined) {
-  return availability ? availability.localNow.slice(0, 10) : toDateKey(new Date())
+  const date = availability?.localNow?.slice(0, 10)
+  return date && toDateKey(fromDateKey(date)) === date ? date : toDateKey(new Date())
 }
 
 export function shiftDateKey(dateKey: string, days: number) {
@@ -542,11 +522,10 @@ export const pauseDurationOptions = [
  */
 export function RestaurantStatusBanner({
   availability,
-  name,
+  timezone,
 }: {
   availability: RestaurantAvailability | null
-  /** Shown on the dashboard, where the card isn't already scoped to a named restaurant. */
-  name?: string
+  timezone?: string
 }) {
   if (!availability) {
     return null
@@ -556,26 +535,28 @@ export function RestaurantStatusBanner({
   const nextTransition = availability.nextTransitionLocal
   const transitionLabel = nextTransition
     ? availability.isWithinOpeningHours
-      ? `closes ${formatRelativeLocalTime(nextTransition, todayKey)}`
-      : `opens ${formatRelativeLocalTime(nextTransition, todayKey)}`
+      ? `Closes ${formatRelativeLocalTime(nextTransition, todayKey)}`
+      : `Opens ${formatRelativeLocalTime(nextTransition, todayKey)}`
     : availability.isWithinOpeningHours
-      ? 'open around the clock'
-      : 'no upcoming opening in the next two weeks'
+      ? 'Open 24 hours'
+      : 'No opening in the next two weeks'
 
   return (
     <div className="restaurant-status-banner" data-reason={availability.reason} aria-live="polite">
       <span className="restaurant-status-dot" aria-hidden="true" />
       <div>
-        <strong>{name ? `${name} · ${getStatusHeadline(availability)}` : getStatusHeadline(availability)}</strong>
+        <strong>{getStatusHeadline(availability, timezone)}</strong>
         <small>
-          {transitionLabel} · restaurant time {formatLocalTimeOfDay(availability.localNow)}
+          {availability.reason === 'Paused' ? 'Regular hours apply after reopening'
+            : availability.reason === 'Inactive' ? 'Ordering unavailable' : transitionLabel}
+          {' · '}<time dateTime={availability.localNow}>{formatLocalTimeOfDay(availability.localNow)}</time> local
         </small>
       </div>
     </div>
   )
 }
 
-export function getStatusHeadline(availability: RestaurantAvailability) {
+export function getStatusHeadline(availability: RestaurantAvailability, timezone?: string) {
   if (availability.reason === 'Inactive') {
     return 'Inactive'
   }
@@ -587,9 +568,14 @@ export function getStatusHeadline(availability: RestaurantAvailability) {
       return 'Closed manually'
     }
 
-    const reopensAt = new Intl.DateTimeFormat(undefined, { timeStyle: 'short' })
-      .format(new Date(availability.pausedUntilUtc))
-    return `Closed · reopens ${reopensAt}`
+    try {
+      const pauseEnd = new Intl.DateTimeFormat('en-AU', {
+        timeZone: timezone, weekday: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+      }).format(new Date(availability.pausedUntilUtc))
+      return `Paused until ${pauseEnd}`
+    } catch {
+      return 'Orders paused'
+    }
   }
 
   return availability.isWithinOpeningHours ? 'Open now' : 'Closed now'
@@ -602,12 +588,9 @@ export function getStatusHeadline(availability: RestaurantAvailability) {
 export function OrderingPauseControl({
   restaurant,
   onRestaurantUpdated,
-  showRestaurantName = false,
 }: {
   restaurant: Restaurant
   onRestaurantUpdated: (restaurant: Restaurant) => void
-  /** Say which restaurant this closes, where the surrounding page is not about one. */
-  showRestaurantName?: boolean
 }) {
   const [busy, setBusy] = useState(false)
   const [menuOpen, setMenuOpen] = useState(false)
@@ -636,27 +619,18 @@ export function OrderingPauseControl({
   }
 
   return (
-    <div className="restaurant-pause-control">
-      <div>
-        <span className="restaurant-hours-field-label">
-          {showRestaurantName ? `Accepting orders — ${restaurant.name}` : 'Accepting orders'}
-        </span>
-        <p>
-          {isAccepting
-            ? 'Close when the kitchen is overloaded. Opening hours still apply automatically.'
-            : 'The restaurant is closed. Opening hours are ignored until it reopens.'}
-        </p>
-      </div>
+    <div className="restaurant-pause-control" role="group" aria-label={`Ordering at ${restaurant.name}`}>
       <div className="restaurant-pause-actions">
         {isAccepting ? (
           <Popover open={menuOpen} onOpenChange={setMenuOpen}>
             <PopoverTrigger asChild>
               <Button type="button" variant="outline" size="sm" disabled={busy}>
-                Close restaurant
+                {availability?.reason === 'Closed' ? 'Pause orders' : 'Close restaurant'}
                 <ChevronDown size={15} />
               </Button>
             </PopoverTrigger>
-            <PopoverContent className="restaurant-pause-menu" align="end">
+            <PopoverContent aria-label="Close restaurant options" className="restaurant-pause-menu" align="end">
+              <strong>{restaurant.name}</strong>
               {pauseDurationOptions.map((option) => (
                 <button
                   key={option.minutes}
@@ -706,8 +680,11 @@ export function OrderingPauseControl({
 export function OpeningHoursEditor({
   value,
   onChange,
+  selectedDay,
 }: {
   value: OpeningHoursDay[]
+  /** The weekly overview edits one day. The restaurant form still shows every day. */
+  selectedDay?: number
   onChange: (value: OpeningHoursDay[]) => void
 }) {
   const normalizedValue = value.length === 7 ? value : createDefaultOpeningHours()
@@ -721,44 +698,6 @@ export function OpeningHoursEditor({
       ),
     )
   }
-  const updateWindow = (
-    dayOfWeek: number,
-    windowIndex: number,
-    patch: Partial<OpeningHoursWindow>,
-  ) => {
-    const day = normalizedValue.find((entry) => entry.dayOfWeek === dayOfWeek)
-    if (!day) {
-      return
-    }
-
-    updateDay(dayOfWeek, {
-      windows: day.windows.map((window, index) =>
-        index === windowIndex
-          ? { ...window, ...patch }
-          : window,
-      ),
-    })
-  }
-  const addWindow = (dayOfWeek: number) => {
-    const day = normalizedValue.find((entry) => entry.dayOfWeek === dayOfWeek)
-    if (!day || day.windows.length >= maximumOpeningWindowsPerDay) {
-      return
-    }
-
-    updateDay(dayOfWeek, {
-      windows: [...day.windows, createSuggestedOpeningWindow(day.windows)],
-    })
-  }
-  const removeWindow = (dayOfWeek: number, windowIndex: number) => {
-    const day = normalizedValue.find((entry) => entry.dayOfWeek === dayOfWeek)
-    if (!day || day.windows.length <= 1) {
-      return
-    }
-
-    updateDay(dayOfWeek, {
-      windows: day.windows.filter((_, index) => index !== windowIndex),
-    })
-  }
   const copyDayToAll = (sourceDay: OpeningHoursDay) => {
     onChange(normalizedValue.map((day) => ({
       dayOfWeek: day.dayOfWeek,
@@ -770,6 +709,7 @@ export function OpeningHoursEditor({
   return (
     <div className="opening-hours-editor">
       {normalizedValue.map((day) => {
+        if (selectedDay !== undefined && day.dayOfWeek !== selectedDay) return null
         const isOpenAllDay = day.isOpen && isFullDayOpeningSchedule(day.windows)
 
         return (
@@ -789,76 +729,13 @@ export function OpeningHoursEditor({
                   : 'Closed'}
               </small>
             </div>
-            <div className="opening-hours-windows">
-              {day.windows.map((window, windowIndex) => (
-                <div key={`${day.dayOfWeek}-${windowIndex}`} className="opening-hours-window">
-                  <Input
-                    type="time"
-                    value={window.opensAt}
-                    disabled={!day.isOpen}
-                    aria-label={`${dayLabels[day.dayOfWeek]} segment ${windowIndex + 1} opening time`}
-                    onChange={(event) => updateWindow(day.dayOfWeek, windowIndex, { opensAt: event.target.value })}
-                  />
-                  <span>to</span>
-                  <Input
-                    type="time"
-                    value={window.closesAt}
-                    disabled={!day.isOpen}
-                    aria-label={`${dayLabels[day.dayOfWeek]} segment ${windowIndex + 1} closing time`}
-                    onChange={(event) => updateWindow(day.dayOfWeek, windowIndex, { closesAt: event.target.value })}
-                  />
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon"
-                    className="opening-hours-remove-window"
-                    disabled={!day.isOpen || day.windows.length <= 1}
-                    aria-label={`Remove ${dayLabels[day.dayOfWeek]} segment ${windowIndex + 1}`}
-                    onClick={() => removeWindow(day.dayOfWeek, windowIndex)}
-                  >
-                    <Trash2 size={14} />
-                  </Button>
-                </div>
-              ))}
-              <div className="opening-hours-actions">
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  className="opening-hours-copy-day"
-                  title={`Copy ${dayLabels[day.dayOfWeek]} hours to every day`}
-                  aria-label={`Copy ${dayLabels[day.dayOfWeek]} hours to every day`}
-                  onClick={() => copyDayToAll(day)}
-                >
-                  <Copy size={14} />
-                  Copy to all
-                </Button>
-                <Button
-                  type="button"
-                  variant={isOpenAllDay ? 'secondary' : 'outline'}
-                  size="sm"
-                  className="opening-hours-add-window"
-                  disabled={!day.isOpen}
-                  aria-pressed={isOpenAllDay}
-                  onClick={() => updateDay(day.dayOfWeek, {
-                    windows: [isOpenAllDay ? createDefaultOpeningWindow() : createFullDayOpeningWindow()],
-                  })}
-                >
-                  24 hours
-                </Button>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  className="opening-hours-add-window"
-                  disabled={!day.isOpen || isOpenAllDay || day.windows.length >= maximumOpeningWindowsPerDay}
-                  onClick={() => addWindow(day.dayOfWeek)}
-                >
-                  <Plus size={14} />
-                  Add segment
-                </Button>
-              </div>
-            </div>
+            <OpeningWindowsEditor
+              windows={day.windows}
+              disabled={!day.isOpen}
+              dayLabel={dayLabels[day.dayOfWeek]}
+              onChange={(windows) => updateDay(day.dayOfWeek, { windows })}
+              onCopy={() => copyDayToAll(day)}
+            />
           </div>
         )
       })}
@@ -869,12 +746,17 @@ export function OpeningHoursEditor({
 export function OpeningWindowsEditor({
   windows,
   disabled,
+  dayLabel,
+  onCopy,
   onChange,
 }: {
+  dayLabel?: string
+  onCopy?: () => void
   windows: OpeningHoursWindow[]
   disabled?: boolean
   onChange: (windows: OpeningHoursWindow[]) => void
 }) {
+  const label = dayLabel ?? 'Special opening'
   const safeWindows = windows.length > 0 ? windows : [createDefaultOpeningWindow()]
   const isOpenAllDay = isFullDayOpeningSchedule(safeWindows)
 
@@ -906,7 +788,7 @@ export function OpeningWindowsEditor({
             type="time"
             value={window.opensAt}
             disabled={disabled}
-            aria-label={`Special opening segment ${windowIndex + 1} opening time`}
+            aria-label={`${label} segment ${windowIndex + 1} opening time`}
             onChange={(event) => updateWindow(windowIndex, { opensAt: event.target.value })}
           />
           <span>to</span>
@@ -914,7 +796,7 @@ export function OpeningWindowsEditor({
             type="time"
             value={window.closesAt}
             disabled={disabled}
-            aria-label={`Special opening segment ${windowIndex + 1} closing time`}
+            aria-label={`${label} segment ${windowIndex + 1} closing time`}
             onChange={(event) => updateWindow(windowIndex, { closesAt: event.target.value })}
           />
           <Button
@@ -923,7 +805,7 @@ export function OpeningWindowsEditor({
             size="icon"
             className="opening-hours-remove-window"
             disabled={disabled || safeWindows.length <= 1}
-            aria-label={`Remove special opening segment ${windowIndex + 1}`}
+            aria-label={`Remove ${dayLabel ?? 'special opening'} segment ${windowIndex + 1}`}
             onClick={() => removeWindow(windowIndex)}
           >
             <Trash2 size={14} />
@@ -931,6 +813,13 @@ export function OpeningWindowsEditor({
         </div>
       ))}
       <div className="opening-hours-actions">
+        {onCopy && (
+          <Button type="button" variant="ghost" size="sm" className="opening-hours-copy-day"
+            title={`Copy ${label} hours to every day`} aria-label={`Copy ${label} hours to every day`}
+            onClick={onCopy}>
+            <Copy size={14} /> Copy to all
+          </Button>
+        )}
         <Button
           type="button"
           variant={isOpenAllDay ? 'secondary' : 'outline'}
@@ -969,6 +858,106 @@ export type RestaurantOpeningHoursPanelProps = {
   selectedRestaurantId?: string
   onSelectedRestaurantIdChange?: (restaurantId: string) => void
   onDirtyChange?: (isDirty: boolean) => void
+}
+
+function ScheduleHeader({
+  kind, restaurant, restaurants, restaurantsLoading, canSelectRestaurant, onSelect, onSaved, overrideCount,
+}: Pick<RestaurantOpeningHoursPanelProps, 'restaurants' | 'restaurantsLoading' | 'canSelectRestaurant' | 'onSaved'> & {
+  kind: 'hours' | 'calendar'
+  restaurant?: Restaurant
+  onSelect: (id: string) => void
+  overrideCount?: number
+}) {
+  const title = kind === 'hours' ? 'Opening hours' : 'Special calendar'
+  const Icon = kind === 'hours' ? CalendarClock : CalendarDays
+
+  return (
+    <CardHeader className="schedule-heading">
+      <div className="schedule-title">
+        <Icon aria-hidden="true" />
+        <div>
+          <CardTitle asChild><h2>{title}</h2></CardTitle>
+          {restaurant && (
+            <p>
+              {overrideCount !== undefined && `${overrideCount} override${overrideCount === 1 ? '' : 's'} · `}
+              {restaurant.timezone}
+            </p>
+          )}
+        </div>
+      </div>
+      <div className="schedule-venue">
+        {canSelectRestaurant ? (
+          <RestaurantCombobox
+            compact
+            aria-label={`Select restaurant for ${title.toLowerCase()}`}
+            value={restaurant?.id ?? ''}
+            restaurants={restaurants}
+            disabled={restaurantsLoading || !restaurants.length}
+            onValueChange={onSelect}
+          />
+        ) : restaurant && <strong>{restaurant.name}</strong>}
+        <Button type="button" variant="outline" size="icon" aria-label={`Refresh ${title.toLowerCase()}`}
+          title="Refresh" onClick={() => void onSaved()} disabled={restaurantsLoading}>
+          <RefreshCw className={restaurantsLoading ? 'animate-spin' : undefined} />
+        </Button>
+      </div>
+      {restaurant?.availability ? (
+        <RestaurantStatusBanner availability={restaurant.availability} timezone={restaurant.timezone} />
+      ) : restaurant && (
+        <span>{restaurant.isActive ? 'Live status unavailable' : 'Inactive'}</span>
+      )}
+    </CardHeader>
+  )
+}
+
+function WeekOverview({ value, onChange, today }: {
+  value: OpeningHoursDay[]
+  onChange: (hours: OpeningHoursDay[]) => void
+  today: number
+}) {
+  const [selectedDay, setSelectedDay] = useState(today)
+
+  return (
+    <>
+      <div className="schedule-week" role="group" aria-label="Choose a day to edit">
+        {value.map((day) => {
+          const valid = openingHoursDaySchema.safeParse(day).success
+          const label = dayLabels[day.dayOfWeek]
+          const allDay = isFullDayOpeningSchedule(day.windows)
+          const summary = !valid ? 'Check times' : !day.isOpen ? 'Closed' : allDay ? '24 hours' : null
+          const times = summary ?? day.windows.map((window) =>
+            `${window.opensAt} to ${window.closesAt}${spillsOvernight([window]) ? ' next day' : ''}`,
+          ).join(', ')
+          return (
+            <button type="button" key={day.dayOfWeek} className="schedule-day"
+              aria-label={`${label}${day.dayOfWeek === today ? ' Today' : ''} · ${times}`}
+              aria-pressed={selectedDay === day.dayOfWeek}
+              data-closed={!day.isOpen} data-invalid={!valid}
+              onClick={() => setSelectedDay(day.dayOfWeek)}>
+              <strong>{label}{day.dayOfWeek === today && <small>Today</small>}</strong>
+              <span className="schedule-day-times">
+                {summary ?? day.windows.map((window, index) => (
+                  <span key={index}>
+                    {window.opensAt}–{window.closesAt}
+                    {spillsOvernight([window]) && <sup title="Closes the next day">+1</sup>}
+                  </span>
+                ))}
+              </span>
+              <span className="schedule-day-track" aria-hidden="true">
+                {valid && day.isOpen && day.windows.map((window, index) => {
+                  // Draw the part within this day. A +1 beside the time identifies tomorrow's close.
+                  const start = timeToMinutes(window.opensAt)
+                  const end = allDay || spillsOvernight([window]) ? 1440 : timeToMinutes(window.closesAt)
+                  return <span key={index} style={{ left: `${start / 1440 * 100}%`, width: `${(end - start) / 1440 * 100}%` }} />
+                })}
+              </span>
+            </button>
+          )
+        })}
+      </div>
+      <OpeningHoursEditor value={value} selectedDay={selectedDay} onChange={onChange} />
+    </>
+  )
 }
 
 export function RestaurantOpeningHoursPanel({
@@ -1076,7 +1065,8 @@ export function RestaurantOpeningHoursPanel({
         selectedRestaurant.updatedAt,
       )
 
-      setDraftOpeningHoursState(null)
+      // Keep edits made after the request started, including changes at another venue.
+      setDraftOpeningHoursState((current) => current === currentDraftState ? null : current)
       onRestaurantUpdated(response.restaurant)
       toast.success('Opening hours updated', { description: response.message })
     } catch (error) {
@@ -1087,7 +1077,7 @@ export function RestaurantOpeningHoursPanel({
     } finally {
       setSaving(false)
     }
-  }, [draftOpeningHours, onRestaurantUpdated, saving, selectedRestaurant])
+  }, [currentDraftState, draftOpeningHours, onRestaurantUpdated, saving, selectedRestaurant])
 
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
@@ -1095,69 +1085,24 @@ export function RestaurantOpeningHoursPanel({
   }
 
   return (
-    <Card id="restaurant-opening-hours">
-      <CardHeader className="section-header">
-        <div className="admin-page-title">
-          <CalendarClock size={22} />
-          <div>
-            <CardTitle>Opening Hours</CardTitle>
-            <CardDescription>Set weekly service windows and quickly pause incoming orders.</CardDescription>
-          </div>
-        </div>
-        <div className="section-actions">
-          <Button type="button" variant="secondary" onClick={() => void onSaved()} disabled={restaurantsLoading}>
-            <RefreshCw size={18} />
-            Refresh
-          </Button>
-        </div>
-      </CardHeader>
+    <Card id="restaurant-opening-hours" className="venue-schedule">
+      <ScheduleHeader kind="hours" restaurant={selectedRestaurant} restaurants={restaurants}
+        restaurantsLoading={restaurantsLoading} canSelectRestaurant={canSelectRestaurant} onSaved={onSaved}
+        onSelect={(value) => {
+          if (value === selectedRestaurantId) return
+          if (hasChanges && !window.confirm('Discard the unsaved opening-hours changes?')) return
+          setRestaurantIdState(value)
+          onSelectedRestaurantIdChange?.(value)
+          setDraftOpeningHoursState(null)
+        }}
+      />
       <CardContent className="restaurant-hours-content">
-        <div className="restaurant-table-tools restaurant-table-filter-tools restaurant-hours-tools">
-          {canSelectRestaurant && (
-            <div className="restaurant-table-selector-row">
-              <Select
-                value={selectedRestaurantId}
-                onValueChange={(value) => {
-                  if (hasChanges && !window.confirm('Discard the unsaved opening-hours changes?')) {
-                    return
-                  }
-                  setRestaurantIdState(value)
-                  onSelectedRestaurantIdChange?.(value)
-                  setDraftOpeningHoursState(null)
-                }}
-                disabled={restaurantsLoading || restaurants.length === 0}
-              >
-                <SelectTrigger aria-label="Select restaurant for opening hours"><SelectValue placeholder="Select restaurant" /></SelectTrigger>
-                <SelectContent position="popper">
-                  {restaurants.map((restaurant) => (
-                    <SelectItem key={restaurant.id} value={restaurant.id}>{restaurant.name}</SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-          )}
-          {selectedRestaurant ? (
-            <div className="restaurant-hours-context">
-              <div>
-                <span>Restaurant</span>
-                <strong>{selectedRestaurant.name}</strong>
-                <small>{selectedRestaurant.timezone}</small>
-              </div>
-              <Badge variant={selectedRestaurant.isActive ? 'secondary' : 'destructive'}>
-                {selectedRestaurant.isActive ? 'Active' : 'Inactive'}
-              </Badge>
-            </div>
-          ) : null}
-        </div>
-
         {!selectedRestaurant && !restaurantsLoading ? (
           <div className="restaurant-mobile-empty">No restaurant is available for this account.</div>
         ) : null}
 
         {selectedRestaurant ? (
           <>
-            <RestaurantStatusBanner availability={selectedRestaurant.availability} />
-
             {storedOpeningHours.isFallback ? (
               <div className="restaurant-hours-warning" role="alert">
                 <strong>The saved opening hours could not be read.</strong>
@@ -1170,20 +1115,12 @@ export function RestaurantOpeningHoursPanel({
 
             {/* Closing the restaurant lives on the dashboard; this panel only edits the schedule. */}
             <form className="restaurant-hours-form" onSubmit={handleSubmit}>
-              <div className="restaurant-hours-schedule">
-                <div className="restaurant-hours-schedule-header">
-                  <div>
-                    <h3>Weekly schedule</h3>
-                    <p>Times use the selected restaurant timezone.</p>
-                  </div>
-                  <Badge variant="outline">{selectedRestaurant.timezone}</Badge>
-                </div>
-                <OpeningHoursEditor
-                  value={draftOpeningHours}
-                  onChange={updateDraftOpeningHours}
-                />
-              </div>
-
+              <WeekOverview
+                key={selectedRestaurant.id}
+                today={fromDateKey(getRestaurantTodayKey(selectedRestaurant.availability)).getDay()}
+                value={draftOpeningHours}
+                onChange={updateDraftOpeningHours}
+              />
               <div className="restaurant-hours-actions">
                 <span className="restaurant-autosave-status" data-state={saveStatus} aria-live="polite">
                   {saveLabel}
@@ -1203,19 +1140,11 @@ export function RestaurantOpeningHoursPanel({
   )
 }
 
-export type RestaurantSpecialCalendarPanelProps = {
-  restaurants: Restaurant[]
-  restaurantsLoading: boolean
-  canSelectRestaurant: boolean
-  onSaved: () => Promise<void> | void
-  onRestaurantUpdated: (restaurant: Restaurant) => void
-  selectedRestaurantId?: string
-  onSelectedRestaurantIdChange?: (restaurantId: string) => void
+export type RestaurantSpecialCalendarPanelProps = RestaurantOpeningHoursPanelProps & {
   selectedDateKey?: string
   onSelectedDateKeyChange?: (dateKey: string) => void
   monthKey?: string
   onMonthKeyChange?: (monthKey: string) => void
-  onDirtyChange?: (isDirty: boolean) => void
 }
 
 export function RestaurantSpecialCalendarPanel({
@@ -1254,7 +1183,7 @@ export function RestaurantSpecialCalendarPanel({
   const controlledMonthDate = monthKey && /^\d{4}-\d{2}$/.test(monthKey)
     ? startOfMonthForDateKey(`${monthKey}-01`)
     : null
-  const monthDate = controlledMonthDate ?? monthDateState ?? startOfMonthForDateKey(todayKey)
+  const monthDate = controlledMonthDate ?? monthDateState ?? startOfMonthForDateKey(selectedDateKey)
   const currentDraftState = draftState?.restaurantId === selectedRestaurant?.id ? draftState : null
   const openingHours = selectedRestaurant ? parseOpeningHoursJson(selectedRestaurant.openingHoursJson) : createDefaultOpeningHours()
   const specialOpeningDays = currentDraftState
@@ -1382,6 +1311,12 @@ export function RestaurantSpecialCalendarPanel({
     })
   }
 
+  const selectDate = (dateKey: string) => {
+    setSelectedDateKeyState(dateKey)
+    setMonthDateState(startOfMonthForDateKey(dateKey))
+    onSelectedDateKeyChange?.(dateKey)
+  }
+
   const moveMonth = (offset: number) => {
     const nextMonth = new Date(monthDate.getFullYear(), monthDate.getMonth() + offset, 1)
     setMonthDateState(nextMonth)
@@ -1432,7 +1367,7 @@ export function RestaurantSpecialCalendarPanel({
         Object.entries(specialWindowMemoryRef.current)
           .filter(([key]) => !key.startsWith(`${restaurant.id}:`)),
       )
-      setDraftState(null)
+      setDraftState((current) => current === currentDraftState ? null : current)
       onRestaurantUpdated(response.restaurant)
       toast.success('Special calendar updated', { description: response.message })
     } catch (error) {
@@ -1443,7 +1378,7 @@ export function RestaurantSpecialCalendarPanel({
     } finally {
       setSaving(false)
     }
-  }, [onRestaurantUpdated, saving])
+  }, [currentDraftState, onRestaurantUpdated, saving])
 
   const handleSave = () => {
     if (!selectedRestaurant) {
@@ -1454,62 +1389,19 @@ export function RestaurantSpecialCalendarPanel({
   }
 
   return (
-    <Card id="restaurant-special-calendar">
-      <CardHeader className="section-header">
-        <div className="admin-page-title">
-          <CalendarDays size={22} />
-          <div>
-            <CardTitle>Special Calendar</CardTitle>
-            <CardDescription>Close holidays or open one-off service windows for specific dates.</CardDescription>
-          </div>
-        </div>
-        <div className="section-actions">
-          <Button type="button" variant="secondary" onClick={() => void onSaved()} disabled={restaurantsLoading}>
-            <RefreshCw size={18} />
-            Refresh
-          </Button>
-        </div>
-      </CardHeader>
+    <Card id="restaurant-special-calendar" className="venue-schedule">
+      <ScheduleHeader kind="calendar" restaurant={selectedRestaurant} restaurants={restaurants}
+        restaurantsLoading={restaurantsLoading} canSelectRestaurant={canSelectRestaurant} onSaved={onSaved}
+        overrideCount={specialOpeningDays.length}
+        onSelect={(value) => {
+          if (value === selectedRestaurantId) return
+          if (hasChanges && !window.confirm('Discard the unsaved special-calendar changes?')) return
+          setRestaurantIdState(value)
+          onSelectedRestaurantIdChange?.(value)
+          resetDraft()
+        }}
+      />
       <CardContent className="restaurant-calendar-content">
-        <div className="restaurant-table-tools restaurant-table-filter-tools restaurant-hours-tools">
-          {canSelectRestaurant && (
-            <div className="restaurant-table-selector-row">
-              <Select
-                value={selectedRestaurantId}
-                onValueChange={(value) => {
-                  if (hasChanges && !window.confirm('Discard the unsaved special-calendar changes?')) {
-                    return
-                  }
-                  setRestaurantIdState(value)
-                  onSelectedRestaurantIdChange?.(value)
-                  setDraftState(null)
-                }}
-                disabled={restaurantsLoading || restaurants.length === 0}
-              >
-                <SelectTrigger aria-label="Select restaurant for special calendar"><SelectValue placeholder="Select restaurant" /></SelectTrigger>
-                <SelectContent position="popper">
-                  {restaurants.map((restaurant) => (
-                    <SelectItem key={restaurant.id} value={restaurant.id}>{restaurant.name}</SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-          )}
-          {selectedRestaurant ? (
-            <div className="restaurant-hours-context">
-              <div>
-                <span>Restaurant</span>
-                <strong>{selectedRestaurant.name}</strong>
-                <small>{selectedRestaurant.timezone}</small>
-              </div>
-              <Badge variant="outline">{specialOpeningDays.length} override{specialOpeningDays.length === 1 ? '' : 's'}</Badge>
-              <Badge variant={saveStatus === 'error' ? 'destructive' : hasChanges || saving ? 'secondary' : 'outline'}>
-                {saveLabel}
-              </Badge>
-            </div>
-          ) : null}
-        </div>
-
         {!selectedRestaurant && !restaurantsLoading ? (
           <div className="restaurant-mobile-empty">No restaurant is available for this account.</div>
         ) : null}
@@ -1517,19 +1409,18 @@ export function RestaurantSpecialCalendarPanel({
         {selectedRestaurant ? (
           <div className="restaurant-calendar-layout">
             <section className="restaurant-calendar-panel" aria-label="Special day calendar">
-              <RestaurantStatusBanner availability={selectedRestaurant.availability} />
-
               <div className="restaurant-calendar-toolbar">
+                <h3 aria-live="polite">{monthLabel}</h3>
+                <Button type="button" variant="ghost" size="sm" onClick={() => selectDate(todayKey)}>Today</Button>
                 <Button type="button" variant="outline" size="icon" aria-label="Previous month" onClick={() => moveMonth(-1)}>
                   <ChevronLeft size={16} />
                 </Button>
-                <strong>{monthLabel}</strong>
                 <Button type="button" variant="outline" size="icon" aria-label="Next month" onClick={() => moveMonth(1)}>
                   <ChevronRight size={16} />
                 </Button>
               </div>
               <div className="restaurant-calendar-weekdays" aria-hidden="true">
-                {dayLabels.map((label) => <span key={label}>{label}</span>)}
+                {dayLabels.map((label) => <span key={label}>{label[0]}<span>{label.slice(1)}</span></span>)}
               </div>
               <div className="restaurant-calendar-grid">
                 {calendarDates.map((date) => {
@@ -1545,7 +1436,8 @@ export function RestaurantSpecialCalendarPanel({
                       type="button"
                       aria-pressed={selected}
                       aria-current={today ? 'date' : undefined}
-                      aria-label={`${formatCalendarDate(dateKey)} — ${status.label}`}
+                      aria-label={`${formatCalendarDate(dateKey)} — ${status.label}${status.spillsOvernight ? ', closes next day' : ''}`}
+                      title={status.note || formatOpeningWindows(status.windows)}
                       className={[
                         'restaurant-calendar-day',
                         outsideMonth ? 'is-outside-month' : '',
@@ -1554,13 +1446,10 @@ export function RestaurantSpecialCalendarPanel({
                         status.isOpen ? 'is-open' : 'is-closed',
                         status.isOverride ? 'has-override' : '',
                       ].filter(Boolean).join(' ')}
-                      onClick={() => {
-                        setSelectedDateKeyState(dateKey)
-                        onSelectedDateKeyChange?.(dateKey)
-                      }}
+                      onClick={() => selectDate(dateKey)}
                     >
                       <span className="restaurant-calendar-day-number">{date.getDate()}</span>
-                      <span className="restaurant-calendar-day-status">{status.label}</span>
+                      {status.isOverride && <span className="calendar-override-mark" aria-hidden="true" />}
                       {status.spillsOvernight ? (
                         <span className="restaurant-calendar-day-overnight" title="Runs past midnight">
                           +1
@@ -1571,68 +1460,18 @@ export function RestaurantSpecialCalendarPanel({
                 })}
               </div>
 
-              {upcomingOverrides.length > 0 ? (
-                <div className="restaurant-calendar-upcoming">
-                  <h4>Upcoming overrides</h4>
-                  <ul>
-                    {upcomingOverrides.map((day) => (
-                      <li key={day.date}>
-                        <button type="button" onClick={() => {
-                          setSelectedDateKeyState(day.date)
-                          onSelectedDateKeyChange?.(day.date)
-                          const nextMonth = startOfMonthForDateKey(day.date)
-                          setMonthDateState(nextMonth)
-                          onMonthKeyChange?.(`${nextMonth.getFullYear()}-${String(nextMonth.getMonth() + 1).padStart(2, '0')}`)
-                        }}>
-                          <strong>{formatCalendarDate(day.date)}</strong>
-                          <span>{day.isClosed ? 'Closed' : formatOpeningWindows(day.windows)}</span>
-                          {day.note ? <small>{day.note}</small> : null}
-                        </button>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              ) : null}
+              <div className="calendar-key">
+                <span><span className="calendar-override-mark" /> Override</span>
+                <span><s aria-hidden="true">12</s> Closed</span>
+                <span><b>+1</b> Closes next day</span>
+              </div>
             </section>
 
-            <aside className="restaurant-calendar-detail">
-              <div className="restaurant-calendar-detail-header">
-                <div>
-                  <span>{formatCalendarDate(selectedDateKey)}</span>
-                  <h3>
-                    {selectedDayMode === 'closed'
-                      ? 'Special closure'
-                      : selectedDayMode === 'special'
-                        ? 'Special opening'
-                        : 'Normal opening'}
-                  </h3>
-                </div>
-                <Badge variant={selectedStatus.isOpen ? 'secondary' : 'destructive'}>
-                  {selectedDayMode === 'special'
-                    ? 'Special open'
-                    : selectedDayMode === 'normal' && selectedStatus.isOpen
-                      ? 'Normal open'
-                      : selectedStatus.isOpen
-                        ? 'Open'
-                        : 'Closed'}
-                </Badge>
-              </div>
-
-              <div className="restaurant-calendar-summary">
-                <div>
-                  <span>Weekly baseline</span>
-                  <strong>{selectedRegularDay.isOpen ? formatOpeningWindows(selectedRegularDay.windows) : 'Closed'}</strong>
-                </div>
-                <div>
-                  <span>Selected day</span>
-                  <strong>
-                    {selectedDayMode === 'normal'
-                      ? `Normal · ${formatOpeningWindows(selectedStatus.windows)}`
-                      : selectedDayMode === 'special'
-                        ? `Special · ${formatOpeningWindows(selectedStatus.windows)}`
-                        : 'Closed all day'}
-                  </strong>
-                </div>
+            <aside className="restaurant-calendar-detail" aria-label="Selected date">
+              <div className="restaurant-calendar-detail-header" aria-live="polite">
+                <h3>{formatCalendarDate(selectedDateKey)}</h3>
+                <strong>{selectedStatus.isOpen ? formatOpeningWindows(selectedStatus.windows) : 'Closed all day'}</strong>
+                {selectedStatus.spillsOvernight && <small>Closes next day</small>}
               </div>
 
               <div className="restaurant-calendar-override-form">
@@ -1667,10 +1506,8 @@ export function RestaurantSpecialCalendarPanel({
                 </div>
                 <p className="restaurant-calendar-mode-help">
                   {selectedDayMode === 'normal'
-                    ? 'Uses the weekly schedule. Changes to this date will follow the weekly baseline.'
-                    : selectedDayMode === 'special'
-                      ? 'These hours apply only to this date and override the weekly schedule.'
-                      : 'This date is closed all day, regardless of the weekly schedule.'}
+                    ? 'Follows the weekly schedule. Choose Special or Closed to change this date only.'
+                    : `Regular hours · ${selectedRegularDay.isOpen ? formatOpeningWindows(selectedRegularDay.windows) : 'Closed'}`}
                 </p>
                 {selectedDayMode === 'special' && selectedSpecialDay ? (
                   <OpeningWindowsEditor
@@ -1704,6 +1541,22 @@ export function RestaurantSpecialCalendarPanel({
                 </Button>
               </div>
             </aside>
+            {upcomingOverrides.length > 0 ? (
+              <div className="restaurant-calendar-upcoming">
+                <h4>Upcoming overrides</h4>
+                <ul>
+                  {upcomingOverrides.map((day) => (
+                    <li key={day.date}>
+                      <button type="button" onClick={() => selectDate(day.date)}>
+                        <strong>{formatCalendarDate(day.date)}</strong>
+                        <span>{day.isClosed ? 'Closed' : formatOpeningWindows(day.windows)}</span>
+                        {day.note ? <small>{day.note}</small> : null}
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ) : null}
           </div>
         ) : null}
       </CardContent>
