@@ -178,6 +178,7 @@ public class AdminOrdersController : ControllerBase
 
         // Only now the related data, and only for the rows that will be returned.
         query = query
+            .WithLatestStatusChange()
             .Include(order => order.OrderItems)
                 .ThenInclude(item => item.SelectedOptions)
             .Include(order => order.Payments)
@@ -380,6 +381,7 @@ public class AdminOrdersController : ControllerBase
         }
 
         var order = await _dbContext.Orders
+            .WithLatestStatusChange()
             .Include(item => item.OrderItems)
                 .ThenInclude(item => item.SelectedOptions)
             .Include(item => item.Payments)
@@ -520,6 +522,7 @@ public class AdminOrdersController : ControllerBase
         }
 
         var order = await _dbContext.Orders
+            .WithLatestStatusChange()
             .Include(item => item.OrderItems)
                 .ThenInclude(item => item.SelectedOptions)
             .Include(item => item.Payments)
@@ -677,6 +680,7 @@ public class AdminOrdersController : ControllerBase
         }
 
         var order = await _dbContext.Orders
+            .WithLatestStatusChange()
             .Include(item => item.OrderItems)
                 .ThenInclude(item => item.SelectedOptions)
             .Include(item => item.Payments)
@@ -1227,6 +1231,9 @@ public class AdminOrdersController : ControllerBase
             CustomerNote = order.CustomerNote,
             ScheduledTime = order.ScheduledTime,
             CreatedAt = order.CreatedAt,
+            StatusStartedAt = order.StatusHistory
+                .Where(change => change.NewStatus == order.Status && change.PreviousStatus != change.NewStatus)
+                .Max(change => (DateTime?)change.CreatedAt),
             UpdatedAt = order.UpdatedAt,
             PaymentAttempts = order.Payments.Count,
             LatestPayment = latestPayment is null

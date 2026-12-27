@@ -1,6 +1,7 @@
 import '../styles/menu.css'
 import '../styles/dish.css'
 import { DishStock } from '@/components/ordering/DishStock'
+import { TableCheckoutPicker } from '@/components/ordering/TableCheckoutPicker'
 import { DishArtwork, RestaurantCover } from '@/components/ordering/MenuArtwork'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
@@ -46,6 +47,7 @@ import {
   clearCartItems,
   deleteCartItem,
   getCart,
+  selectCheckoutParticipant,
   updateCartItem,
   updateCartNote,
   type Cart,
@@ -139,7 +141,7 @@ import {
 import { cn } from '@/lib/utils'
 import { cartIdentityOf } from '@/lib/cartSessionIdentity'
 import { cartOptionIds } from '@/lib/cartOptionIds'
-import { loadOrJoinCart, ownsCheckout, submitMenuCart, type MenuCartSession } from '@/lib/customerCartSession'
+import { canApplyCartSnapshot, loadOrJoinCart, ownsCheckout, submitMenuCart, type MenuCartSession } from '@/lib/customerCartSession'
 import { findUnpaidOrderToPrompt, type UnpaidOrderPrompt } from '@/lib/unpaidOrderPrompt'
 import { copyOrderIntoCart, describeCopyFailure } from '@/lib/copyOrderToCart'
 import { UnpaidOrderDialog } from '@/components/ordering/UnpaidOrderDialog'
@@ -458,6 +460,7 @@ export function CustomerMenuPage() {
   const [clearingCart, setClearingCart] = useState(false)
   const [savingCartNote, setSavingCartNote] = useState(false)
   const [checkingOut, setCheckingOut] = useState(false)
+  const [choosingDiner, setChoosingDiner] = useState(false)
   const [selectingOrderType, setSelectingOrderType] = useState(false)
   const [selectedItem, setSelectedItem] = useState<PublicMenuItem | null>(null)
   const [selectedItemQuantity, setSelectedItemQuantity] = useState(1)
@@ -658,6 +661,30 @@ export function CustomerMenuPage() {
   const activeCartId = state.status === 'ready' ? state.cart.id : null
   const activeParticipantToken = state.status === 'ready' ? state.participantToken : null
   const activeParticipantId = state.status === 'ready' ? state.participantId : null
+  const chosenHere = state.status === 'ready' && state.cart.status === 'Active'
+    && state.cart.tableCheckout?.participantId === state.participantId && state.cart.items.length > 0
+  const wasChosen = useRef(false)
+
+  // An open cart already announces the choice in its live region. Close the
+  // invitation as soon as the diner opens it or the table picks someone else.
+  useEffect(() => {
+    const newlyChosen = chosenHere && !wasChosen.current
+    wasChosen.current = chosenHere
+    if (!newlyChosen || cartOpen) return
+    const id = toast.info('You’re selected to check out', {
+      description: 'Review the shared cart or choose another diner.',
+      action: { label: 'View cart', onClick: () => setCartOpen(true) },
+    })
+    return () => { toast.dismiss(id) }
+  }, [chosenHere, cartOpen])
+
+  const applyCart = useCallback((cart: Cart) => {
+    if (!canApplyCartSnapshot(latestCartRef.current, cart)) return false
+
+    latestCartRef.current = cart
+    setState(current => current.status === 'ready' && current.cart.id === cart.id ? { ...current, cart } : current)
+    return true
+  }, [])
 
   useEffect(() => {
     if (!activeCartId || !activeParticipantToken) {
@@ -668,26 +695,18 @@ export function CustomerMenuPage() {
 
     const client = createCartRealtimeClient(activeCartId, activeParticipantToken, {
       onCartUpdated: ({ reason, cart }) => {
-        if (cart) {
-          if (reason === 'item-added') {
-            const previousCart = latestCartRef.current
-            const addedItem = previousCart ? detectCartAddition(previousCart, cart) : null
-            if (addedItem) {
-              if (pendingFallbackBannerRef.current) {
-                window.clearTimeout(pendingFallbackBannerRef.current.timeoutId)
-              }
-              const timeoutId = window.setTimeout(() => {
-                pendingFallbackBannerRef.current = null
-                showCartActivityBanner('Someone', addedItem.name, addedItem.quantity)
-              }, 300)
-              pendingFallbackBannerRef.current = { timeoutId }
-            }
-          }
-          latestCartRef.current = cart
-          setState((current) =>
-            current.status === 'ready' ? { ...current, cart } : current,
-          )
+        const previousCart = latestCartRef.current
+        if (!cart || !applyCart(cart) || reason !== 'item-added' || !previousCart) return
+        const addedItem = detectCartAddition(previousCart, cart)
+        if (!addedItem) return
+        if (pendingFallbackBannerRef.current) {
+          window.clearTimeout(pendingFallbackBannerRef.current.timeoutId)
         }
+        const timeoutId = window.setTimeout(() => {
+          pendingFallbackBannerRef.current = null
+          showCartActivityBanner('Someone', addedItem.name, addedItem.quantity)
+        }, 300)
+        pendingFallbackBannerRef.current = { timeoutId }
       },
       onCartItemAdded: (update) => {
         if (update.actorParticipantId === activeParticipantId) {
@@ -704,11 +723,7 @@ export function CustomerMenuPage() {
         showCartActivityBanner(update.actorName, update.itemName, update.quantity)
       },
       onCartSubmitted: ({ cart }) => {
-        latestCartRef.current = cart
-        setState((current) =>
-          current.status === 'ready' ? { ...current, cart } : current,
-        )
-        toast.success('Order submitted')
+        if (applyCart(cart)) toast.success('Order submitted')
       },
       onCartExpired: () => {
         setState({
@@ -719,10 +734,7 @@ export function CustomerMenuPage() {
       },
       onReconnected: async () => {
         const refreshed = await getCart(activeCartId, activeParticipantToken)
-        latestCartRef.current = refreshed
-        setState((current) =>
-          current.status === 'ready' ? { ...current, cart: refreshed } : current,
-        )
+        applyCart(refreshed)
       },
     })
 
@@ -733,7 +745,7 @@ export function CustomerMenuPage() {
       void client.stop()
       realtimeClientRef.current = null
     }
-  }, [activeCartId, activeParticipantToken, activeParticipantId])
+  }, [activeCartId, activeParticipantToken, activeParticipantId, applyCart])
 
   useEffect(() => {
     if (!activeCartId || !activeParticipantToken) {
@@ -753,14 +765,8 @@ export function CustomerMenuPage() {
         }
 
         const previousCart = latestCartRef.current
+        if (!applyCart(refreshed)) return
         const addedItem = previousCart ? detectCartAddition(previousCart, refreshed) : null
-        latestCartRef.current = refreshed
-
-        setState((current) =>
-          current.status === 'ready' && current.cart.id === cartId
-            ? { ...current, cart: refreshed }
-            : current,
-        )
 
         // Fallback banner when SignalR CartUpdated didn't already handle detection
         // (latestCartRef stays stale when SignalR is disconnected, so polling detects the diff)
@@ -776,7 +782,7 @@ export function CustomerMenuPage() {
       stopped = true
       window.clearInterval(intervalId)
     }
-  }, [activeCartId, activeParticipantToken])
+  }, [activeCartId, activeParticipantToken, applyCart])
 
   /**
    * What is left of the menu, kept current while it sits on screen.
@@ -1009,7 +1015,7 @@ export function CustomerMenuPage() {
     )
   }
 
-  const { context, menu, cart, participantToken } = state
+  const { context, menu, cart, participantToken, participantId } = state
   const currencyFormatter = createCurrencyFormatter(context.restaurant.currency)
 
   const viewerMenuPath = buildViewerMenuPath(qrToken, context.restaurant.id, cart.orderType)
@@ -1074,7 +1080,7 @@ export function CustomerMenuPage() {
 
     const refreshed = await getCart(cart.id, participantToken).catch(() => null)
     if (refreshed) {
-      setState((current) => (current.status === 'ready' ? { ...current, cart: refreshed } : current))
+      applyCart(refreshed)
     }
 
     if (result.addedCount === 0) {
@@ -1202,10 +1208,7 @@ export function CustomerMenuPage() {
         ...(normalizedNote ? { note: normalizedNote } : {}),
         ...(normalizedOptionIds.length > 0 ? { selectedOptionIds: normalizedOptionIds } : {}),
       })
-      latestCartRef.current = updatedCart
-      setState((current) =>
-        current.status === 'ready' ? { ...current, cart: updatedCart } : current,
-      )
+      applyCart(updatedCart)
       toast.success(`${item.name} added to cart`, { id: itemAddedToastId, duration: 1800 })
       return true
     } catch (error) {
@@ -1243,10 +1246,7 @@ export function CustomerMenuPage() {
         expectedUpdatedAt: item.updatedAt ?? item.createdAt,
       })
 
-      latestCartRef.current = updatedCart
-      setState((current) =>
-        current.status === 'ready' ? { ...current, cart: updatedCart } : current,
-      )
+      applyCart(updatedCart)
       return true
     } catch (error) {
       // Someone else at the table changed this line first. The server sends the cart as it now
@@ -1254,10 +1254,7 @@ export function CustomerMenuPage() {
       const conflictCart = cartFromConflict(error)
 
       if (conflictCart) {
-        latestCartRef.current = conflictCart
-        setState((current) =>
-          current.status === 'ready' ? { ...current, cart: conflictCart } : current,
-        )
+        applyCart(conflictCart)
         toast.error('Someone else changed this item', {
           description: 'The cart has been refreshed with their version. Try your change again.',
         })
@@ -1383,10 +1380,7 @@ export function CustomerMenuPage() {
     try {
       const updatedCart = await deleteCartItem(cart.id, item.id, participantToken)
 
-      latestCartRef.current = updatedCart
-      setState((current) =>
-        current.status === 'ready' ? { ...current, cart: updatedCart } : current,
-      )
+      applyCart(updatedCart)
       toast.success(`${item.name} removed from cart`)
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'Could not remove item')
@@ -1405,10 +1399,7 @@ export function CustomerMenuPage() {
     try {
       const updatedCart = await clearCartItems(cart.id, participantToken)
 
-      latestCartRef.current = updatedCart
-      setState((current) =>
-        current.status === 'ready' ? { ...current, cart: updatedCart } : current,
-      )
+      applyCart(updatedCart)
       toast.success('Cart cleared')
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'Could not clear cart')
@@ -1433,10 +1424,7 @@ export function CustomerMenuPage() {
     try {
       const updatedCart = await updateCartNote(cart.id, participantToken, note)
 
-      latestCartRef.current = updatedCart
-      setState((current) =>
-        current.status === 'ready' ? { ...current, cart: updatedCart } : current,
-      )
+      applyCart(updatedCart)
       toast.success(note.trim() ? 'Order note saved' : 'Order note removed')
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'Could not save order note')
@@ -1446,8 +1434,23 @@ export function CustomerMenuPage() {
     }
   }
 
+  const chooseDiner = async (nextId: string | null) => {
+    if (checkingOut || choosingDiner || !cart.tableCheckout || cart.status !== 'Active') return
+    setChoosingDiner(true)
+    try {
+      const updated = await selectCheckoutParticipant(cart.id, participantToken, nextId, cart.tableCheckout.version)
+      applyCart(updated)
+    } catch (error) {
+      const latest = cartFromConflict(error)
+      if (latest) applyCart(latest)
+      toast.error(error instanceof Error ? error.message : 'Could not change who checks out.')
+    } finally {
+      setChoosingDiner(false)
+    }
+  }
+
   const handleCheckout = async () => {
-    if (checkingOut || clearingCart) return
+    if (checkingOut || clearingCart || choosingDiner) return
 
     if (!context.restaurant.isOrderingAvailable) {
       toast.error(context.restaurant.orderingStatusMessage)
@@ -1459,9 +1462,8 @@ export function CustomerMenuPage() {
       const result = await submitMenuCart(cart, participantToken, qrToken)
       if (!ownsCheckout(result, cartIdentity)) {
         setCheckingOut(false)
-        setState((current) => current.status === 'ready' && current.cart.id === cart.id
-          ? { ...current, cart: { ...current.cart, status: 'Submitted' } }
-          : current)
+        const submitted = await getCart(cart.id, participantToken)
+        applyCart(submitted)
         return
       }
       navigate('/checkout', {
@@ -1469,6 +1471,8 @@ export function CustomerMenuPage() {
       })
     } catch (error) {
       setCheckingOut(false)
+      const latest = cartFromConflict(error)
+      if (latest) applyCart(latest)
 
       // The request gave up waiting; it does not follow that the order was not placed. Saying so
       // plainly matters, because the honest instruction is "press it again" — one cart can only
@@ -1477,8 +1481,7 @@ export function CustomerMenuPage() {
       if (isTimeout(error)) {
         toast.error('Checkout is taking longer than expected', {
           description:
-            'We could not tell whether your order went through. Press Go to checkout again — '
-            + 'if it did, you will be taken straight to it, and you will not be charged twice.',
+            'Open the cart and try checkout again. If your order went through, you’ll return to the same order.',
         })
         return
       }
@@ -1661,7 +1664,12 @@ export function CustomerMenuPage() {
       </div>
 
       <CartSummaryBar
+        key={cart.id}
         cart={cart}
+        participantId={participantId}
+        guest={!user}
+        choosingDiner={choosingDiner}
+        onChooseDiner={chooseDiner}
         currencyFormatter={currencyFormatter}
         menuItemsById={menuItemsById}
         open={cartOpen}
@@ -2757,6 +2765,10 @@ function QuickNotePresetGroups({
  */
 export function CartSummaryBar({
   cart,
+  participantId,
+  guest,
+  choosingDiner,
+  onChooseDiner,
   currencyFormatter,
   menuItemsById,
   open,
@@ -2775,6 +2787,10 @@ export function CartSummaryBar({
   onNewOrder,
 }: {
   cart: Cart
+  participantId: string
+  guest: boolean
+  choosingDiner: boolean
+  onChooseDiner: (participantId: string | null) => void
   currencyFormatter: Intl.NumberFormat
   menuItemsById: Map<string, PublicMenuItem>
   open: boolean
@@ -2806,8 +2822,13 @@ export function CartSummaryBar({
   const hasUnorderableItems = unorderableItems.length > 0
   const isReadOnly = cart.status !== 'Active'
   const isSubmitted = cart.status === 'Submitted'
-  const busy = isCheckingOut || isClearingCart || isSavingNote
-  const cannotCheckout = !hasItems || isReadOnly || hasUnorderableItems
+  const table = cart.tableCheckout
+  const showChoice = !!table && hasItems && (table.diners.length > 1 || !!table.participantId)
+  const selected = table?.participantId === participantId
+  const waitingForDiner = showChoice && !selected && !isReadOnly
+  const resume = isSubmitted && selected
+  const busy = isCheckingOut || isClearingCart || isSavingNote || choosingDiner || !!updatingItemId
+  const cannotCheckout = !hasItems || isReadOnly || hasUnorderableItems || waitingForDiner
   const [orderNoteHasUnsavedChanges, setOrderNoteHasUnsavedChanges] = useState(false)
   const [unsavedNoteDialogOpen, setUnsavedNoteDialogOpen] = useState(false)
   /**
@@ -2874,7 +2895,7 @@ export function CartSummaryBar({
           <DialogTrigger asChild>
             <Button type="button" aria-label={isSubmitted ? 'View submitted order' : 'Open cart'} className="cart-dock-toggle w-full">
               {isSubmitted ? <Check /> : <ShoppingBag />}
-              {isSubmitted ? 'Order submitted' : 'View cart'}
+              {isSubmitted ? 'Order submitted' : selected ? 'Review cart' : 'View cart'}
               <span>{cart.itemCount}</span>
               <PriceText value={cart.total} currencyFormatter={currencyFormatter} variant="bar" className="ml-auto" />
               <ChevronUp />
@@ -3032,6 +3053,16 @@ export function CartSummaryBar({
             {/* Keep checkout visible. Use viewport units because the flex parent has no fixed height.
                 Long warnings can scroll within the bar. */}
             <div className="cart-dock-actions grid max-h-[50dvh] shrink-0 gap-3 overflow-y-auto border-t bg-card p-4">
+              {showChoice && (
+                <TableCheckoutPicker
+                  checkout={table}
+                  participantId={participantId}
+                  guest={guest}
+                  submitted={isSubmitted}
+                  disabled={busy || isReadOnly}
+                  onSelect={onChooseDiner}
+                />
+              )}
               <div className="flex items-center justify-between gap-3">
                 <span className="text-sm font-semibold text-muted-foreground">Total</span>
                 <PriceText value={cart.total} currencyFormatter={currencyFormatter} variant="total" />
@@ -3064,23 +3095,21 @@ export function CartSummaryBar({
                 </div>
               ) : null}
 
-              <Button
-                type="button"
-                className="min-h-12 w-full rounded-xl text-base whitespace-normal"
-                disabled={busy || (!isSubmitted && cannotCheckout)}
-                onClick={isSubmitted ? onNewOrder : requestCheckout}
-              >
-                {isCheckingOut ? (
-                  <Loader2 className="size-4 animate-spin" />
-                ) : (
-                  <ArrowRight className="size-4" />
-                )}
-                {isCheckingOut ? 'Starting checkout…' : isSubmitted ? 'Return to menu' : 'Go to checkout'}
-              </Button>
+              {!waitingForDiner && (
+                <Button
+                  type="button"
+                  className="min-h-12 w-full rounded-xl text-base whitespace-normal"
+                  disabled={busy || (!isSubmitted && cannotCheckout)}
+                  onClick={isSubmitted ? (resume ? onCheckout : onNewOrder) : requestCheckout}
+                >
+                  {isCheckingOut ? <Loader2 className="size-4 animate-spin" /> : <ArrowRight className="size-4" />}
+                  {isCheckingOut ? 'Starting checkout…' : resume ? 'Resume checkout' : isSubmitted ? 'Return to menu' : 'Go to checkout'}
+                </Button>
+              )}
 
               {/* Consent rides on the checkout action itself; the accepted versions are still
                   recorded against the order. */}
-              {!isReadOnly && (
+              {!isReadOnly && !waitingForDiner && (
                 <p className="text-center text-xs leading-5 text-muted-foreground">
                   Placing this order means you accept the <Link to="/terms/customer" target="_blank" className="underline">Customer Terms</Link> and acknowledge the <Link to="/privacy" target="_blank" className="underline">Privacy Policy</Link> and <Link to="/allergen-information" target="_blank" className="underline">allergen notice</Link>.
                 </p>
@@ -3098,7 +3127,7 @@ export function CartSummaryBar({
                     <AlertDialogCancel className="h-auto min-h-10 w-full whitespace-normal text-center leading-snug">
                       Go back and save
                     </AlertDialogCancel>
-                    <AlertDialogAction className="h-auto min-h-10 w-full whitespace-normal text-center leading-snug" onClick={onCheckout}>
+                    <AlertDialogAction className="h-auto min-h-10 w-full whitespace-normal text-center leading-snug" disabled={busy || cannotCheckout} onClick={onCheckout}>
                       Checkout anyway
                     </AlertDialogAction>
                   </AlertDialogFooter>

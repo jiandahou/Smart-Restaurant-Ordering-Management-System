@@ -61,9 +61,192 @@ public sealed class SharedCartReleaseGapTests : IAsyncLifetime
     private Task<HttpResponseMessage> Add(HttpClient client, Guid cart, bool addon = false) =>
         client.PostAsJsonAsync($"/api/public/carts/{cart}/items", new AddCartItemRequest
         { MenuItemId = _item, Quantity = 1, SelectedOptionIds = addon ? [_option] : [] });
-    private static Task<HttpResponseMessage> Checkout(HttpClient client, Guid cart) =>
+    private static Task<HttpResponseMessage> Choose(HttpClient client, Guid cart, Guid? participant, int version = 0) =>
+        client.PutAsJsonAsync($"/api/public/carts/{cart}/checkout-participant",
+            new SelectCheckoutParticipantRequest { ParticipantId = participant, ExpectedVersion = version });
+
+    private static Task<HttpResponseMessage> Checkout(HttpClient client, Guid cart, int? version = null, DateTime? reviewedAt = null) =>
         client.PostAsJsonAsync($"/api/public/carts/{cart}/checkout", new CheckoutCartRequest
-        { AcceptedCustomerTermsVersion = "2026-08-08", AcknowledgedPrivacyPolicyVersion = "2026-08-08", AcknowledgedAllergenNoticeVersion = "2026-08-08" });
+        {
+            ExpectedCheckoutVersion = version, ExpectedCartUpdatedAt = reviewedAt,
+            AcceptedCustomerTermsVersion = "2026-08-08",
+            AcknowledgedPrivacyPolicyVersion = "2026-08-08", AcknowledgedAllergenNoticeVersion = "2026-08-08"
+        });
+
+    [RequiresPostgresFact]
+    public async Task SharedTable_OnlyTheChosenDinerCanSubmitAndChoosePayment()
+    {
+        using var guest = _api.CreateClient();
+        using var customer = await _api.SignInAsAsync("selected@dineflow.test", ApplicationRoles.Customer);
+        var a = await Join(guest);
+        var b = await Join(customer);
+        var cart = a.Cart.Id;
+        (await Add(guest, cart)).EnsureSuccessStatusCode();
+
+        var selection = Assert.IsType<TableCheckout>(b.Cart.TableCheckout);
+        Assert.Equal(new[] { a.ParticipantId, b.ParticipantId }, selection.Diners.Select(d => d.ParticipantId));
+        Assert.Equal(new[] { 1, 2 }, selection.Diners.Select(d => d.Number));
+        Assert.DoesNotContain("selected@", JsonSerializer.Serialize(selection));
+        Assert.DoesNotContain(b.ParticipantToken, JsonSerializer.Serialize(selection));
+        Assert.Equal(HttpStatusCode.Conflict, (await Checkout(guest, cart)).StatusCode);
+        var nomination = await Choose(guest, cart, b.ParticipantId);
+        nomination.EnsureSuccessStatusCode();
+        var seen = await customer.GetFromJsonAsync<CartResponse>($"/api/public/carts/{cart}");
+        Assert.Equal(b.ParticipantId, seen!.TableCheckout!.ParticipantId);
+        Assert.Equal(1, seen.TableCheckout.Version);
+        Assert.Equal(HttpStatusCode.Conflict, (await Checkout(guest, cart, 1)).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await Checkout(customer, cart, 0)).StatusCode);
+        await _api.UseDbAsync(async db => Assert.False(await db.Orders.AnyAsync()));
+
+        var result = await Checkout(customer, cart, 1);
+        result.EnsureSuccessStatusCode();
+        var placed = (await result.Content.ReadFromJsonAsync<CheckoutCartResponse>())!;
+        Assert.Null(placed.GuestAccessToken);
+        Assert.NotNull(placed.Order.CustomerId);
+        Assert.Single((await customer.GetFromJsonAsync<JsonElement[]>("/api/order/mine"))!);
+        Assert.Equal(HttpStatusCode.Conflict, (await Choose(guest, cart, a.ParticipantId, 1)).StatusCode);
+        var paymentPath = $"/api/public/carts/{cart}/payment-method";
+        var atCounter = new { paymentMethod = "PayAtCounter" };
+        Assert.Equal(HttpStatusCode.Forbidden, (await guest.PutAsJsonAsync(paymentPath, atCounter)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await guest.PostAsync($"/api/public/carts/{cart}/payment-session", null)).StatusCode);
+        (await customer.PutAsJsonAsync(paymentPath, atCounter)).EnsureSuccessStatusCode();
+        await _api.UseDbAsync(async db =>
+        {
+            Assert.Equal(b.ParticipantId, (await db.Carts.SingleAsync()).SubmittedByParticipantId);
+            Assert.Equal(PaymentMethod.PayAtCounter, (await db.Orders.SingleAsync()).PaymentMethod);
+        });
+    }
+
+    [RequiresPostgresFact]
+    public async Task ConcurrentChoices_OneWinsAndTheTableCanChangeOrReleaseIt()
+    {
+        using var first = _api.CreateClient();
+        using var second = _api.CreateClient();
+        var a = await Join(first);
+        var b = await Join(second);
+        var id = a.Cart.Id;
+        (await Add(first, id)).EnsureSuccessStatusCode();
+
+        var writes = await Task.WhenAll(Choose(first, id, a.ParticipantId), Choose(second, id, b.ParticipantId));
+        Assert.Single(writes, result => result.IsSuccessStatusCode);
+        var loser = Assert.Single(writes, result => result.StatusCode == HttpStatusCode.Conflict);
+        var conflict = await loser.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("cart_checkout_conflict", conflict.GetProperty("code").GetString());
+        var choice = conflict.GetProperty("cart").GetProperty("tableCheckout");
+        Assert.Equal(1, choice.GetProperty("version").GetInt32());
+        var winner = choice.GetProperty("participantId").GetGuid();
+        var next = winner == a.ParticipantId ? b : a;
+        (await Choose(first, id, next.ParticipantId, 1)).EnsureSuccessStatusCode();
+        Assert.Equal(HttpStatusCode.Conflict, (await Checkout(winner == a.ParticipantId ? first : second, id, 1)).StatusCode);
+        (await Choose(second, id, null, 2)).EnsureSuccessStatusCode();
+        Assert.Equal(HttpStatusCode.Conflict, (await Checkout(second, id, 3)).StatusCode);
+        (await Choose(first, id, b.ParticipantId, 3)).EnsureSuccessStatusCode();
+        var placed = await Checkout(second, id, 4);
+        placed.EnsureSuccessStatusCode();
+        Assert.NotNull((await placed.Content.ReadFromJsonAsync<CheckoutCartResponse>())!.GuestAccessToken);
+    }
+
+    [RequiresPostgresFact]
+    public async Task SharedTable_LateAddIsEitherReviewedBeforeSubmissionOrRejected()
+    {
+        using var first = _api.CreateClient();
+        using var second = _api.CreateClient();
+        var a = await Join(first);
+        var b = await Join(second);
+        var id = a.Cart.Id;
+        (await Add(first, id)).EnsureSuccessStatusCode();
+        var selected = await Choose(first, id, b.ParticipantId);
+        selected.EnsureSuccessStatusCode();
+        var reviewed = (await selected.Content.ReadFromJsonAsync<CartResponse>())!;
+        Assert.NotNull(reviewed.UpdatedAt);
+        (await Add(first, id)).EnsureSuccessStatusCode();
+        var stale = await Checkout(second, id, 1, reviewed.UpdatedAt);
+        Assert.Equal(HttpStatusCode.Conflict, stale.StatusCode);
+        var latest = (await stale.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("cart");
+        Assert.Equal(2, latest.GetProperty("itemCount").GetInt32());
+        Assert.Equal(b.ParticipantId, latest.GetProperty("tableCheckout").GetProperty("participantId").GetGuid());
+        await _api.UseDbAsync(async db => Assert.False(await db.Orders.AnyAsync()));
+
+        var results = await Task.WhenAll(
+            Checkout(second, id, 1, latest.GetProperty("updatedAt").GetDateTime()), Add(first, id));
+        Assert.Single(results, response => response.IsSuccessStatusCode);
+        Assert.Single(results, response => response.StatusCode == HttpStatusCode.Conflict);
+        var current = (await second.GetFromJsonAsync<CartResponse>($"/api/public/carts/{id}"))!;
+        if (results[1].IsSuccessStatusCode)
+        {
+            Assert.Equal(3, current.ItemCount);
+            (await Checkout(second, id, 1, current.UpdatedAt)).EnsureSuccessStatusCode();
+        }
+        else
+        {
+            Assert.Equal(2, current.ItemCount);
+        }
+
+        await _api.UseDbAsync(async db =>
+        {
+            var placed = await db.Orders.Include(o => o.OrderItems).SingleAsync();
+            Assert.Equal(current.ItemCount, placed.OrderItems.Sum(line => line.Quantity));
+            Assert.Equal(current.Total, placed.TotalAmount);
+        });
+    }
+
+    [RequiresPostgresFact]
+    public async Task ReassignmentRacingCheckout_CannotChangeTheOwnerOfAPlacedOrder()
+    {
+        using var first = _api.CreateClient();
+        using var second = _api.CreateClient();
+        var a = await Join(first);
+        var b = await Join(second);
+        var id = a.Cart.Id;
+        (await Add(first, id)).EnsureSuccessStatusCode();
+        (await Choose(first, id, a.ParticipantId)).EnsureSuccessStatusCode();
+
+        var responses = await Task.WhenAll(Checkout(first, id, 1), Choose(second, id, b.ParticipantId, 1));
+        Assert.Single(responses, r => r.IsSuccessStatusCode);
+        Assert.Single(responses, r => r.StatusCode == HttpStatusCode.Conflict);
+        var reassigned = responses[1].IsSuccessStatusCode;
+        if (reassigned)
+        {
+            await _api.UseDbAsync(async db => Assert.False(await db.Orders.AnyAsync()));
+            (await Checkout(second, id, 2)).EnsureSuccessStatusCode();
+        }
+        await _api.UseDbAsync(async db =>
+        {
+            var cart = await db.Carts.SingleAsync();
+            Assert.Equal(reassigned ? b.ParticipantId : a.ParticipantId, cart.SubmittedByParticipantId);
+            Assert.Equal(cart.SubmittedByParticipantId, cart.CheckoutParticipantId);
+            Assert.Equal(cart.OrderId, (await db.Orders.SingleAsync()).Id);
+        });
+    }
+
+    [RequiresPostgresFact]
+    public async Task OnlyRecentParticipantsOfThisTableCanBeNominated()
+    {
+        using var first = _api.CreateClient();
+        using var other = _api.CreateClient();
+        using var away = _api.CreateClient();
+        var a = await Join(first);
+        var b = await Join(other, table: false);
+        var c = await Join(away);
+        Assert.Null(b.Cart.TableCheckout);
+        Assert.Equal(HttpStatusCode.BadRequest, (await Choose(other, b.Cart.Id, b.ParticipantId)).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await Choose(first, a.Cart.Id, b.ParticipantId)).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await Choose(other, a.Cart.Id, a.ParticipantId)).StatusCode);
+        (await Choose(first, a.Cart.Id, c.ParticipantId)).EnsureSuccessStatusCode();
+        await _api.UseDbAsync(async db =>
+        {
+            var participant = await db.CartParticipants.SingleAsync(p => p.Id == c.ParticipantId);
+            participant.LastSeenAt = DateTime.UtcNow.AddMinutes(-10);
+            await db.SaveChangesAsync();
+        });
+        var snapshot = await first.GetFromJsonAsync<CartResponse>($"/api/public/carts/{a.Cart.Id}");
+        Assert.False(Assert.Single(snapshot!.TableCheckout!.Diners, d => d.ParticipantId == c.ParticipantId).IsActive);
+        (await Choose(first, a.Cart.Id, null, 1)).EnsureSuccessStatusCode();
+        Assert.Equal(HttpStatusCode.Conflict, (await Choose(first, a.Cart.Id, c.ParticipantId, 2)).StatusCode);
+        (await Add(first, a.Cart.Id)).EnsureSuccessStatusCode();
+        Assert.Equal(HttpStatusCode.Conflict, (await Checkout(first, a.Cart.Id, 1)).StatusCode);
+        (await Checkout(first, a.Cart.Id, 2)).EnsureSuccessStatusCode();
+    }
 
     [RequiresPostgresFact]
     public async Task AnotherTableGuestCannotRotateTheSubmittersOrderCredential()
@@ -74,10 +257,11 @@ public sealed class SharedCartReleaseGapTests : IAsyncLifetime
         var b = await Join(second);
         Assert.Equal(a.Cart.Id, b.Cart.Id);
         (await Add(second, b.Cart.Id)).EnsureSuccessStatusCode();
+        (await Choose(second, a.Cart.Id, a.ParticipantId)).EnsureSuccessStatusCode();
 
         async Task<CheckoutCartResponse> Submit(HttpClient client)
         {
-            var response = await Checkout(client, a.Cart.Id);
+            var response = await Checkout(client, a.Cart.Id, 1);
             response.EnsureSuccessStatusCode();
             return (await response.Content.ReadFromJsonAsync<CheckoutCartResponse>())!;
         }
@@ -116,7 +300,8 @@ public sealed class SharedCartReleaseGapTests : IAsyncLifetime
         var a = await Join(customer); var b = await Join(guest);
         Assert.Equal(a.Cart.Id, b.Cart.Id);
         (await Add(guest, b.Cart.Id)).EnsureSuccessStatusCode();
-        var first = await Checkout(customer, a.Cart.Id); first.EnsureSuccessStatusCode();
+        (await Choose(guest, a.Cart.Id, a.ParticipantId)).EnsureSuccessStatusCode();
+        var first = await Checkout(customer, a.Cart.Id, 1); first.EnsureSuccessStatusCode();
         var original = (await first.Content.ReadFromJsonAsync<CheckoutCartResponse>())!;
         var retry = await Checkout(guest, b.Cart.Id); retry.EnsureSuccessStatusCode();
         var recovered = (await retry.Content.ReadFromJsonAsync<CheckoutCartResponse>())!;
@@ -137,12 +322,14 @@ public sealed class SharedCartReleaseGapTests : IAsyncLifetime
         var a = await Join(first); var b = await Join(second);
         Assert.Equal(a.Cart.Id, b.Cart.Id);
         (await Add(first, a.Cart.Id)).EnsureSuccessStatusCode();
-        var placed = await Checkout(first, a.Cart.Id); placed.EnsureSuccessStatusCode();
+        (await Choose(second, a.Cart.Id, a.ParticipantId)).EnsureSuccessStatusCode();
+        var placed = await Checkout(first, a.Cart.Id, 1); placed.EnsureSuccessStatusCode();
         var original = (await placed.Content.ReadFromJsonAsync<CheckoutCartResponse>())!;
         var retried = await Checkout(second, b.Cart.Id); retried.EnsureSuccessStatusCode();
         var recovered = (await retried.Content.ReadFromJsonAsync<CheckoutCartResponse>())!;
         Assert.Equal(original.Order.Id, recovered.Order.Id);
-        Assert.Equal(original.Order.CustomerId, recovered.Order.CustomerId);
+        Assert.NotNull(original.Order.CustomerId);
+        Assert.Null(recovered.Order.CustomerId);
         var mine = await second.GetFromJsonAsync<JsonElement[]>("/api/order/mine");
         Assert.Empty(mine!);
         await _api.UseDbAsync(async db => Assert.Equal(original.Order.CustomerId, (await db.Orders.SingleAsync()).CustomerId));
@@ -161,17 +348,16 @@ public sealed class SharedCartReleaseGapTests : IAsyncLifetime
         await _api.UseDbAsync(async db => Assert.False(await db.CartItems.AnyAsync()));
     }
 
-    // Characterization, not approval of the UX: joining as Customer does not make that
-    // account the owner if a different, anonymous participant submits first.
     [RequiresPostgresFact]
-    public async Task GuestSubmitsBeforeCustomer_OrderRemainsGuest()
+    public async Task CustomerChoosesGuest_OrderRemainsGuest()
     {
         using var customer = await _api.SignInAsAsync("joined-first@dineflow.test", ApplicationRoles.Customer);
         using var guest = _api.CreateClient();
         var a = await Join(customer); var b = await Join(guest);
         Assert.Equal(a.Cart.Id, b.Cart.Id);
         (await Add(customer, a.Cart.Id)).EnsureSuccessStatusCode();
-        var response = await Checkout(guest, b.Cart.Id); response.EnsureSuccessStatusCode();
+        (await Choose(customer, a.Cart.Id, b.ParticipantId)).EnsureSuccessStatusCode();
+        var response = await Checkout(guest, b.Cart.Id, 1); response.EnsureSuccessStatusCode();
         var original = (await response.Content.ReadFromJsonAsync<CheckoutCartResponse>())!;
         Assert.Null(original.Order.CustomerId);
         var retry = await Checkout(customer, a.Cart.Id); retry.EnsureSuccessStatusCode();

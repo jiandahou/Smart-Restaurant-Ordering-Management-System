@@ -81,6 +81,9 @@ public sealed class AdminOrderResponse
 
     public DateTime CreatedAt { get; set; }
 
+    /// <summary>Latest transition into the current status. Older tickets may have no history.</summary>
+    public DateTime? StatusStartedAt { get; set; }
+
     public DateTime? UpdatedAt { get; set; }
 
     public int PaymentAttempts { get; set; }

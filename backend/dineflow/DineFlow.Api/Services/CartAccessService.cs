@@ -29,6 +29,9 @@ public sealed record CartAccessValidation(
 
 public sealed class CartAccessService(AppDbContext dbContext)
 {
+    // A menu polls every few seconds. Allow a phone to sleep briefly without changing its number.
+    public static DateTime ActiveSince => DateTime.UtcNow.AddMinutes(-2);
+
     public async Task<CartAccessValidation> AuthorizeAsync(
         Guid cartId,
         string? participantToken,
@@ -108,7 +111,30 @@ public sealed class CartAccessService(AppDbContext dbContext)
                     .ThenInclude(item => item!.Category)
             .FirstOrDefaultAsync(item => item.Id == cartId, cancellationToken);
 
-        return cart is null ? null : MapCart(cart);
+        if (cart is null) return null;
+
+        var checkout = cart.TableId.HasValue ? await LoadTableCheckoutAsync(cart, cancellationToken) : null;
+        return MapCart(cart, checkout);
+    }
+
+    private async Task<TableCheckout> LoadTableCheckoutAsync(Cart cart, CancellationToken cancellationToken)
+    {
+        // Number before filtering so a diner going away never renumbers the rest of the table.
+        // Participant IDs identify seats in this cart. Only the private token authorizes a request.
+        var participants = await dbContext.CartParticipants
+            .Where(participant => participant.CartId == cart.Id)
+            .OrderBy(participant => participant.JoinedAt)
+            .ThenBy(participant => participant.Id)
+            .Select(participant => new { participant.Id, participant.LastSeenAt })
+            .ToListAsync(cancellationToken);
+        var activeSince = ActiveSince;
+        var selected = cart.SubmittedByParticipantId ?? cart.CheckoutParticipantId;
+        var diners = participants
+            .Select((participant, index) => new TableDiner(
+                participant.Id, index + 1, participant.LastSeenAt >= activeSince))
+            .Where(diner => diner.ParticipantId == selected || (cart.Status == CartStatus.Active && diner.IsActive))
+            .ToList();
+        return new TableCheckout(cart.CheckoutSelectionVersion, selected, diners);
     }
 
     public static byte[] HashParticipantToken(string participantToken)
@@ -143,7 +169,7 @@ public sealed class CartAccessService(AppDbContext dbContext)
         }
     }
 
-    private static CartResponse MapCart(Cart cart)
+    private static CartResponse MapCart(Cart cart, TableCheckout? checkout)
     {
         var items = cart.Items
             .OrderBy(item => item.CreatedAt)
@@ -193,6 +219,7 @@ public sealed class CartAccessService(AppDbContext dbContext)
         return new CartResponse
         {
             Id = cart.Id,
+            TableCheckout = checkout,
             RestaurantId = cart.RestaurantId,
             TableId = cart.TableId,
             TableNumber = cart.Table?.TableNumber,

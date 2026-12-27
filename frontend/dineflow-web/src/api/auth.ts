@@ -947,6 +947,8 @@ export type AdminOrder = {
   customerNote: string | null
   scheduledTime: string | null
   createdAt: string
+  /** Latest transition into this status, if the kitchen has a recorded start. */
+  statusStartedAt?: string | null
   updatedAt: string | null
   paymentAttempts: number
   latestPayment: AdminOrderPayment | null

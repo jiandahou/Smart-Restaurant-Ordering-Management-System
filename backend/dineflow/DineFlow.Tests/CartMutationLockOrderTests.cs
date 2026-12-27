@@ -39,6 +39,7 @@ public sealed class CartMutationLockOrderTests
         { "HttpDelete(\"{cartId:guid}/items/{cartItemId:guid}\")", "removing a line" },
         { "HttpDelete(\"{cartId:guid}/items\")", "clearing the cart" },
         { "HttpPut(\"{cartId:guid}/note\")", "setting the note" },
+        { "HttpPut(\"{cartId:guid}/checkout-participant\")", "choosing who checks out" },
         { "HttpPost(\"{cartId:guid}/checkout\")", "checking out" },
     };
 

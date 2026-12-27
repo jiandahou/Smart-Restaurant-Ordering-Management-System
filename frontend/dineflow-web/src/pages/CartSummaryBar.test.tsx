@@ -1,7 +1,7 @@
 import { cleanup, render, screen, waitFor } from '@testing-library/react'
 import { userEvent } from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { CartSummaryBar } from './CustomerMenuPage'
 import type { Cart, CartItem } from '@/api/carts'
 
@@ -57,6 +57,10 @@ function renderBar(props: Partial<Parameters<typeof CartSummaryBar>[0]> = {}) {
     <MemoryRouter>
     <CartSummaryBar
       cart={cart()}
+      participantId="first"
+      guest
+      choosingDiner={false}
+      onChooseDiner={vi.fn()}
       currencyFormatter={currencyFormatter}
       menuItemsById={new Map()}
       open
@@ -92,6 +96,95 @@ it('names the cart dialog and starts keyboard focus on its heading', () => {
   renderBar()
   expect(screen.getByRole('dialog', { name: 'Cart' })).toHaveAccessibleDescription('1 item in this order')
   expect(screen.getByRole('heading', { name: 'Cart' })).toHaveFocus()
+})
+
+describe('choosing who checks out for a table', () => {
+  const diners = [
+    { participantId: 'first', number: 1, isActive: true },
+    { participantId: 'second', number: 2, isActive: true },
+  ]
+  const tableCart = (participantId: string | null, roster = diners) => cart({
+    tableId: 'table', tableNumber: 'T1', orderType: 'DineIn',
+    tableCheckout: { version: 1, participantId, diners: roster },
+  })
+  const picker = () => screen.getByRole('combobox', { name: 'Who checks out?' })
+  const checkout = () => screen.queryByRole('button', { name: 'Go to checkout' })
+  const { hasPointerCapture, releasePointerCapture, scrollIntoView } = Element.prototype
+
+  beforeAll(() => {
+    Element.prototype.hasPointerCapture = () => false
+    Element.prototype.releasePointerCapture = () => {}
+    Element.prototype.scrollIntoView = () => {}
+  })
+  afterAll(() => {
+    Object.assign(Element.prototype, { hasPointerCapture, releasePointerCapture, scrollIntoView })
+  })
+
+  it('leaves a single diner a direct path to checkout', () => {
+    renderBar({ cart: tableCart(null, [diners[0]]) })
+    expect(screen.queryByRole('combobox')).not.toBeInTheDocument()
+    expect(checkout()).toBeEnabled()
+  })
+
+  it('lets the table nominate another diner without submitting for them', async () => {
+    const user = userEvent.setup()
+    const onChooseDiner = vi.fn()
+    const onCheckout = vi.fn()
+    renderBar({ cart: tableCart(null), onChooseDiner, onCheckout })
+    expect(checkout()).not.toBeInTheDocument()
+    expect(screen.queryByText(/placing this order means/i)).not.toBeInTheDocument()
+    expect(picker()).toHaveAccessibleDescription(/confirms on their phone/)
+    await user.click(picker())
+    expect(screen.getByRole('option', { name: 'Diner 1 (you)' })).toBeVisible()
+    await user.click(screen.getByRole('option', { name: 'Diner 2' }))
+    expect(onChooseDiner).toHaveBeenCalledWith('second')
+    expect(onCheckout).not.toHaveBeenCalled()
+  })
+
+  it('lets the chosen diner confirm or give up the choice', async () => {
+    const user = userEvent.setup()
+    const onChooseDiner = vi.fn()
+    renderBar({ cart: tableCart('first'), guest: false, onChooseDiner })
+    expect(checkout()).toBeEnabled()
+    expect(picker()).toHaveAccessibleDescription(/on your account/)
+    await user.click(picker())
+    await user.click(screen.getByRole('option', { name: 'Clear choice' }))
+    expect(onChooseDiner).toHaveBeenCalledWith(null)
+  })
+
+  it('explains guest ownership and prevents a second choice while saving', () => {
+    renderBar({ cart: tableCart('first'), choosingDiner: true })
+    expect(picker()).toHaveAccessibleDescription(/in this browser/)
+    expect(picker()).toBeDisabled()
+    expect(checkout()).toBeDisabled()
+  })
+
+  it('keeps an offline selection visible and replaceable without silently taking it', async () => {
+    const onChooseDiner = vi.fn()
+    const user = userEvent.setup()
+    renderBar({ cart: tableCart('second', [diners[0], { ...diners[1], isActive: false }]), onChooseDiner })
+    expect(picker()).toHaveAccessibleDescription(/Diner 2 appears offline/)
+    expect(checkout()).not.toBeInTheDocument()
+    await user.click(picker())
+    expect(screen.getByRole('option', { name: 'Diner 2' })).toHaveAttribute('aria-disabled', 'true')
+    await user.click(screen.getByRole('option', { name: 'Diner 1 (you)' }))
+    expect(onChooseDiner).toHaveBeenCalledWith('first')
+  })
+
+  it('lets only the submitting phone resume after a lost reply', async () => {
+    const onCheckout = vi.fn()
+    renderBar({ cart: { ...tableCart('first'), status: 'Submitted' }, onCheckout })
+    expect(screen.queryByRole('combobox')).not.toBeInTheDocument()
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Resume checkout' }))
+    expect(onCheckout).toHaveBeenCalledOnce()
+  })
+
+  it('tells the other diner where the submitted order went', () => {
+    renderBar({ cart: { ...tableCart('second'), status: 'Submitted' } })
+    expect(screen.getByText(/Diner 2 submitted this order/)).toBeVisible()
+    expect(screen.queryByRole('button', { name: /checkout/i })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Return to menu' })).toBeEnabled()
+  })
 })
 
 /**

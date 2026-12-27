@@ -60,8 +60,23 @@ public sealed class UpdateCartNoteRequest
     public string? Note { get; init; }
 }
 
+public sealed record TableDiner(Guid ParticipantId, int Number, bool IsActive);
+
+public sealed record TableCheckout(int Version, Guid? ParticipantId, IReadOnlyList<TableDiner> Diners);
+
+public sealed class SelectCheckoutParticipantRequest
+{
+    public required Guid? ParticipantId { get; init; }
+
+    public required int ExpectedVersion { get; init; }
+}
+
 public sealed class CheckoutCartRequest
 {
+    public int? ExpectedCheckoutVersion { get; init; }
+
+    public DateTime? ExpectedCartUpdatedAt { get; init; }
+
     public string? AcceptedCustomerTermsVersion { get; init; }
 
     public string? AcknowledgedPrivacyPolicyVersion { get; init; }
@@ -75,8 +90,7 @@ public sealed class CheckoutCartResponse
 
     public required OrderResponse Order { get; init; }
 
-    /// Returned exactly once, only for orders placed without signing in. The client must keep it
-    /// to look the order up again — the server only ever stores its hash.
+    /// Only the submitting guest receives this credential, including on recovery after a lost reply.
     public string? GuestAccessToken { get; init; }
 }
 
@@ -88,6 +102,8 @@ public sealed class SelectOrderPaymentMethodRequest
 public sealed class CartResponse
 {
     public Guid Id { get; init; }
+
+    public TableCheckout? TableCheckout { get; init; }
 
     public Guid RestaurantId { get; init; }
 

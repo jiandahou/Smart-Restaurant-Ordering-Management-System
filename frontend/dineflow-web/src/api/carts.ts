@@ -44,8 +44,15 @@ export type CartItemOption = {
   quantity: number
 }
 
+export type TableCheckout = {
+  version: number
+  participantId: string | null
+  diners: { participantId: string; number: number; isActive: boolean }[]
+}
+
 export type Cart = {
   id: string
+  tableCheckout?: TableCheckout | null
   restaurantId: string
   tableId: string | null
   tableNumber: string | null
@@ -107,10 +114,7 @@ export type JoinCartResponse = {
 export type CheckoutCartResponse = {
   message: string
   order: SubmittedOrder
-  /**
-   * Returned once, only for orders placed without signing in. The server keeps just a hash, so if
-   * the client loses this the order can never be looked up again.
-   */
+  /** Issued only to the guest who submitted the order, including on recovery. */
   guestAccessToken?: string | null
 }
 
@@ -223,6 +227,8 @@ export async function updateCartNote(
 }
 
 export type CheckoutCartRequest = {
+  expectedCheckoutVersion?: number
+  expectedCartUpdatedAt?: string
   acceptedCustomerTermsVersion: string
   acknowledgedPrivacyPolicyVersion: string
   acknowledgedAllergenNoticeVersion: string
@@ -233,6 +239,20 @@ export type CheckoutCartRequest = {
  * gives the screen back while the person is still looking at it.
  */
 export const checkoutTimeoutMs = 20_000
+
+export async function selectCheckoutParticipant(
+  cartId: string,
+  participantToken: string,
+  participantId: string | null,
+  expectedVersion: number,
+) {
+  return cartRequest<Cart>(
+    `/api/public/carts/${cartId}/checkout-participant`,
+    { method: 'PUT', body: JSON.stringify({ participantId, expectedVersion }) },
+    participantToken,
+    checkoutTimeoutMs,
+  )
+}
 
 /**
  * Submits the cart.
@@ -341,7 +361,8 @@ async function cartRequest<T>(
  * </p>
  */
 export function cartFromConflict(error: unknown): Cart | null {
-  if ((error as { code?: string })?.code !== 'cart_item_conflict') {
+  const code = (error as { code?: string } | null)?.code
+  if (code !== 'cart_item_conflict' && code !== 'cart_checkout_conflict') {
     return null
   }
 

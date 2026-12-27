@@ -16,7 +16,7 @@ const queueIcons = {
 }
 const stageIcons = { new: Inbox, preparing: ChefHat, ready: BellRing }
 const compactLabels = {
-  ...queueLabels, late: '20+ min', payment: 'On hold', carried: 'Carried',
+  ...queueLabels, late: '20m+ total', payment: 'On hold', carried: 'Carried',
 }
 
 type Props = {

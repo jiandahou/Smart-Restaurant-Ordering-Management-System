@@ -10,10 +10,12 @@ const steps = [Clock3, ClipboardCheck, CookingPot, BellRing, CheckCheck]
 export function OrderProgressStepper({
   status,
   paymentStatus,
+  paymentMethod,
   className,
 }: {
   status: number
   paymentStatus?: CustomerOrder['paymentStatus']
+  paymentMethod?: CustomerOrder['paymentMethod']
   className?: string
 }) {
   if (status === 5 || status === 6) {
@@ -32,9 +34,12 @@ export function OrderProgressStepper({
       {steps.map((StepIcon, index) => {
         const complete = index < status
         const Icon = complete ? Check : StepIcon
-        const label = index === 0 && status === 0 && paymentStatus
-          ? pendingStatusLabel({ status: 'Pending', paymentStatus })
-          : getOrderStatusLabel(index)
+        let label = getOrderStatusLabel(index)
+        if (index === 0 && status === 0 && paymentStatus) {
+          label = paymentMethod === 'PayAtCounter' || paymentStatus === 'NotRequired'
+            ? 'Awaiting acceptance'
+            : pendingStatusLabel({ status: 'Pending', paymentStatus }) ?? label
+        }
         return (
           <li
             key={getOrderStatusLabel(index)}

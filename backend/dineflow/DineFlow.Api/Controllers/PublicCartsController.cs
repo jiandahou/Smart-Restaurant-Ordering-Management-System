@@ -266,6 +266,11 @@ public class PublicCartsController(
 
         var snapshot = await cartAccessService.LoadSnapshotAsync(cart.Id, cancellationToken);
 
+        if (snapshot?.TableCheckout is { Diners.Count: > 1 })
+        {
+            await cartRealtimeNotifier.CartUpdatedAsync(cart.Id, "diner-joined", snapshot, cancellationToken);
+        }
+
         return Ok(new JoinCartResponse
         {
             ParticipantToken = participantToken,
@@ -359,7 +364,7 @@ public class PublicCartsController(
         // at once all read the same "before" and all wrote the same "after", so nine of ten adds
         // vanished while every one of them was answered 200. Serialising per cart is the fix: the
         // contention is one customer, or one table, and correctness is worth more than the wait.
-        await LockCartAsync(cartId, cancellationToken);
+        if (await LockCartAsync(access.Cart!, cancellationToken) is { } lockError) return lockError;
 
         if (!await TryClaimMutationAsync(cartId, idempotencyKey, cancellationToken))
         {
@@ -506,7 +511,7 @@ public class PublicCartsController(
         await cartRealtimeNotifier.CartItemAddedAsync(
             cartId,
             access.Participant.Id,
-            GetParticipantDisplayName(access.Participant),
+            GetParticipantDisplayName(access.Participant, snapshot),
             menuItem.Name,
             request.Quantity,
             cancellationToken);
@@ -544,7 +549,7 @@ public class PublicCartsController(
             return access.ErrorResult;
         }
 
-        await LockCartAsync(cartId, cancellationToken);
+        if (await LockCartAsync(access.Cart!, cancellationToken) is { } lockError) return lockError;
 
         var item = await dbContext.CartItems.FirstOrDefaultAsync(
             cartItem => cartItem.Id == cartItemId && cartItem.CartId == cartId,
@@ -746,7 +751,7 @@ public class PublicCartsController(
             return access.ErrorResult;
         }
 
-        await LockCartAsync(cartId, cancellationToken);
+        if (await LockCartAsync(access.Cart!, cancellationToken) is { } lockError) return lockError;
 
         var item = await dbContext.CartItems.FirstOrDefaultAsync(
             cartItem => cartItem.Id == cartItemId && cartItem.CartId == cartId,
@@ -783,7 +788,7 @@ public class PublicCartsController(
             return access.ErrorResult;
         }
 
-        await LockCartAsync(cartId, cancellationToken);
+        if (await LockCartAsync(access.Cart!, cancellationToken) is { } lockError) return lockError;
 
         var items = await dbContext.CartItems
             .Where(cartItem => cartItem.CartId == cartId)
@@ -828,7 +833,7 @@ public class PublicCartsController(
             return access.ErrorResult;
         }
 
-        await LockCartAsync(cartId, cancellationToken);
+        if (await LockCartAsync(access.Cart!, cancellationToken) is { } lockError) return lockError;
 
         access.Cart!.CustomerNote = NormalizeNote(request.Note);
         access.Cart.UpdatedAt = DateTime.UtcNow;
@@ -837,6 +842,59 @@ public class PublicCartsController(
         await transaction.CommitAsync(cancellationToken);
 
         return await ReturnUpdatedCartAsync(cartId, "note-updated", cancellationToken);
+    }
+
+    [HttpPut("{cartId:guid}/checkout-participant")]
+    public async Task<IActionResult> SelectCheckoutParticipant(
+        Guid cartId,
+        SelectCheckoutParticipantRequest request,
+        [FromHeader(Name = ParticipantTokenHeader)] string? participantToken,
+        CancellationToken cancellationToken)
+    {
+        await using var transaction = await dbContext.Database.BeginTransactionAsync(
+            IsolationLevel.ReadCommitted, cancellationToken);
+        var access = await AuthorizeMutableCartAsync(cartId, participantToken, cancellationToken);
+        if (access.ErrorResult is not null) return access.ErrorResult;
+
+        var cart = access.Cart!;
+        if (cart.TableId is null)
+        {
+            return BadRequest(new { message = "Only a table cart can choose a diner for checkout." });
+        }
+
+        if (await LockCartAsync(cart, cancellationToken) is { } lockError) return lockError;
+
+        if (request.ExpectedVersion != cart.CheckoutSelectionVersion)
+        {
+            return await CheckoutConflictAsync(cartId, "The table changed who will check out. Review the current choice.", cancellationToken);
+        }
+
+        var caller = access.Participant!;
+        var activeSince = CartAccessService.ActiveSince;
+        if (request.ParticipantId is Guid target && target != caller.Id &&
+            !await dbContext.CartParticipants.AnyAsync(
+                p => p.CartId == cartId && p.Id == target && p.LastSeenAt >= activeSince, cancellationToken))
+        {
+            return await CheckoutConflictAsync(cartId, "That diner is unavailable. Choose someone at this table.", cancellationToken);
+        }
+
+        if (cart.CheckoutParticipantId != request.ParticipantId)
+        {
+            cart.CheckoutParticipantId = request.ParticipantId;
+            cart.CheckoutSelectionVersion++;
+            cart.UpdatedAt = DateTime.UtcNow;
+        }
+
+        caller.LastSeenAt = DateTime.UtcNow;
+        await dbContext.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+        return await ReturnUpdatedCartAsync(cartId, "checkout-participant", cancellationToken);
+    }
+
+    private async Task<IActionResult> CheckoutConflictAsync(Guid cartId, string message, CancellationToken cancellationToken)
+    {
+        var cart = await cartAccessService.LoadSnapshotAsync(cartId, cancellationToken);
+        return Conflict(new { code = "cart_checkout_conflict", message, cart });
     }
 
     [HttpPost("{cartId:guid}/checkout")]
@@ -891,11 +949,7 @@ public class PublicCartsController(
             // A replay by another diner still identifies the same order. Rotating the one
             // guest credential for them would evict the submitter from My orders.
             // Pre-migration carts have no submitter. Only a sole participant is unambiguous.
-            var participantId = access.Participant!.Id;
-            var isSubmitter = cart.SubmittedByParticipantId == participantId ||
-                (cart.SubmittedByParticipantId is null &&
-                 !await dbContext.CartParticipants.AnyAsync(
-                     p => p.CartId == cartId && p.Id != participantId, cancellationToken));
+            var isSubmitter = await IsSubmitterAsync(cart, access.Participant!.Id, cancellationToken);
             var reissued = isSubmitter && string.IsNullOrWhiteSpace(existingOrder.CustomerId)
                 ? GuestAccessTokenService.Issue()
                 : default((string Token, string Hash)?);
@@ -928,7 +982,7 @@ public class PublicCartsController(
             return Ok(new CheckoutCartResponse
             {
                 Message = "Order was already submitted.",
-                Order = MapOrder(existingOrder),
+                Order = MapOrder(existingOrder, showCustomerId: isSubmitter),
                 GuestAccessToken = reissued?.Token
             });
         }
@@ -944,6 +998,38 @@ public class PublicCartsController(
         if (cart.Status != CartStatus.Active)
         {
             return Conflict(new { message = "Cart is no longer active." });
+        }
+
+        if (cart.TableId.HasValue)
+        {
+            var callerId = access.Participant!.Id;
+            // Clearing a choice also advances the version. A delayed submit must not
+            // become valid again just because the rest of the table has since left.
+            if ((request?.ExpectedCheckoutVersion ?? 0) != cart.CheckoutSelectionVersion)
+            {
+                return await CheckoutConflictAsync(cartId, "The table changed who will check out. Review the current choice.", cancellationToken);
+            }
+
+            if (cart.CheckoutParticipantId is Guid selected && selected != callerId)
+            {
+                return await CheckoutConflictAsync(cartId, "Only the selected diner can continue. Check the table’s choice.", cancellationToken);
+            }
+
+            // The diner only reviewed the items visible at the time they tapped checkout.
+            if (request?.ExpectedCartUpdatedAt is DateTime reviewedAt && reviewedAt != (cart.UpdatedAt ?? cart.CreatedAt))
+            {
+                return await CheckoutConflictAsync(cartId, "The shared cart changed. Review the items and total before confirming again.", cancellationToken);
+            }
+
+            if (!cart.CheckoutParticipantId.HasValue)
+            {
+                var activeSince = CartAccessService.ActiveSince;
+                if (await dbContext.CartParticipants.AnyAsync(
+                    p => p.CartId == cartId && p.Id != callerId && p.LastSeenAt >= activeSince, cancellationToken))
+                {
+                    return await CheckoutConflictAsync(cartId, "Choose who will check out for the table.", cancellationToken);
+                }
+            }
         }
 
         if (request is null ||
@@ -1283,7 +1369,7 @@ public class PublicCartsController(
             return Ok(new CheckoutCartResponse
             {
                 Message = "Order was already submitted.",
-                Order = MapOrder(committed)
+                Order = MapOrder(committed, showCustomerId: false)
             });
         }
 
@@ -1298,7 +1384,7 @@ public class PublicCartsController(
             await cartRealtimeNotifier.CartSubmittedAsync(
                 cartId,
                 cartSnapshot,
-                orderResponse,
+                MapOrder(submittedOrder!, showCustomerId: false),
                 cancellationToken);
         }
 
@@ -1346,21 +1432,29 @@ public class PublicCartsController(
     private static bool CartItemWasChangedElsewhere(CartItem item, DateTime expectedUpdatedAt) =>
         Math.Abs((CartItemVersionOf(item) - expectedUpdatedAt).TotalMilliseconds) > 1;
 
-    /// <summary>
-    /// Holds this cart against other writers until the transaction ends.
-    ///
-    /// <para>
-    /// Deliberately <c>AsNoTracking</c>: authorization has already loaded this cart, and a tracked
-    /// entity wins identity resolution, so a tracking query here would hand back the instance read
-    /// before the lock and quietly discard the row the lock just re-read. Nothing needs the values
-    /// — only the lock.
-    /// </para>
-    /// </summary>
-    private Task LockCartAsync(Guid cartId, CancellationToken cancellationToken) =>
-        dbContext.Carts
-            .FromSqlInterpolated($"SELECT * FROM \"Carts\" WHERE \"Id\" = {cartId} FOR UPDATE")
+    // A checkout may have committed while an edit was waiting. Use the locked row
+    // as the baseline for the tracked cart, including the latest table choice.
+    private async Task<IActionResult?> LockCartAsync(Cart cart, CancellationToken cancellationToken)
+    {
+        var locked = await dbContext.Carts
+            .FromSqlInterpolated($"SELECT * FROM \"Carts\" WHERE \"Id\" = {cart.Id} FOR UPDATE")
             .AsNoTracking()
             .FirstOrDefaultAsync(cancellationToken);
+        if (locked is null) return NotFound(new { message = "Cart not found." });
+        if (locked.Status == CartStatus.Expired || locked.ExpiresAt <= DateTime.UtcNow)
+        {
+            return StatusCode(StatusCodes.Status410Gone, new { message = "Cart has expired." });
+        }
+        if (locked.Status != CartStatus.Active)
+        {
+            return Conflict(new { message = "Cart is no longer active." });
+        }
+
+        var entry = dbContext.Entry(cart);
+        entry.OriginalValues.SetValues(locked);
+        entry.CurrentValues.SetValues(locked);
+        return null;
+    }
 
     /// <summary>
     /// Claims this key for this cart, or reports that it has already been used.
@@ -1397,6 +1491,15 @@ public class PublicCartsController(
         return inserted == 1;
     }
 
+    // Older carts did not record the submitter. A single participant is unambiguous.
+    private async Task<bool> IsSubmitterAsync(Cart cart, Guid participantId, CancellationToken cancellationToken)
+    {
+        if (cart.SubmittedByParticipantId.HasValue) return cart.SubmittedByParticipantId == participantId;
+
+        return !await dbContext.CartParticipants.AnyAsync(
+            p => p.CartId == cart.Id && p.Id != participantId, cancellationToken);
+    }
+
     [HttpPut("{cartId:guid}/payment-method")]
     public async Task<IActionResult> SelectPaymentMethod(
         Guid cartId,
@@ -1424,6 +1527,11 @@ public class PublicCartsController(
         if (cart.Status != CartStatus.Submitted || !cart.OrderId.HasValue)
         {
             return Conflict(new { message = "Cart must be checked out before selecting payment." });
+        }
+
+        if (!await IsSubmitterAsync(cart, access.Participant!.Id, cancellationToken))
+        {
+            return StatusCode(StatusCodes.Status403Forbidden, new { message = "Only the diner who submitted this order can choose payment." });
         }
 
         var order = await dbContext.Orders
@@ -1635,8 +1743,14 @@ public class PublicCartsController(
         return WebEncoders.Base64UrlEncode(RandomNumberGenerator.GetBytes(32));
     }
 
-    private static string GetParticipantDisplayName(CartParticipant participant)
+    private static string GetParticipantDisplayName(CartParticipant participant, CartResponse snapshot)
     {
+        if (snapshot.TableCheckout is { } table)
+        {
+            var diner = table.Diners.FirstOrDefault(d => d.ParticipantId == participant.Id);
+            return diner is null ? "Someone" : $"Diner {diner.Number}";
+        }
+
         if (!string.IsNullOrWhiteSpace(participant.Customer?.FullName))
         {
             return participant.Customer.FullName;
@@ -1695,7 +1809,7 @@ public class PublicCartsController(
             .FirstOrDefaultAsync(order => order.Id == orderId, cancellationToken);
     }
 
-    private static OrderResponse MapOrder(Order order)
+    private static OrderResponse MapOrder(Order order, bool showCustomerId = true)
     {
         return new OrderResponse
         {
@@ -1703,7 +1817,7 @@ public class PublicCartsController(
             RestaurantId = order.RestaurantId,
             TableId = order.TableId,
             TableNumber = order.Table?.TableNumber,
-            CustomerId = order.CustomerId,
+            CustomerId = showCustomerId ? order.CustomerId : null,
             OrderNumber = order.OrderNumber,
             PickupDate = order.PickupDate,
             PickupNumber = order.PickupNumber,
@@ -1876,6 +1990,11 @@ public class PublicCartsController(
         if (cart.Status != CartStatus.Submitted || !cart.OrderId.HasValue)
         {
             return Conflict(new { message = "Cart must be checked out before payment." });
+        }
+
+        if (!await IsSubmitterAsync(cart, access.Participant!.Id, cancellationToken))
+        {
+            return StatusCode(StatusCodes.Status403Forbidden, new { message = "Only the diner who submitted this order can start payment." });
         }
 
         var order = await dbContext.Orders

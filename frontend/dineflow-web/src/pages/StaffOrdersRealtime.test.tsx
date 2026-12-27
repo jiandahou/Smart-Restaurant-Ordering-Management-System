@@ -301,6 +301,28 @@ describe('staff queue navigation and actions', () => {
     expect(getStaffOrders).toHaveBeenCalledWith(expect.objectContaining({ page: 2, queue: 'active' }))
   })
 
+  it('ranks tickets by time in the current stage and keeps total age separate', async () => {
+    const ago = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString()
+    const ready = { status: 'Ready', availableActions: ['Complete'] } as Partial<AdminOrder>
+    getStaffOrders.mockResolvedValue(pageOf([
+      active({ ...ready, id: 'fresh', createdAt: ago(45), statusStartedAt: ago(1), pickupNumber: 2 }),
+      active({ ...ready, id: 'waiting', createdAt: ago(30), statusStartedAt: ago(22), updatedAt: ago(1) }),
+      active({ id: 'legacy', createdAt: ago(18), updatedAt: ago(2), pickupNumber: 3 }),
+      active({ id: 'cooking', createdAt: ago(21), status: 'Preparing', statusStartedAt: ago(4), pickupNumber: 4 }),
+    ]))
+    render(board('/staff/orders?view=kitchen'))
+    const lane = await screen.findByRole('region', { name: 'Ready' })
+    const [waiting, fresh] = within(lane).getAllByRole('article')
+    expect(waiting).toHaveTextContent('Ready 22m')
+    expect(waiting).toHaveAttribute('data-late', 'true')
+    expect(fresh).toHaveTextContent('Ready 1m')
+    expect(fresh).toHaveTextContent('Total 45m')
+    expect(fresh).toHaveAttribute('data-late', 'false')
+    expect(screen.getByText('Cooking 4m')).toBeVisible()
+    expect(screen.getByText('Total 18m')).toBeVisible()
+    expect(screen.queryByText('Queued 2m')).not.toBeInTheDocument()
+  })
+
   it('moves a ticket into Ready immediately while reconciliation is still pending', async () => {
     const user = userEvent.setup()
     const item = active({ status: 'Preparing', availableActions: ['MarkReady'] })

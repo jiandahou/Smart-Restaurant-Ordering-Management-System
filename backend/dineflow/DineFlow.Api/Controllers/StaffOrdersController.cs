@@ -85,6 +85,7 @@ public sealed class StaffOrdersController(
 
         // Only now the related data, and only for the rows that will be returned.
         query = query
+            .WithLatestStatusChange()
             .Include(order => order.OrderItems)
                 .ThenInclude(item => item.SelectedOptions)
             // The refunds have to come with the payments: MapToAdminResponse works out how much of

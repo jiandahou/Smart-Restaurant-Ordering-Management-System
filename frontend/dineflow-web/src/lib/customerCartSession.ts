@@ -36,12 +36,19 @@ function storedCart(key: string): StoredCart | null {
   }
 }
 
-// Two diners can press checkout at the same time. Both receive the same order, but
-// only the owner has a way to follow it in My orders or should see a payment prompt.
+// A replay can return the order reference to a different diner. Only the owner can pay.
 export function ownsCheckout(result: CheckoutCartResponse, identity: string) {
   return result.order.customerId
     ? result.order.customerId === identity
     : Boolean(result.guestAccessToken)
+}
+
+// Polls, SignalR and responses to edits can arrive in any order, including after submission.
+export function canApplyCartSnapshot(current: Cart | null, next: Cart) {
+  if (!current || current.id !== next.id) return false
+  if (current.status !== 'Active' && next.status !== current.status) return false
+  if ((next.tableCheckout?.version ?? 0) < (current.tableCheckout?.version ?? 0)) return false
+  return Date.parse(next.updatedAt ?? next.createdAt) >= Date.parse(current.updatedAt ?? current.createdAt)
 }
 
 // This tab can retry a lost reply. Simply seeing a Submitted cart on another diner's
@@ -59,6 +66,8 @@ export async function submitMenuCart(cart: Cart, participantToken: string, qrTok
 
   try {
     const result = await checkoutCart(cart.id, participantToken, {
+      expectedCheckoutVersion: cart.tableCheckout?.version,
+      expectedCartUpdatedAt: cart.tableCheckout ? cart.updatedAt ?? cart.createdAt : undefined,
       acceptedCustomerTermsVersion: LEGAL_VERSIONS.customerTerms,
       acknowledgedPrivacyPolicyVersion: LEGAL_VERSIONS.privacyPolicy,
       acknowledgedAllergenNoticeVersion: LEGAL_VERSIONS.allergenNotice,
@@ -94,7 +103,8 @@ export async function loadOrJoinCart(
     try {
       const cart = await getCart(cartId, participantToken)
       if (cart.status === 'Active') return { cart, participantToken, participantId }
-      if (cart.status === 'Submitted' && stored.checkoutPending === true) {
+      const submitter = cart.tableCheckout?.participantId
+      if (cart.status === 'Submitted' && stored.checkoutPending === true && (!submitter || submitter === participantId)) {
         const recoveredOrder = await submitMenuCart(cart, participantToken, qrToken)
         if (ownsCheckout(recoveredOrder, identity)) return { cart, participantToken, participantId, recoveredOrder }
       }

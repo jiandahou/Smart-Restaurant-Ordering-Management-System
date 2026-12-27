@@ -1,14 +1,14 @@
 import type { ReactNode } from 'react'
-import { Banknote, CalendarClock, Clock3, CreditCard, MessageSquareText, ReceiptText, Timer } from 'lucide-react'
+import { Banknote, BellRing, CalendarClock, Clock3, CreditCard, MessageSquareText, ReceiptText, Timer } from 'lucide-react'
 import type { CustomerOrder, CustomerOrderItem } from '@/api/auth'
 import dineInArt from '@/assets/order-dine-in.svg'
 import takeawayArt from '@/assets/order-takeaway.svg'
 import { DishArtwork } from '@/components/ordering/MenuArtwork'
 import { formatMoney } from '@/lib/formatMoney'
+import { hasOpenPayment, isCurrentOrder, nextOrderStep } from '@/lib/customerOrderGuidance'
 import { buildOrderClosureNotice } from '@/lib/orderClosureNotice'
 import { buildReceiptLinePricing } from '@/lib/receipt'
 import { isAwaitingPayment } from '@/lib/unpaidOrderPrompt'
-import { canCustomerCancelForRefund } from './customerOrderCancellation'
 import { OrderItemDetails } from './OrderItemOptionBadges'
 import { OrderProgressStepper } from './OrderProgressStepper'
 import { OrderRefundHistory } from './OrderRefundHistory'
@@ -19,20 +19,22 @@ const dateTime = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeS
 
 function OrderHeader({ order, scope }: { order: CustomerOrder; scope: string }) {
   const count = order.orderItems.reduce((total, item) => total + item.quantity, 0)
-  const pickup = order.status >= 0 && order.status < 4 && order.pickupCode?.trim()
+  const table = order.orderType === 0 && order.tableNumber?.trim()
+  const code = isCurrentOrder(order) && (table || order.pickupCode?.trim())
+  const codeLabel = table ? 'Table' : order.orderType === 0 ? 'Order' : 'Pickup'
   const venue = order.restaurantName?.trim()
 
   return (
     <header className="my-order-header">
       <img src={order.orderType === 0 ? dineInArt : takeawayArt} width="68" height="61" alt="" />
       <div className="my-order-heading">
-        <p className="my-order-kicker">{scope} <span>·</span> {count} item{count === 1 ? '' : 's'}</p>
+        <p className="my-order-kicker">{table && code ? 'Dine in' : scope} <span>·</span> {count} item{count === 1 ? '' : 's'}</p>
         <h2 id={venue ? undefined : `order-${order.id}`}>{venue || order.orderNumber}</h2>
       </div>
-      {pickup && pickup !== order.orderNumber && (
+      {code && code !== order.orderNumber && (
         <div className="my-order-code">
-          <span>Pickup</span>
-          <strong>{pickup}</strong>
+          <span>{codeLabel}</span>
+          <strong>{code}</strong>
         </div>
       )}
       <div className="my-order-reference">
@@ -86,9 +88,10 @@ function OrderItem({ item, currency }: { item: CustomerOrderItem; currency: stri
   )
 }
 
-export function CustomerOrderCard({ order, scope, children }: {
+export function CustomerOrderCard({ order, scope, paymentAction, children }: {
   order: CustomerOrder
   scope: string
+  paymentAction?: ReactNode
   children: ReactNode
 }) {
   const counter = order.paymentMethod === 'PayAtCounter'
@@ -96,14 +99,21 @@ export function CustomerOrderCard({ order, scope, children }: {
   const paymentDeadline = isAwaitingPayment(order) && order.unpaidExpiresAt
     ? Date.parse(order.unpaidExpiresAt)
     : NaN
-  const awaitingAcceptance = order.status === 0
-    && (order.paymentStatus === 'Paid' || order.paymentStatus === 'PartiallyRefunded')
+  const step = nextOrderStep(order)
+  const needsPayment = hasOpenPayment(order)
+  const ready = order.status === 3 && !needsPayment
 
   return (
     <article className="my-order-card" aria-labelledby={`order-${order.id}`}>
       <OrderHeader order={order} scope={scope} />
       <div className="my-order-tracking">
-        <OrderProgressStepper status={order.status} paymentStatus={order.paymentStatus} />
+        {step && (
+          <div className="my-order-next" data-ready={ready}>
+            <p role="status">{ready && <BellRing aria-hidden="true" />}{step}</p>
+            {paymentAction}
+          </div>
+        )}
+        <OrderProgressStepper status={order.status} paymentStatus={order.paymentStatus} paymentMethod={order.paymentMethod} />
         {closure && (
           <div className="my-order-closure">
             <strong>{closure.heading}</strong>
@@ -112,7 +122,9 @@ export function CustomerOrderCard({ order, scope, children }: {
         )}
         <div className="my-order-payment">
           <div className="my-order-method">
-            <span>{counter ? <Banknote /> : <CreditCard />}{counter ? 'Pay at counter' : 'Online'}</span>
+            {(!needsPayment || order.restaurantOnlinePaymentsEnabled !== false) && (
+              <span>{counter ? <Banknote /> : <CreditCard />}{counter ? 'Pay at counter' : 'Online'}</span>
+            )}
             <PaymentStatusBadge status={order.paymentStatus} />
           </div>
           <p className="my-order-total"><span>Total</span> <strong>{formatMoney(order.totalAmount, order.currency)}</strong></p>
@@ -121,13 +133,6 @@ export function CustomerOrderCard({ order, scope, children }: {
           <p className="my-order-deadline">
             <Timer aria-hidden="true" />
             <span>Payment deadline <time dateTime={new Date(paymentDeadline).toISOString()}>{dateTime.format(paymentDeadline)}</time></span>
-          </p>
-        )}
-        {awaitingAcceptance && (
-          <p className="my-order-wait">
-            {canCustomerCancelForRefund(order)
-              ? 'Payment received. The restaurant hasn’t accepted your order yet. You can cancel now for a full refund.'
-              : 'Payment received. If the restaurant doesn’t accept your order soon, you’ll be able to cancel for a full refund.'}
           </p>
         )}
         <OrderRefundHistory
