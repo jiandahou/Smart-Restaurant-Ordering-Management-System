@@ -750,6 +750,7 @@ public class PaymentsController : ControllerBase
             refundRequest.AdminNote = note;
             refundRequest.ReviewedByUserId = userId;
             await _dbContext.SaveChangesAsync(cancellationToken);
+            await _orderRealtimeNotifier.OrderUpdatedAsync(refundRequest.Order, cancellationToken);
             return Accepted(MapToAdminRefundRequestResponse(refundRequest));
         }
 
@@ -807,6 +808,8 @@ public class PaymentsController : ControllerBase
             cancellationToken);
 
         await _dbContext.SaveChangesAsync(cancellationToken);
+        if (refundRequest.Order is not null)
+            await _orderRealtimeNotifier.OrderUpdatedAsync(refundRequest.Order, cancellationToken);
 
         return Ok(MapToAdminRefundRequestResponse(refundRequest));
     }
@@ -886,6 +889,7 @@ public class PaymentsController : ControllerBase
 
         if (refundRequest.Order is not null)
         {
+            await _orderRealtimeNotifier.OrderUpdatedAsync(refundRequest.Order, cancellationToken);
             await _paymentNotificationService.SendRefundRejectedAsync(
                 refundRequest.Order,
                 refundRequest.Payment,

@@ -58,7 +58,8 @@ public sealed class SquareReconciliationWorker(IServiceScopeFactory scopes, IOpt
                 && p.Order!.Restaurant!.SquareApplicationId == options.Value.ApplicationId
                 && (p.Status == PaymentStatus.Pending
                     || p.Refunds.Any(r => r.Status == PaymentRefundStatus.Pending && r.CreatedAt < now.AddMinutes(-2))
-                    || (p.Status == PaymentStatus.Paid && p.SquareFeeAmountCents == null
+                    || ((p.Status == PaymentStatus.Paid || p.Status == PaymentStatus.PartiallyRefunded || p.Status == PaymentStatus.Refunded)
+                        && p.SquareFeeAmountCents == null
                         && p.CreatedAt > now.AddDays(-1) && (p.LastSyncedAt == null || p.LastSyncedAt < now.AddMinutes(-30)))))
             .OrderBy(p => p.LastSyncedAt ?? p.CreatedAt).Select(p => p.Id).Take(40).ToListAsync(ct);
 

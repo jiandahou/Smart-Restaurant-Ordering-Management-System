@@ -25,6 +25,7 @@ internal sealed class SquareTestHandler : HttpMessageHandler
     public bool Decline;
     public bool FailRefund;
     public bool PendingRefund;
+    public bool FeePending;
     public bool DifferentAmount;
     public string? Reference;
     public string? RefundId;
@@ -128,7 +129,7 @@ internal sealed class SquareTestHandler : HttpMessageHandler
     {
         id = PaymentId, reference_id = Reference, location_id = location, status, source_type = source,
         amount_money = new { amount, currency }, app_fee_money = new { amount = 25, currency = "AUD" },
-        processing_fee = new[] { new { amount_money = new { amount = 16, currency = "AUD" } } },
+        processing_fee = FeePending ? null : new[] { new { amount_money = new { amount = 16, currency = "AUD" } } },
         application_details = new { application_id = App },
         receipt_url = "https://squareup.com/receipt/test", updated_at = updatedAt ?? DateTime.UtcNow
     };

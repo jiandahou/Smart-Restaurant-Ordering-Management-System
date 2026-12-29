@@ -4,6 +4,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using DineFlow.Api.Compliance;
+using DineFlow.Api.Hubs;
 using DineFlow.Api.Options;
 using DineFlow.Infrastructure.Menu;
 using DineFlow.Api.Services;
@@ -24,6 +25,7 @@ namespace DineFlow.Tests;
 public sealed class SquarePaymentIntegrationTests : IAsyncLifetime
 {
     private readonly SquareTestHandler _square = new();
+    private readonly System.Collections.Concurrent.ConcurrentQueue<string> _orderEvents = new();
     private readonly StubStripeClient _stripe = new();
     private readonly DineFlowApiFactory _api = new();
     private readonly Guid _venue = Guid.NewGuid();
@@ -38,6 +40,7 @@ public sealed class SquarePaymentIntegrationTests : IAsyncLifetime
         _api.Stripe = _stripe;
         _api.ConfigureServices = services =>
         {
+            services.AddSingleton(TestServiceStubs.CreateOrderRealtimeNotifier(_orderEvents.Enqueue));
             services.PostConfigure<SquareOptions>(Configure);
             services.PostConfigure<StripeOptions>(s =>
             {
@@ -251,6 +254,64 @@ public sealed class SquarePaymentIntegrationTests : IAsyncLifetime
         });
         Assert.Equal(2, _square.Refunds);
         Assert.Empty(_stripe.Requested);
+    }
+
+    [RequiresPostgresFact]
+    public async Task LateFeeAfterFullRefundRefreshesTheLedgerOnceWithoutAnotherPaymentEvent()
+    {
+        await Connect();
+        _square.FeePending = true;
+        await Read(await Pay());
+        await Read(await Refund(1000));
+        await _api.UseDbAsync(async db => Assert.Null((await db.Payments.SingleAsync()).SquareFeeAmountCents));
+        _orderEvents.Clear();
+        _square.FeePending = false;
+        var data = new { payment = _square.Payment() };
+        for (var i = 0; i < 2; i++)
+            Assert.Equal(HttpStatusCode.OK, (await Notify("payment.updated", _square.PaymentId!, data)).StatusCode);
+
+        Assert.Equal(OrderRealtimeEvents.OrderUpdated, Assert.Single(_orderEvents));
+        await _api.UseDbAsync(async db =>
+        {
+            var payment = await db.Payments.SingleAsync();
+            Assert.Equal(16, payment.SquareFeeAmountCents);
+            Assert.Equal(959, payment.NetAmountCents);
+            Assert.Equal(PaymentStatus.Refunded, payment.Status);
+            Assert.Equal(1, await db.PaymentEventLogs.CountAsync(l => l.Status == "Paid"));
+        });
+        await CheckGuestBalance(1000, 0);
+        Assert.Equal(1, _square.Charges);
+        Assert.Equal(1, _square.Refunds);
+    }
+
+    [RequiresPostgresFact]
+    public async Task WorkerCanRecoverAMissedFeeAfterAPartialRefund()
+    {
+        await Connect();
+        _square.FeePending = true;
+        await Read(await Pay());
+        await Read(await Refund(300));
+        await _api.UseDbAsync(async db =>
+        {
+            var payment = await db.Payments.SingleAsync();
+            Assert.Null(payment.SquareFeeAmountCents);
+            payment.CreatedAt = DateTime.UtcNow.AddHours(-1);
+            payment.LastSyncedAt = payment.CreatedAt;
+            await db.SaveChangesAsync();
+        });
+        _square.FeePending = false;
+        _square.LatestPayment = _square.Payment();
+        using var worker = ActivatorUtilities.CreateInstance<SquareReconciliationWorker>(_api.Services);
+        await worker.RunBatchAsync(CancellationToken.None);
+        await _api.UseDbAsync(async db =>
+        {
+            var payment = await db.Payments.SingleAsync();
+            Assert.Equal(16, payment.SquareFeeAmountCents);
+            Assert.Equal(PaymentStatus.PartiallyRefunded, payment.Status);
+        });
+        await CheckGuestBalance(300, 700);
+        Assert.Equal(1, _square.Charges);
+        Assert.Equal(1, _square.Refunds);
     }
 
     [RequiresPostgresFact]
@@ -587,11 +648,14 @@ public sealed class SquarePaymentIntegrationTests : IAsyncLifetime
         await Read(await Select("Stripe"));
         var line = Guid.Empty;
         await _api.UseDbAsync(async db => line = (await db.OrderItems.SingleAsync()).Id);
+        _orderEvents.Clear();
         var request = await Read(await _guestClient.PostAsJsonAsync($"/api/order/{_order}/refund-requests", new
         {
             guestAccessToken = _guest, reason = "Missing item", items = new[] { new { orderItemId = line, quantity = 1 } }
         }));
         var id = request.GetProperty("id").GetGuid();
+        Assert.Equal(OrderRealtimeEvents.OrderUpdated, Assert.Single(_orderEvents));
+        _orderEvents.Clear();
         _square.PendingRefund = true;
         var url = $"/api/payments/refund-requests/{id}/approve";
         var response = await _admin.PostAsJsonAsync(url, new { amountCents = 300, note = "Partial credit" });
@@ -599,6 +663,8 @@ public sealed class SquarePaymentIntegrationTests : IAsyncLifetime
         var review = await Read(response);
         Assert.Equal("Square", review.GetProperty("provider").GetString());
         Assert.Equal("Processing", review.GetProperty("status").GetString());
+        Assert.Contains(OrderRealtimeEvents.OrderUpdated, _orderEvents);
+        Assert.Equal(700, review.GetProperty("refundableAmountCents").GetInt64());
         Assert.Equal(HttpStatusCode.Conflict, (await _admin.PostAsJsonAsync(url, new { amountCents = 300 })).StatusCode);
         var refund = new
         {

@@ -15,6 +15,14 @@ An existing Stripe session or submitted Square payment stays with the processor 
 
 **Keep both accounts connected after a switch.** Refunds, receipts, reconciliation and disputes follow the original payment. Disconnecting an active Square account pauses online payments. A pending payment, refund or refund request can prevent disconnection. After a transaction, reconnect the same Square seller to resume refunds. Revoking access in the Square dashboard can affect several locations.
 
+### Reading payments and refunds
+
+Open **Payments** and search for the order number. An unsuccessful attempt shows the attempted amount and has no refundable balance. A pending refund reserves its amount. Wait for confirmation before issuing another refund. Once confirmed, the customer's receipt shows the total returned and the amount they paid after refunds.
+
+Square can report the processing fee after the payment or even after a refund. **Net before refunds** is the original charge less processing and platform fees. Check the refund history for money returned to the customer and the provider dashboard for the final payout.
+
+The payment list updates when the restaurant receives a change. If an update is missed, the visible page makes a limited number of read-only checks. Use **Refresh** to reread DineFlow's records or **Re-sync from Square** to check the original provider when a fee or confirmation is still missing.
+
 ## For the platform operator
 
 ### Release order
@@ -80,6 +88,7 @@ If Square opens a blank page, return to **Payments → Square**, check the selle
 
 - Connect a seller, cancel a second connection attempt, and check that the active provider stays unchanged. Verify that a second restaurant remains on Stripe.
 - Submit one Square order from a phone. Confirm the receipt, location, fee, order status, customer history and kitchen ticket. Exercise a decline, a cancelled wallet and a repeated click.
+- Leave the payment and refund request lists open while a guest requests a refund. Approve it once. Check the transition from processing to approved, the remaining balance and any delayed fee without manually refreshing. Confirm that a full refund still appears on the customer receipt.
 - Interrupt the browser response after submitting. Verify a single charge in Square, then allow a signed webhook or background sync to settle it. Check that a replay creates no additional receipt, ticket or refund.
 - Switch to Stripe and finish a new Stripe order. Check the connected account, return page and Stripe webhook. Partially refund the Square order, then refund its remaining balance. Reverse the test with an older Stripe order while Square is active.
 - Verify that live-mode refund confirmation is determined by the original processor. Compare payment references and amounts in the exported CSV and both dashboards.

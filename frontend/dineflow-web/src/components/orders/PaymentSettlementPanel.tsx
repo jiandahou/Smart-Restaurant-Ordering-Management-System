@@ -20,9 +20,8 @@ function formatTimestamp(value: string | null) {
 }
 
 /**
- * Settlement and provider-truth panel. Stripe's fee and the net figure only exist on the charge's
- * balance transaction, so they stay null until the payment has been synced at least once — the
- * panel says so explicitly rather than rendering a misleading zero.
+ * Fees and net are amounts on the original charge. A provider can supply them
+ * later, even after the payment has been refunded.
  */
 export function PaymentSettlementPanel({
   payment,
@@ -57,6 +56,9 @@ export function PaymentSettlementPanel({
   const paymentIntentUrl = square ? null : buildStripeDashboardUrl(payment.providerPaymentIntentId, payment.stripeAccountId, isLiveMode)
   const chargeUrl = square ? null : buildStripeDashboardUrl(payment.providerChargeId, payment.stripeAccountId, isLiveMode)
   const hasSettlement = providerFeeCents !== null || netCents !== null
+  const settled = ['Paid', 'PartiallyRefunded', 'Refunded'].includes(payment.status)
+  const hasRefunds = payment.refundedAmountCents > 0 || payment.hasPendingRefund
+    || payment.status === 'Refunded' || payment.status === 'PartiallyRefunded'
   const isDisputed = Boolean(payment.disputeStatus)
   const evidenceDueBy = formatTimestamp(payment.disputeEvidenceDueBy ?? null)
   const disputeUrl = square ? null : buildStripeDashboardUrl(
@@ -116,25 +118,27 @@ export function PaymentSettlementPanel({
       ) : null}
 
       <div className="payment-settlement-grid">
-        <span>Charged</span>
+        <span>{settled ? 'Charged' : 'Attempted amount'}</span>
         <strong>{formatAmount(payment.amountCents, currency)}</strong>
-        <span>Platform fee</span>
-        <strong>-{formatAmount(platformFeeCents, currency)}</strong>
-        <span>{provider} fee</span>
-        <strong>
-          {providerFeeCents === null
-            ? <em className="payment-settlement-unknown">Not synced</em>
-            : `-${formatAmount(providerFeeCents, currency)}`}
-        </strong>
-        <span>Net to restaurant</span>
-        <strong>
-          {netCents === null
-            ? <em className="payment-settlement-unknown">Not synced</em>
-            : formatAmount(netCents, currency)}
-        </strong>
+        {settled && <>
+          <span>Platform fee</span>
+          <strong>{formatAmount(-platformFeeCents || 0, currency)}</strong>
+          <span>{provider} fee</span>
+          <strong>
+            {providerFeeCents === null
+              ? <em className="payment-settlement-unknown">Not synced</em>
+              : formatAmount(-providerFeeCents || 0, currency)}
+          </strong>
+          <span>{hasRefunds ? 'Net before refunds' : 'Net to restaurant'}</span>
+          <strong>
+            {netCents === null
+              ? <em className="payment-settlement-unknown">Not synced</em>
+              : formatAmount(netCents, currency)}
+          </strong>
+        </>}
       </div>
 
-      {!hasSettlement && canSync ? (
+      {settled && !hasSettlement && canSync ? (
         <p className="payment-settlement-hint">
           Re-sync with {provider} after settlement to update the processing fee.
         </p>

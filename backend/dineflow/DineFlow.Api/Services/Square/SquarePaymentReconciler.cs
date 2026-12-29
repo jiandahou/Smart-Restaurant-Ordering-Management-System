@@ -75,6 +75,8 @@ public sealed class SquarePaymentReconciler(
 
         var now = DateTime.UtcNow;
         var previous = payment.Status;
+        var previousFee = payment.SquareFeeAmountCents;
+        var previousNet = payment.NetAmountCents;
         var firstReceipt = payment.ProviderReceiptUrl == null;
         payment.ProviderPaymentIntentId = remote.Id;
         if (when != null) payment.LastProviderEventCreatedAt = when;
@@ -127,6 +129,10 @@ public sealed class SquarePaymentReconciler(
             await db.SaveChangesAsync(ct);
         }
         if (changed) await realtime.OrderPaymentUpdatedAsync(order, ct);
+        // A later webhook can supply the fee after a refund has already settled.
+        // Refresh the ledger without announcing another paid order to the kitchen.
+        else if (previousFee != payment.SquareFeeAmountCents || previousNet != payment.NetAmountCents)
+            await realtime.OrderUpdatedAsync(order, ct);
         if ((firstReceipt || changed) && payment.Status == PaymentStatus.Paid && payment.ProviderReceiptUrl != null)
             await notifications.SendReceiptAsync(order, payment, ct);
     }

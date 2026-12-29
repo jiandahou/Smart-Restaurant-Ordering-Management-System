@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -82,6 +82,47 @@ afterEach(() => {
 })
 
 describe('Admin payments', () => {
+  it('fills a late Square fee after a full refund and labels the original net without a second sync', async () => {
+    const payment = {
+      id: 'square', status: 'Refunded', provider: 'Square', amountCents: 741, createdAt: new Date().toISOString(),
+      platformFeeAmountCents: 0, refundedAmountCents: 741, refundableAmountCents: 0, squareFeeAmountCents: null,
+    }
+    const refunded = { ...order, status: 'Cancelled', paymentStatus: 'Refunded', totalAmount: 7.41, latestPayment: payment }
+    api.getAdminOrders.mockResolvedValueOnce(page([refunded])).mockResolvedValue(page([{
+      ...refunded, latestPayment: { ...payment, squareFeeAmountCents: 16, netAmountCents: 725 },
+    }]))
+    vi.useFakeTimers()
+    await act(async () => { payments() })
+    fireEvent.click(button('Expand payment for ORD-11'))
+    expect(screen.getByText('Net before refunds')).toBeVisible()
+    expect(screen.queryByText('Net to restaurant')).not.toBeInTheDocument()
+    expect(screen.queryByText('-A$0.00')).not.toBeInTheDocument()
+    expect(screen.getAllByText('Not synced')).toHaveLength(2)
+    await act(() => vi.advanceTimersByTimeAsync(3_500))
+    expect(screen.getByText('-A$0.16')).toBeVisible()
+    expect(screen.getByText('A$7.25')).toBeVisible()
+    expect(screen.queryByText('Not synced')).not.toBeInTheDocument()
+    await act(() => vi.advanceTimersByTimeAsync(120_000))
+    expect(api.getAdminOrders).toHaveBeenCalledTimes(2)
+  })
+
+  it('never describes a declined attempt as charged and leaves historical fees alone', async () => {
+    const payment = { id: 'attempt', status: 'Failed', provider: 'Square', amountCents: 741, createdAt: shared.createdAt }
+    api.getAdminOrders.mockResolvedValue(page([
+      { ...order, paymentStatus: 'Failed', latestPayment: payment },
+      { ...order, id: 'older', orderNumber: 'ORD-12', paymentStatus: 'Paid',
+        latestPayment: { ...payment, id: 'settled', status: 'Paid', createdAt: '2020-01-01T00:00:00Z' } },
+    ]))
+    vi.useFakeTimers()
+    await act(async () => { payments() })
+    fireEvent.click(button('Expand payment for ORD-11'))
+    expect(screen.getByText('Attempted amount')).toBeVisible()
+    expect(screen.queryByText('Charged')).not.toBeInTheDocument()
+    expect(screen.queryByText('Square fee')).not.toBeInTheDocument()
+    await act(() => vi.advanceTimersByTimeAsync(120_000))
+    expect(api.getAdminOrders).toHaveBeenCalledTimes(1)
+  })
+
   it('coalesces provider updates and refreshes the current order without another refund', async () => {
     const paid = { ...order, paymentStatus: 'Paid', latestPayment: { id: 'sq1', provider: 'Square', hasPendingRefund: true } }
     api.getAdminOrders.mockResolvedValueOnce(page([paid])).mockResolvedValue(page([{

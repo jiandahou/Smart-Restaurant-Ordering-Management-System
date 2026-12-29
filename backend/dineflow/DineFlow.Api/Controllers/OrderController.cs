@@ -855,6 +855,7 @@ public class OrderController : ControllerBase
                 reason
             });
         await _dbContext.SaveChangesAsync(cancellationToken);
+        await _orderRealtimeNotifier.OrderUpdatedAsync(order, cancellationToken);
 
         return Ok(MapToCustomerRefundRequestResponse(refundRequest));
     }
