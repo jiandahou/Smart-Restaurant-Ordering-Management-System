@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { type Restaurant } from '@/api/auth'
 import { getCountryOption } from '@/lib/localeOptions'
+import { paymentOptionsLabel } from '@/lib/paymentOptionsLabel'
 import { buildTakeawayPublicUrl } from '@/lib/publicUrls'
 import { resolvePublicAssetUrl } from '@/api/publicMenu'
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@/components/ui/alert-dialog'
@@ -27,7 +28,7 @@ export function VenueDetails({ restaurant, access, onClose, onEdit }: {
     ['Country', country ? country.name + ' (' + country.code + ')' : restaurant.countryCode],
     ['Currency', restaurant.currency],
     ['Status', restaurant.isActive ? 'Active' : 'Inactive'],
-    ['Payment', restaurant.paymentPolicy === 'PrepayRequired' ? 'Online payment required' : 'Online or counter'],
+    ['Payment', paymentOptionsLabel(restaurant)],
     ['Created', formatDate(restaurant.createdAt)],
     ['Last updated', restaurant.updatedAt ? formatDate(restaurant.updatedAt) : 'Not updated'],
     ['Menu image', restaurant.imageUrl ? 'Configured' : 'Default hero'],

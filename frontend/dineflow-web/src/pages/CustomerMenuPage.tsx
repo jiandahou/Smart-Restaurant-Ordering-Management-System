@@ -146,6 +146,7 @@ import { findUnpaidOrderToPrompt, type UnpaidOrderPrompt } from '@/lib/unpaidOrd
 import { copyOrderIntoCart, describeCopyFailure } from '@/lib/copyOrderToCart'
 import { UnpaidOrderDialog } from '@/components/ordering/UnpaidOrderDialog'
 import { orderNoteMaxLength, validateOrderNote } from '@/lib/cartNoteValidation'
+import { paymentOptionsLabel } from '@/lib/paymentOptionsLabel'
 
 type CartViewer = Pick<AuthUser, 'fullName' | 'email' | 'avatarUrl' | 'roles'> | null
 
@@ -1121,9 +1122,6 @@ export function CustomerMenuPage() {
       })
     }
   }
-  const paymentPolicyLabel = context.restaurant.paymentPolicy === 'PrepayRequired'
-    ? 'Online payment required'
-    : 'Online or counter'
   const menuItemsById = new Map(
     menu.categories.flatMap((category) => category.items.map((item) => [item.id, item] as const)),
   )
@@ -1551,7 +1549,7 @@ export function CustomerMenuPage() {
       </div>
       <div className="venue-facts">
         <span>{context.restaurant.currency}</span>
-        <span>{paymentPolicyLabel}</span>
+        <span>{paymentOptionsLabel(context.restaurant)}</span>
         {context.restaurant.gstRegistered && <span>Prices include GST</span>}
         {context.restaurant.legalBusinessName && context.restaurant.legalBusinessName !== context.restaurant.name && (
           <span>{context.restaurant.legalBusinessName}</span>
