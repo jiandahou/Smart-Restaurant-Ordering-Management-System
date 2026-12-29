@@ -26,6 +26,11 @@ services:
     environment:
       FRONTEND_BASE_URL: https://control-test-dineflow.theunknownfish.com
       CORS_ALLOWED_ORIGINS: https://test-dineflow.theunknownfish.com,https://control-test-dineflow.theunknownfish.com
+      # Do not inherit live-mode Square settings from another stack on this host.
+      Square__Environment: Sandbox
+      Square__RedirectUrl: https://control-test-dineflow.theunknownfish.com/admin/restaurants
+      Square__WebhookUrl: https://api-test-dineflow.theunknownfish.com/api/payments/square/webhook
+      Database__MigrateOnStartup: "true"
       PASSKEY_SERVER_DOMAIN: control-test-dineflow.theunknownfish.com
       PASSKEY_ORIGINS: https://control-test-dineflow.theunknownfish.com
       STRIPE_SUCCESS_URL: https://test-dineflow.theunknownfish.com/payment/success
@@ -41,15 +46,22 @@ services:
     mem_limit: 768m
     cpus: 1.0
 
-  frontend:
+  # Exercise the same CSP, proxy and query-free access logs as the public checkout.
+  # The built site must survive cleanup of the GitHub runner's checkout.
+  frontend: !override
+    build:
+      context: ./frontend/dineflow-web
+      dockerfile: Dockerfile.prod
+      args:
+        VITE_API_BASE_URL: ""
+        VITE_PUBLIC_APP_BASE_URL: https://test-dineflow.theunknownfish.com
+        VITE_DEMO_LOGIN: "off"
     container_name: dineflow-test-frontend
-    environment:
-      VITE_API_BASE_URL: ""
-      VITE_PUBLIC_APP_BASE_URL: https://test-dineflow.theunknownfish.com
-      VITE_ENABLE_DEMO_LOGIN: "true"
-      VITE_DEMO_SEED_PASSWORD: ${VITE_DEMO_SEED_PASSWORD:-DineFlow123!}
-      __VITE_ADDITIONAL_SERVER_ALLOWED_HOSTS: .theunknownfish.com
-    ports: !override
-      - "5273:5173"
+    restart: unless-stopped
+    depends_on:
+      backend:
+        condition: service_healthy
+    ports:
+      - "5273:80"
     mem_limit: 768m
     cpus: 1.0
