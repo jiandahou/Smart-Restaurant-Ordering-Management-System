@@ -15,10 +15,56 @@ $composeArgs = @(
     '-f', 'docker-compose.jianda-test.yml'
 )
 
+function Write-JiandaTunnelStatus {
+    $connectors = @(Get-Process -Name cloudflared -ErrorAction SilentlyContinue)
+    $service = Get-Service -Name cloudflared -ErrorAction SilentlyContinue
+    Write-Host ("Windows tunnel processes running: " + $connectors.Count)
+    if ($service) { Write-Host ("Cloudflared service status: " + $service.Status) }
+}
+
+function Test-JiandaDockerEngine {
+    $ErrorActionPreference = 'Continue'
+    $os = docker info --format '{{.OSType}}' 2>$null
+    return ($LASTEXITCODE -eq 0 -and $os -eq 'linux')
+}
+
+function Initialize-JiandaDocker {
+    $ErrorActionPreference = 'Continue'
+    if (Test-JiandaDockerEngine) { return }
+
+    # The runner service and the signed-in Windows account may have different
+    # Docker contexts. Use only an existing local Docker Desktop Linux pipe.
+    $endpoint = docker context inspect desktop-linux --format '{{.Endpoints.docker.Host}}' 2>$null
+    if ($endpoint -eq 'npipe:////./pipe/dockerDesktopLinuxEngine') {
+        $env:DOCKER_CONTEXT = 'desktop-linux'
+        if ($env:GITHUB_ENV) {
+            'DOCKER_CONTEXT=desktop-linux' | Add-Content -Encoding UTF8 -LiteralPath $env:GITHUB_ENV
+        }
+        if (Test-JiandaDockerEngine) { return }
+    }
+
+    $desktop = @(Get-Process -Name 'Docker Desktop' -ErrorAction SilentlyContinue)
+    $interactive = [System.Diagnostics.Process]::GetCurrentProcess().SessionId -ne 0
+    Write-Host ("Docker Desktop running: " + ($desktop.Count -gt 0))
+    Write-Host ("Runner in an interactive Windows session: " + $interactive)
+    Write-JiandaTunnelStatus
+    if ($interactive -and $desktop.Count -eq 0) {
+        Write-Host 'Starting Docker Desktop for the signed-in test runner.'
+        docker desktop start --timeout 90
+    }
+    # Never launch an interactive app as a service account in session zero.
+    for ($attempt = 1; $attempt -le 12; $attempt++) {
+        if (Test-JiandaDockerEngine) { return }
+        Start-Sleep -Seconds 5
+    }
+    throw 'Docker is unavailable. Start Docker Desktop in the Windows desktop session and wait for the Linux engine.'
+}
+
 if ($Phase -eq 'Build') {
     if (-not (Test-Path -LiteralPath $envFile -PathType Leaf)) {
         throw 'The Windows test runner needs the existing base .env file.'
     }
+    Initialize-JiandaDocker
     docker compose @composeArgs build backend frontend
     if ($LASTEXITCODE -ne 0) { throw 'Unable to build the jianda test images.' }
     exit 0
@@ -90,10 +136,7 @@ if ($code -ne 401) { throw "Unexpected Square webhook response ($code)." }
 Write-Host 'Square Sandbox configured. Unsigned requests were rejected.'
 
 if (-not (Test-JiandaReady 'https://api-test-dineflow.theunknownfish.com/health/ready' 12)) {
-    $connectors = @(Get-Process -Name cloudflared -ErrorAction SilentlyContinue)
-    $service = Get-Service -Name cloudflared -ErrorAction SilentlyContinue
-    Write-Host ("Windows tunnel processes running: " + $connectors.Count)
-    if ($service) { Write-Host ("Cloudflared service status: " + $service.Status) }
+    Write-JiandaTunnelStatus
     throw 'The local stack is ready but the public jianda API tunnel is unavailable.'
 }
 foreach ($url in @('https://control-test-dineflow.theunknownfish.com/admin/restaurants', 'https://test-dineflow.theunknownfish.com/')) {
