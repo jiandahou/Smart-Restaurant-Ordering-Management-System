@@ -190,14 +190,17 @@ describe('an unfocused document', () => {
     expect(stub.focusRequests.count).toBe(1)
   })
 
-  it('proceeds when the focus request is granted without an event', async () => {
+  it('proceeds when the focus request is granted without an event', async ({ onTestFinished }) => {
+    // A resolved promise can cross a millisecond boundary even when the browser grants focus immediately.
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(1_000)
+    onTestFinished(() => clock.mockRestore())
     const stub = stubUnfocusedWindow({ grantsFocusOnRequest: true })
 
     const attempt = startPasskeyAssertion(options)
 
-    expect(await attempt.diagnostics).toMatchObject({ focusedAtCall: true, waitedMs: 0 })
-    expect(getCalls).toBe(1)
     expect(stub.listenerCount).toBe(0)
+    expect(await attempt.diagnostics).toMatchObject({ resolvedBy: 'focus-event', focusedAtCall: true, waitedMs: 0 })
+    expect(getCalls).toBe(1)
   })
 
   it('tries anyway when focus never arrives, so the browser reports the reason', async () => {
