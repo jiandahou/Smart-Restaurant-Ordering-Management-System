@@ -13,6 +13,7 @@ import { Separator } from '@/components/ui/separator'
 import { buildRestaurantMenuPath } from '@/lib/customerMenuNavigation'
 import { beginHostedCheckoutHandoff } from '@/lib/hostedCheckoutHandoff'
 import { resolveCheckoutResumeState } from '@/lib/checkoutPageState'
+import { describeSnapshotAdjustment } from '@/lib/menuOptionPricing'
 import { buildCheckoutViewFromOrder, isCheckoutReopenable } from '@/lib/checkoutFromOrder'
 import {
   changeOrderPaymentMethod,
@@ -442,15 +443,16 @@ function CheckoutEntry() {
                     <p className="font-semibold leading-snug">{item.itemNameSnapshot}</p>
                     {item.selectedOptions.length > 0 ? (
                       <div className="flex flex-wrap gap-x-2 gap-y-0.5 text-xs leading-5 text-muted-foreground">
-                        {item.selectedOptions.map((option, index) => (
-                          <span key={`${option.menuItemOptionId ?? `${option.groupNameSnapshot}:${option.optionNameSnapshot}`}-${index}`}>
-                            {option.groupNameSnapshot}: {option.optionNameSnapshot}
-                            {(option.quantity ?? 1) > 1 ? ` x${option.quantity ?? 1}` : ''}
-                            {option.priceAdjustmentSnapshot === 0
-                              ? ''
-                              : ` (${option.priceAdjustmentSnapshot * (option.quantity ?? 1) > 0 ? '+' : ''}${currencyFormatter.format(option.priceAdjustmentSnapshot * (option.quantity ?? 1))})`}
-                          </span>
-                        ))}
+                        {item.selectedOptions.map((option, index) => {
+                          const adjustment = describeSnapshotAdjustment(option, currencyFormatter, false)
+                          return (
+                            <span key={`${option.menuItemOptionId ?? `${option.groupNameSnapshot}:${option.optionNameSnapshot}`}-${index}`}>
+                              {option.groupNameSnapshot}: {option.optionNameSnapshot}
+                              {(option.quantity ?? 1) > 1 ? ` x${option.quantity ?? 1}` : ''}
+                              {adjustment && ` (${adjustment})`}
+                            </span>
+                          )
+                        })}
                       </div>
                     ) : null}
                     {item.note ? (

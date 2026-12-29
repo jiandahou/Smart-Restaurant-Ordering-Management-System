@@ -237,11 +237,15 @@ describe('money held by a closed order is read off the payment', () => {
     expect(getStaffPaymentMessage(stranded)).toMatch(/still paid/i)
   })
 
-  /**
-   * The mirror, and the reason the payment's status is checked alongside its amount: a checkout
-   * that expired without charging reports its full amount as refundable, because that figure is
-   * only "charged less refunded" and does not know whether the charge ever happened.
-   */
+  it('keeps a pending full refund visible without directing staff to issue it again', () => {
+    const waiting = order({
+      status: 'Cancelled', paymentStatus: 'Paid',
+      latestPayment: payment({ hasPendingRefund: true, refundableAmountCents: 0 }),
+    })
+    expect(getStaffPaymentState(waiting)).toBe('unsettledClosure')
+    expect(getStaffPaymentMessage(waiting)).toMatch(/refund processing/i)
+  })
+
   it('does not invent money from a payment that never went through', () => {
     const nothingTaken = order({
       status: 'Cancelled',

@@ -207,9 +207,11 @@ function buildFullRefundSelection(order: CustomerOrder): RefundItemSelection {
 function canRequestRefund(order: CustomerOrder) {
   return order.paymentMethod === 'Online'
     && refundablePaymentStatuses.has(order.paymentStatus)
+    && order.refundBalance.refundableAmountCents > 0
+    && !order.refundBalance.hasPendingRefund
     // One request at a time, which the server enforces. Asked of the list rather than of its
     // newest entry, so the answer does not depend on which one happens to sort first.
-    && !order.refundRequests.some((request) => request.status === 'Pending')
+    && !order.refundRequests.some((request) => request.status === 'Pending' || request.status === 'Processing')
 }
 
 const ORDER_POLL_INTERVAL_MS = 20_000
@@ -624,7 +626,7 @@ export function MyOrdersPage() {
             const showCancelOrder = canCustomerCancelOrder(order)
             // A paid order the restaurant never accepted: the customer can take their money
             // back rather than keep waiting on a kitchen that may not be watching.
-            const showCancelForRefund = canCustomerCancelForRefund(order)
+            const showCancelForRefund = canCustomerCancelForRefund(order) && !order.refundBalance.hasPendingRefund
             const canReorder = getOrderMenuPath(order) !== null && order.orderItems.length > 0
             const isRequestingRefund = requestingRefundOrderId === order.id
             const isReordering = reorderingOrderId === order.id

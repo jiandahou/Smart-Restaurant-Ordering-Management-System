@@ -12,6 +12,8 @@ const api = vi.hoisted(() => ({
   getAdminRefundSummary: vi.fn(), approveAdminRefundRequest: vi.fn(), rejectAdminRefundRequest: vi.fn(),
 }))
 const session = vi.hoisted(() => ({ roles: ['PlatformOwner'] }))
+const realtime = vi.hoisted(() => ({ orderEventRevision: 0 }))
+vi.mock('@/printing/RestaurantPrintingContext', () => ({ useRestaurantPrinting: () => realtime }))
 vi.mock('@/api/auth', async (original) => ({ ...await original<typeof import('@/api/auth')>(), ...api }))
 vi.mock('@/auth/AuthContext', () => ({ useAuth: () => ({ user: session }) }))
 vi.mock('@/lib/operationalNotifications', () => ({ publishOperationalStatusInvalidated: vi.fn() }))
@@ -52,6 +54,7 @@ const scroll = HTMLElement.prototype.scrollIntoView
 
 beforeEach(() => {
   vi.resetAllMocks()
+  realtime.orderEventRevision = 0
   session.roles = ['PlatformOwner']
   api.getPaymentEnvironment.mockResolvedValue({ mode: 'Test' })
   api.getRestaurants.mockResolvedValue([{ id: 'venue', name: shared.restaurantName }])
@@ -72,11 +75,65 @@ beforeEach(() => {
 })
 
 afterEach(() => {
+  vi.useRealTimers()
+  vi.restoreAllMocks()
   HTMLElement.prototype.scrollIntoView = scroll
   vi.unstubAllGlobals()
 })
 
 describe('Admin payments', () => {
+  it('coalesces provider updates and refreshes the current order without another refund', async () => {
+    const paid = { ...order, paymentStatus: 'Paid', latestPayment: { id: 'sq1', provider: 'Square', hasPendingRefund: true } }
+    api.getAdminOrders.mockResolvedValueOnce(page([paid])).mockResolvedValue(page([{
+      ...paid, status: 'Cancelled', paymentStatus: 'Refunded', latestPayment: { ...paid.latestPayment, hasPendingRefund: false },
+    }]))
+    const view = payments('?q=ORD-11')
+    expect(await screen.findByText('Refund pending')).toBeVisible()
+    vi.useFakeTimers()
+    for (let i = 0; i < 2; i++) {
+      realtime.orderEventRevision++
+      view.rerender(<MemoryRouter><AdminPaymentsPage /></MemoryRouter>)
+    }
+    await act(() => vi.advanceTimersByTimeAsync(300))
+    expect(screen.getByLabelText('Payment status: Refunded')).toBeVisible()
+    expect(api.getAdminOrders).toHaveBeenCalledTimes(2)
+    expect(api.getAdminOrders.mock.calls[1][0].search).toBe('ORD-11')
+    expect(api.getAdminOrderSummary).toHaveBeenCalledTimes(2)
+    await act(() => vi.advanceTimersByTimeAsync(120_000))
+    expect(api.getAdminOrders).toHaveBeenCalledTimes(2)
+  })
+
+  it('recovers a missed refund event when returning to a hidden tab and stops after settlement', async () => {
+    const processing = { ...request, status: 'Processing' }
+    api.getAdminRefundRequests.mockResolvedValueOnce(page([processing])).mockResolvedValue(page([]))
+    const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true)
+    vi.useFakeTimers()
+    await act(async () => { payments('?view=requests&requestStatus=all') })
+    await act(() => vi.advanceTimersByTimeAsync(15_000))
+    expect(api.getAdminRefundRequests).toHaveBeenCalledTimes(1)
+    hidden.mockReturnValue(false)
+    document.dispatchEvent(new Event('visibilitychange'))
+    await act(() => vi.advanceTimersByTimeAsync(300))
+    expect(api.getAdminRefundRequests).toHaveBeenCalledTimes(2)
+    await act(() => vi.advanceTimersByTimeAsync(120_000))
+    expect(api.getAdminRefundRequests).toHaveBeenCalledTimes(2)
+  })
+
+  it('bounds fallback checks on an outstanding refund and cancels them when leaving the page', async () => {
+    api.getAdminRefunds.mockResolvedValue(page([{ ...shared, id: 'one', status: 'Pending',
+      provider: 'Square', amountCents: 741, items: [], unattributedAmountCents: 0 }]))
+    vi.useFakeTimers()
+    const view = payments('?view=history')
+    await act(async () => {})
+    for (let i = 0; i < 7; i++) await act(() => vi.advanceTimersByTimeAsync(65_000))
+    expect(api.getAdminRefunds).toHaveBeenCalledTimes(6)
+    expect(api.getAdminRefundSummary).toHaveBeenCalledTimes(6)
+    view.unmount()
+    document.dispatchEvent(new Event('visibilitychange'))
+    await act(() => vi.advanceTimersByTimeAsync(65_000))
+    expect(api.getAdminRefunds).toHaveBeenCalledTimes(6)
+  })
+
   it('uses the same venue, search and inclusive local dates for the active list and its totals', async () => {
     const user = userEvent.setup()
     payments('?view=history&restaurant=venue&q=Sam&from=2026-09-01&to=2026-09-20&refundStatus=Succeeded')

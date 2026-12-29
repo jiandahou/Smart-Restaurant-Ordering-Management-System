@@ -57,10 +57,8 @@ const moneyHoldingPaymentStatuses = new Set<AdminPaymentStatus>(['Paid', 'Partia
  * </p>
  *
  * <p>
- * The status is still checked alongside the amount. <code>refundableAmountCents</code> is only
- * "charged less refunded" and is not itself told whether the charge ever went through, so an
- * expired checkout that took nothing would otherwise read as money owed — the same bug pointing the
- * other way.
+ * Pending refunds reserve the available balance but the customer has not yet been
+ * reimbursed. Keep a closed order visible until those refunds settle.
  * </p>
  *
  * <p>
@@ -72,7 +70,7 @@ const moneyHoldingPaymentStatuses = new Set<AdminPaymentStatus>(['Paid', 'Partia
 function holdsCustomerMoney(order: AdminOrder) {
   const payment = order.latestPayment
   if (payment) {
-    return moneyHoldingPaymentStatuses.has(payment.status) && payment.refundableAmountCents > 0
+    return moneyHoldingPaymentStatuses.has(payment.status) && (payment.refundableAmountCents > 0 || !!payment.hasPendingRefund)
   }
 
   // No payment on the card to read, so the summary is the only thing that knows.
@@ -141,6 +139,7 @@ export function getStaffPaymentMessage(order: AdminOrder) {
         ? 'Payment was fully refunded. Reject this order before fulfillment.'
         : 'Payment was fully refunded. Cancel this order before fulfillment.'
     case 'unsettledClosure':
+      if (order.latestPayment?.hasPendingRefund) return 'Refund processing. Wait for confirmation before taking further action.'
       // Says what is true and what to do about it. The order is finished either way; the money is
       // the open question, and nothing else on this card raises it.
       return order.status === 'Rejected'

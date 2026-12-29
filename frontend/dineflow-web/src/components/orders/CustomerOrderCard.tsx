@@ -135,6 +135,9 @@ export function CustomerOrderCard({ order, scope, paymentAction, children }: {
             <span>Payment deadline <time dateTime={new Date(paymentDeadline).toISOString()}>{dateTime.format(paymentDeadline)}</time></span>
           </p>
         )}
+        {order.refundBalance?.hasPendingRefund && !order.refundRequests.some(request => request.status === 'Processing') && (
+          <p className="my-order-next" role="status">Your refund is processing.</p>
+        )}
         <OrderRefundHistory
           requests={order.refundRequests}
           refundedTotalCents={order.refundBalance?.alreadyRefundedAmountCents ?? 0}

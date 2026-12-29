@@ -116,6 +116,18 @@ public sealed class SquarePaymentIntegrationTests : IAsyncLifetime
     private Task<HttpResponseMessage> Refund(long amountCents) =>
         _admin.PostAsJsonAsync($"/api/admin/orders/{_order}/refund", new { amountCents, reason = "Staff only" });
 
+    private async Task CheckGuestBalance(long returned, long remaining, bool pending = false)
+    {
+        var orders = await Read(await _guestClient.PostAsJsonAsync("/api/order/guest", new
+        {
+            orders = new[] { new { orderId = _order, guestAccessToken = _guest } }
+        }));
+        var balance = Assert.Single(orders.EnumerateArray()).GetProperty("refundBalance");
+        Assert.Equal(returned, balance.GetProperty("alreadyRefundedAmountCents").GetInt64());
+        Assert.Equal(remaining, balance.GetProperty("refundableAmountCents").GetInt64());
+        Assert.Equal(pending, balance.GetProperty("hasPendingRefund").GetBoolean());
+    }
+
     private async Task<HttpResponseMessage> Notify(string type, string id, object payload, string seller = Seller,
         bool invalid = false, string? eventId = null)
     {
@@ -226,8 +238,10 @@ public sealed class SquarePaymentIntegrationTests : IAsyncLifetime
             Assert.DoesNotContain("cnon:", JsonSerializer.Serialize(await db.PaymentEventLogs.ToListAsync()));
         });
         await Read(await Refund(300));
+        await CheckGuestBalance(300, 700);
         Assert.Equal(HttpStatusCode.Conflict, (await Refund(701)).StatusCode);
         await Read(await Refund(700));
+        await CheckGuestBalance(1000, 0);
         await _api.UseDbAsync(async db =>
         {
             var payment = await db.Payments.Include(p => p.Refunds).SingleAsync();
@@ -297,6 +311,14 @@ public sealed class SquarePaymentIntegrationTests : IAsyncLifetime
         await Connect();
         _square.Decline = true;
         Assert.Equal(HttpStatusCode.PaymentRequired, (await Pay()).StatusCode);
+        var payments = await Read(await _admin.GetAsync("/api/payments"));
+        var failed = Assert.Single(payments.GetProperty("items").EnumerateArray());
+        Assert.Equal("Failed", failed.GetProperty("status").GetString());
+        Assert.Equal(1000, failed.GetProperty("amountCents").GetInt64());
+        Assert.Equal(0, failed.GetProperty("refundableAmountCents").GetInt64());
+        var orders = await Read(await _admin.GetAsync("/api/admin/orders"));
+        var failedOrder = Assert.Single(orders.GetProperty("items").EnumerateArray());
+        Assert.Equal(0, failedOrder.GetProperty("latestPayment").GetProperty("refundableAmountCents").GetInt64());
         _square.Decline = false;
         var prepared = await Read(await Pay(null));
         Assert.Equal("square", prepared.GetProperty("mode").GetString());
@@ -349,6 +371,8 @@ public sealed class SquarePaymentIntegrationTests : IAsyncLifetime
         Assert.Equal(HttpStatusCode.Accepted, first.StatusCode);
         var result = await Read(first);
         Assert.True(result.GetProperty("latestPayment").GetProperty("hasPendingRefund").GetBoolean());
+        Assert.Equal(750, result.GetProperty("latestPayment").GetProperty("refundableAmountCents").GetInt64());
+        await CheckGuestBalance(0, 750, pending: true);
         await Refund(250);
         Assert.Equal(1, _square.Refunds);
         var completed = new
@@ -358,6 +382,7 @@ public sealed class SquarePaymentIntegrationTests : IAsyncLifetime
         };
         Assert.Equal(HttpStatusCode.OK, (await Notify("refund.updated", _square.RefundId!, new { refund = completed })).StatusCode);
         await Notify("refund.updated", _square.RefundId!, new { refund = _square.LatestRefund });
+        await CheckGuestBalance(250, 750);
         await _api.UseDbAsync(async db =>
         {
             Assert.Equal(PaymentRefundStatus.Succeeded, (await db.PaymentRefunds.SingleAsync()).Status);

@@ -1864,6 +1864,7 @@ public class PublicCartsController(
                         MayContainAllergensSnapshot = option.MayContainAllergensSnapshot,
                         CrossContactStatementSnapshot = option.CrossContactStatementSnapshot,
                         PriceAdjustmentSnapshot = option.PriceAdjustmentSnapshot,
+                        AdjustmentTypeSnapshot = (int?)option.AdjustmentTypeSnapshot,
                         Quantity = option.Quantity
                     }).ToList()
                 })

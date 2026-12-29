@@ -180,6 +180,7 @@ public sealed class CartItemOptionResponse
     public required string OptionNameSnapshot { get; init; }
 
     public decimal PriceAdjustmentSnapshot { get; init; }
+    public int AdjustmentTypeSnapshot { get; init; }
 
     /// <summary>The modifier's own allergen declaration, so a cart shows what was added.</summary>
     public string? AllergensSnapshot { get; init; }

@@ -38,6 +38,7 @@ export type CartItemOption = {
   groupNameSnapshot: string
   optionNameSnapshot: string
   priceAdjustmentSnapshot: number
+  adjustmentTypeSnapshot?: number | null
   allergensSnapshot?: string | null
   mayContainAllergensSnapshot?: string | null
   crossContactStatementSnapshot?: string | null

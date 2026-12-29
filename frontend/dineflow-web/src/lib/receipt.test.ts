@@ -102,9 +102,19 @@ describe('buildReceiptLinePricing', () => {
     expect(pricing.modifiers).toEqual([{ label: 'Small', amount: -2 }])
   })
 
-  it('refuses to break down a line whose options do not reconcile to the charged price', () => {
-    // A "replace"-style option overrides the unit price instead of adding to it, and the order
-    // snapshot does not record which kind it was — so no breakdown can be trusted.
+  it.each([0, 7])('prints the set price with no surcharge, even for a base of %s', basePrice => {
+    const pricing = buildReceiptLinePricing({
+      quantity: 2, basePrice, unitPrice: 7.41, currency,
+      options: [{
+        groupNameSnapshot: 'Size', optionNameSnapshot: 'Regular', priceAdjustmentSnapshot: 7.41, adjustmentTypeSnapshot: 2,
+      }],
+    })
+    expect(pricing).toEqual({
+      baseAmount: null, modifiers: [], optionGroups: [{ groupName: 'Size', options: ['Regular Set $7.41'] }],
+    })
+  })
+
+  it('keeps only the option name when older prices do not reconcile', () => {
     const pricing = buildReceiptLinePricing({
       quantity: 1,
       basePrice: 19,
@@ -115,7 +125,7 @@ describe('buildReceiptLinePricing', () => {
 
     expect(pricing.baseAmount).toBeNull()
     expect(pricing.modifiers).toEqual([])
-    expect(pricing.optionGroups).toEqual([{ groupName: 'Size', options: ['Large +$30.00'] }])
+    expect(pricing.optionGroups).toEqual([{ groupName: 'Size', options: ['Large'] }])
   })
 
   it('falls back when no base price was recorded at all', () => {

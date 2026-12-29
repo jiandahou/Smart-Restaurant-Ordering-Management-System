@@ -140,6 +140,9 @@ public sealed class OrderClosureReason
 
 public class OrderRefundBalance
 {
+    /// A refund is still awaiting confirmation. New requests must wait.
+    public bool HasPendingRefund { get; set; }
+
     /// Total already refunded against this order's payment (succeeded refunds only).
     public long AlreadyRefundedAmountCents { get; set; }
 
@@ -226,6 +229,7 @@ public class OrderItemOptionResponse
     public string OptionNameSnapshot { get; set; } = string.Empty;
 
     public decimal PriceAdjustmentSnapshot { get; set; }
+    public int? AdjustmentTypeSnapshot { get; set; }
 
     /// <summary>
     /// What this extra contributed to the line, and how much of that is still refundable.

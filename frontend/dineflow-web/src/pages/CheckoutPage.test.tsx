@@ -66,6 +66,27 @@ function renderCheckout(state = navigationState) {
 }
 
 describe('embedded checkout', () => {
+  it('labels a fixed size price consistently with the amount to pay', () => {
+    renderCheckout({
+      ...navigationState,
+      onlinePaymentProvider: 'Square',
+      order: {
+        ...navigationState.order, totalAmount: 7.41, paymentStatus: 'Unpaid',
+        orderItems: [{
+          id: 'line-1', orderId: 'order-1', menuItemId: 'drink', itemNameSnapshot: 'Mango Lassi',
+          quantity: 1, unitPrice: 7.41, totalPrice: 7.41, note: null,
+          createdAt: navigationState.order.createdAt, updatedAt: null,
+          selectedOptions: [{
+            menuItemOptionId: 'size', groupNameSnapshot: 'Size', optionNameSnapshot: 'Regular',
+            priceAdjustmentSnapshot: 7.41, adjustmentTypeSnapshot: 2, quantity: 1,
+          }],
+        }],
+      },
+    })
+    expect(screen.getByText('Size: Regular (Set A$7.41)')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Pay A$7.41' })).toBeInTheDocument()
+  })
+
   const form = {
     applicationId: 'sandbox-app', locationId: 'sydney', sandbox: true,
     amountCents: 2500, currency: 'AUD', countryCode: 'AU',

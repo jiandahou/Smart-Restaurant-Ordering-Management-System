@@ -80,6 +80,7 @@ export function buildCheckoutViewFromOrder(order: CustomerOrder): CheckoutViewFr
           groupNameSnapshot: option.groupNameSnapshot,
           optionNameSnapshot: option.optionNameSnapshot,
           priceAdjustmentSnapshot: option.priceAdjustmentSnapshot,
+          adjustmentTypeSnapshot: option.adjustmentTypeSnapshot,
           quantity: option.quantity ?? 1,
         })),
         createdAt: order.createdAt,

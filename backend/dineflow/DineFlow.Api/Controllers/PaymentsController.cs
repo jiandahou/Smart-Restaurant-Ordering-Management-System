@@ -1439,7 +1439,7 @@ public class PaymentsController : ControllerBase
             RequestedAmountCents = request.RequestedAmountCents,
             OriginalPaymentAmountCents = originalPaymentAmount,
             AlreadyRefundedAmountCents = succeededRefundAmount,
-            RefundableAmountCents = Math.Max(0, originalPaymentAmount - succeededRefundAmount),
+            RefundableAmountCents = PaymentStatePolicy.RefundableAmountCents(request.Payment),
             PreviousRefundCount = request.Payment?.Refunds.Count ?? 0,
             Provider = request.Payment?.Provider,
             ProviderPaymentIntentId = request.Payment?.ProviderPaymentIntentId,
@@ -1835,7 +1835,7 @@ public class PaymentsController : ControllerBase
             FailureReason = payment.FailureReason,
             RefundCount = payment.Refunds.Count,
             RefundedAmountCents = GetSucceededRefundedAmount(payment),
-            RefundableAmountCents = Math.Max(0, payment.AmountCents - GetSucceededRefundedAmount(payment)),
+            RefundableAmountCents = PaymentStatePolicy.RefundableAmountCents(payment),
             HasPendingRefund = payment.Refunds.Any(refund => refund.Status == PaymentRefundStatus.Pending),
             Refunds = payment.Refunds
                 .OrderByDescending(refund => refund.CreatedAt)

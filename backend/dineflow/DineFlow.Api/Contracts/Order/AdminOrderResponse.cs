@@ -143,6 +143,7 @@ public sealed class AdminOrderItemOptionResponse
     public string OptionNameSnapshot { get; set; } = string.Empty;
 
     public decimal PriceAdjustmentSnapshot { get; set; }
+    public int? AdjustmentTypeSnapshot { get; set; }
 
     /// <summary>
     /// The modifier's allergen declaration as it read when the order was placed. Carried into the

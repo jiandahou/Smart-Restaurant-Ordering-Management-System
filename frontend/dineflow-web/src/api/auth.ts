@@ -835,6 +835,7 @@ export type AdminOrderItemOption = {
   groupNameSnapshot: string
   optionNameSnapshot: string
   priceAdjustmentSnapshot: number
+  adjustmentTypeSnapshot?: number | null
   allergensSnapshot?: string | null
   mayContainAllergensSnapshot?: string | null
   crossContactStatementSnapshot?: string | null
@@ -1132,6 +1133,7 @@ export type CustomerOrderItemOption = {
   groupNameSnapshot: string
   optionNameSnapshot: string
   priceAdjustmentSnapshot: number
+  adjustmentTypeSnapshot?: number | null
   /** What this extra added to the line, with both quantities already applied. */
   contributionCents: number
   refundedAmountCents: number
@@ -1199,6 +1201,7 @@ export type CustomerOrder = {
 }
 
 export type OrderRefundBalance = {
+  hasPendingRefund?: boolean
   alreadyRefundedAmountCents: number
   refundableAmountCents: number
   unattributedRefundedAmountCents: number

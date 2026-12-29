@@ -484,6 +484,7 @@ export function usePaymentActions(
 
   return {
     renderPaymentAction, renderRefundRequestActions, dialogs,
+    dialogOpen: !!(checkout || pendingRefundOrder || approvingRefundRequest || rejectingRefundRequest),
     syncingPaymentId, resendingReceiptPaymentId, syncPayment, resendReceipt, transactionBusy,
   }
 }

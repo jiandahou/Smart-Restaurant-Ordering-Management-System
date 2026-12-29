@@ -1200,9 +1200,6 @@ public class AdminOrdersController : ControllerBase
             .ThenByDescending(payment => payment.Id)
             .FirstOrDefault();
         var latestRefundedAmountCents = latestPayment is null ? 0 : GetSucceededRefundedAmount(latestPayment);
-        var latestRefundableAmountCents = latestPayment is null
-            ? 0
-            : Math.Max(0, latestPayment.AmountCents - latestRefundedAmountCents);
         var orderedItems = order.OrderItems
             .OrderBy(item => item.CreatedAt)
             .ThenBy(item => item.Id)
@@ -1280,7 +1277,7 @@ public class AdminOrdersController : ControllerBase
                     FailureReason = latestPayment.FailureReason,
                     RefundCount = latestPayment.Refunds.Count,
                     RefundedAmountCents = latestRefundedAmountCents,
-                    RefundableAmountCents = latestRefundableAmountCents,
+                    RefundableAmountCents = PaymentStatePolicy.RefundableAmountCents(latestPayment),
                     HasPendingRefund = latestPayment.Refunds.Any(refund => refund.Status == PaymentRefundStatus.Pending),
                     Refunds = latestPayment.Refunds
                         .OrderByDescending(refund => refund.CreatedAt)
@@ -1337,6 +1334,7 @@ public class AdminOrdersController : ControllerBase
                             MayContainAllergensSnapshot = option.MayContainAllergensSnapshot,
                             CrossContactStatementSnapshot = option.CrossContactStatementSnapshot,
                             PriceAdjustmentSnapshot = option.PriceAdjustmentSnapshot,
+                            AdjustmentTypeSnapshot = (int?)option.AdjustmentTypeSnapshot,
                             Quantity = option.Quantity
                         })
                         .ToList()

@@ -199,6 +199,7 @@ public sealed class CartAccessService(AppDbContext dbContext)
                         GroupNameSnapshot = option.Group.Name,
                         OptionNameSnapshot = option.Option.Name,
                         PriceAdjustmentSnapshot = option.Option.PriceAdjustment,
+                        AdjustmentTypeSnapshot = (int)option.Option.AdjustmentType,
                         // Live rather than snapshotted: a cart is still being decided, so it should
                         // show the declaration as it stands now, not as it stood when added.
                         AllergensSnapshot = option.Option.Allergens,

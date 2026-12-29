@@ -100,6 +100,26 @@ describe('Guest order access', () => {
 })
 
 describe('My orders dialogs', () => {
+  it('waits for provider confirmation before offering another refund or reporting returned money', async () => {
+    const order = {
+      ...customerOrder, status: 0, paymentMethod: 'Online', paymentStatus: 'Paid', canCancelForRefund: true,
+      refundBalance: { ...customerOrder.refundBalance, hasPendingRefund: true, refundableAmountCents: 1700 },
+    } as const
+    vi.mocked(getMyOrders).mockResolvedValueOnce([order]).mockResolvedValue([{
+      ...order, paymentStatus: 'PartiallyRefunded', canCancelForRefund: false,
+      refundBalance: { ...order.refundBalance, alreadyRefundedAmountCents: 500, hasPendingRefund: false },
+    }])
+    render(<MemoryRouter><MyOrdersPage /></MemoryRouter>)
+    const card = within(await screen.findByRole('article'))
+    expect(card.getByText('Your refund is processing.')).toBeVisible()
+    expect(card.queryByRole('button', { name: /refund/i })).not.toBeInTheDocument()
+    expect(card.queryByText('Refunded to you')).not.toBeInTheDocument()
+    fireEvent(document, new Event('visibilitychange'))
+    expect(await card.findByText('Refunded to you')).toBeVisible()
+    expect(card.getByRole('button', { name: 'Request refund' })).toBeEnabled()
+    expect(card.queryByText('Your refund is processing.')).not.toBeInTheDocument()
+  })
+
   it.each(['PayAtCounterAllowed', 'PrepayRequired'] as const)(
     'only offers an available route when online payment is off and the policy is %s',
     async (restaurantPaymentPolicy) => {

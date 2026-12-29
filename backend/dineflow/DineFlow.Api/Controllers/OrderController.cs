@@ -764,8 +764,7 @@ public class OrderController : ControllerBase
             return Conflict(new { message = "A refund is already pending for this payment." });
         }
 
-        var refundedAmountCents = GetSucceededRefundedAmount(payment);
-        var refundableAmountCents = payment.AmountCents - refundedAmountCents;
+        var refundableAmountCents = PaymentStatePolicy.RefundableAmountCents(payment);
         if (refundableAmountCents <= 0)
         {
             return Conflict(new { message = "This payment has already been fully refunded." });
@@ -1308,6 +1307,7 @@ public class OrderController : ControllerBase
                         MayContainAllergensSnapshot = option.MayContainAllergensSnapshot,
                         CrossContactStatementSnapshot = option.CrossContactStatementSnapshot,
                         PriceAdjustmentSnapshot = option.PriceAdjustmentSnapshot,
+                        AdjustmentTypeSnapshot = (int?)option.AdjustmentTypeSnapshot,
                         Quantity = option.Quantity
                     })
                     .ToList()
@@ -1397,19 +1397,17 @@ public class OrderController : ControllerBase
     private static OrderRefundBalance BuildRefundBalance(Order order)
     {
         var payment = FindRefundablePayment(order);
-        if (payment is null)
-        {
-            return new OrderRefundBalance();
-        }
-
-        var refunded = GetSucceededRefundedAmount(payment);
+        // A fully refunded payment is no longer eligible for another request,
+        // but its settled refunds still belong on the customer's receipt.
+        var refunded = order.Payments.Sum(GetSucceededRefundedAmount);
         var attributed = RefundRequestItemPolicy.EnumerateAttributedRefundAllocations(order)
             .Sum(allocation => allocation.AmountCents);
 
         return new OrderRefundBalance
         {
             AlreadyRefundedAmountCents = refunded,
-            RefundableAmountCents = Math.Max(0, payment.AmountCents - refunded),
+            HasPendingRefund = payment?.Refunds.Any(refund => refund.Status == PaymentRefundStatus.Pending) == true,
+            RefundableAmountCents = PaymentStatePolicy.RefundableAmountCents(payment),
             UnattributedRefundedAmountCents = Math.Max(0, refunded - attributed)
         };
     }

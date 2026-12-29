@@ -120,7 +120,7 @@ import {
 } from '@/components/ui/tooltip'
 import { getStoredGuestOrders } from '@/lib/guestOrders'
 import { mergeMenuStock } from '@/lib/menuStockMerge'
-import { applyOptionAdjustment, describeOptionAdjustment } from '@/lib/menuOptionPricing'
+import { applyOptionAdjustment, describeOptionAdjustment, describeSnapshotAdjustment, optionAdjustment } from '@/lib/menuOptionPricing'
 import {
   describeStock,
   optionPerItemLimit,
@@ -3459,7 +3459,8 @@ function CartSummaryLine({
 }) {
   const itemUnavailable = !item.isAvailable || item.isSoldOut
   const unavailableLabel = getMenuItemUnavailableLabel(item)
-  const basePrice = getCartItemBasePrice(item)
+  const hasSetPrice = item.selectedOptions.some(option => option.adjustmentTypeSnapshot === optionAdjustment.replace)
+  const displayedPrice = hasSetPrice ? item.unitPrice : getCartItemBasePrice(item)
 
   return (
     <div className="rounded-2xl border bg-card p-3 shadow-sm">
@@ -3475,7 +3476,7 @@ function CartSummaryLine({
             {unavailableLabel && <span className="dish-closed">{unavailableLabel}</span>}
           </div>
           <p className="text-sm font-medium text-muted-foreground">
-            {item.quantity} x {currencyFormatter.format(basePrice)}
+            {item.quantity} x {currencyFormatter.format(displayedPrice)}{hasSetPrice && ' incl. options'}
           </p>
           {item.selectedOptions.length > 0 ? (
             <div className="mt-2 flex min-w-0 flex-wrap gap-1.5" aria-label="Selected options">
@@ -3575,7 +3576,7 @@ function CartSummaryLine({
                           : 'text-amber-800',
                       )}
                     >
-                      {formatCartOptionPriceAdjustment(cartOption, currencyFormatter)}
+                      {describeSnapshotAdjustment(cartOption, currencyFormatter)}
                     </span>
                     {canRemoveOption && optionDefinition ? (
                       <Button
@@ -3826,21 +3827,6 @@ function getCartItemBasePrice(item: CartItem) {
   }, 0)
 
   return Math.max(0, item.unitPrice - optionAdjustmentTotal)
-}
-
-function formatCartOptionPriceAdjustment(
-  option: CartItem['selectedOptions'][number],
-  currencyFormatter: Intl.NumberFormat,
-) {
-  const amount = option.priceAdjustmentSnapshot * (option.quantity ?? 1)
-
-  if (amount === 0) {
-    return 'Included'
-  }
-
-  return amount > 0
-    ? `+${currencyFormatter.format(amount)}`
-    : currencyFormatter.format(amount)
 }
 
 type PriceTextVariant = 'menu' | 'cart' | 'detail' | 'total' | 'bar'
