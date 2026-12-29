@@ -1,7 +1,9 @@
+import { useState } from 'react'
 import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { toast } from 'sonner'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import type { RestaurantPaymentSettings } from '@/api/auth'
+import type { OnlinePaymentProvider, RestaurantPaymentSettings } from '@/api/auth'
 import { PaymentProviderSettings } from './PaymentProviderSettings'
 
 const api = vi.hoisted(() => ({
@@ -10,6 +12,7 @@ const api = vi.hoisted(() => ({
 }))
 
 vi.mock('@/api/auth', () => api)
+vi.mock('sonner', () => ({ toast: { error: vi.fn(), success: vi.fn() } }))
 
 const stripe: RestaurantPaymentSettings = {
   restaurantId: 'venue', restaurantName: 'The Kitchen', currency: 'AUD',
@@ -27,19 +30,48 @@ const square: RestaurantPaymentSettings = {
   squareChargesEnabled: true,
 }
 
-function show(settings: RestaurantPaymentSettings, afterSquareConnect = false, canChoose = true) {
+function show(settings: RestaurantPaymentSettings, squareTab = false, canChoose = true) {
   const onUpdate = vi.fn().mockResolvedValue(undefined)
-  render(
-    <PaymentProviderSettings settings={settings} afterSquareConnect={afterSquareConnect} canChoose={canChoose}
+  function Settings() {
+    const [provider, setProvider] = useState<OnlinePaymentProvider | undefined>(squareTab ? 'Square' : undefined)
+    return <PaymentProviderSettings settings={settings} setupProvider={provider} onSetupChange={setProvider} canChoose={canChoose}
       onUpdate={onUpdate} disabled={false} runAction={(_name, work) => work()}>
       <span>Stripe Connect</span>
-    </PaymentProviderSettings>,
-  )
+    </PaymentProviderSettings>
+  }
+  render(<Settings />)
   return onUpdate
 }
 
 describe('venue payment provider settings', () => {
   afterEach(() => vi.resetAllMocks())
+
+  it('explains the sandbox seller session before starting a connection and offers a separate console tab', async () => {
+    show({ ...stripe, squareConnected: false })
+    expect(screen.queryByRole('link', { name: 'Square Developer Console' })).toBeNull()
+    await userEvent.click(screen.getByRole('tab', { name: 'Square' }))
+    const link = screen.getByRole('link', { name: 'Square Developer Console' })
+    expect(link).toHaveAttribute('href', 'https://developer.squareup.com/apps')
+    expect(link).toHaveAttribute('target', '_blank')
+    expect(link).toHaveAttribute('rel', 'noopener noreferrer')
+    expect(screen.getByText('Sandbox test accounts')).toBeVisible()
+    expect(screen.getByText('Square Dashboard')).toBeVisible()
+    expect(screen.getByText(/blank page/)).toBeVisible()
+    expect(api.createSquareConnectLink).not.toHaveBeenCalled()
+    expect(api.selectPaymentProvider).not.toHaveBeenCalled()
+    api.createSquareConnectLink.mockResolvedValue({ url: '' })
+    await userEvent.click(screen.getByRole('button', { name: 'Connect Square' }))
+    expect(api.createSquareConnectLink).toHaveBeenCalledWith('venue')
+    expect(toast.error).toHaveBeenCalledWith('Could not update payments', {
+      description: expect.stringContaining('connection link'),
+    })
+  })
+
+  it('keeps sandbox instructions out of production setup', () => {
+    show({ ...stripe, squareEnvironment: 'Production', squareConnected: false }, true)
+    expect(screen.queryByRole('link', { name: 'Square Developer Console' })).toBeNull()
+    expect(screen.getByRole('button', { name: 'Connect Square' })).toBeEnabled()
+  })
 
   it('does not switch the active processor on tab navigation or after OAuth', async () => {
     api.getSquareLocations.mockResolvedValue([{ id: 'syd', name: 'Sydney' }])
@@ -74,6 +106,7 @@ describe('venue payment provider settings', () => {
     show({ ...stripe, squareConnected: false, squareConfigured: false })
     await userEvent.click(screen.getByRole('tab', { name: 'Square' }))
     expect(screen.getByText(/platform needs to enable Square/)).toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: 'Square Developer Console' })).toBeNull()
     expect(screen.queryByRole('button', { name: 'Connect Square' })).not.toBeInTheDocument()
     expect(screen.getByText('Stripe active')).toBeInTheDocument()
     expect(api.getSquareLocations).not.toHaveBeenCalled()
@@ -82,6 +115,7 @@ describe('venue payment provider settings', () => {
   it('prevents selecting a US dollar venue', async () => {
     show({ ...stripe, squareConnected: false, currency: 'USD', squareSupported: false }, true)
     expect(screen.getByText(/Australian restaurants charging AUD/)).toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: 'Square Developer Console' })).toBeNull()
     expect(screen.queryByRole('button', { name: 'Connect Square' })).not.toBeInTheDocument()
   })
 
@@ -112,6 +146,7 @@ describe('venue payment provider settings', () => {
   it('lets a non-owner see the active processor without access to seller credentials or switching', async () => {
     show(square, false, false)
     expect(screen.getByText('Square active')).toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: 'Square Developer Console' })).toBeNull()
     expect(screen.queryByRole('button', { name: /connect|location/i })).not.toBeInTheDocument()
     await userEvent.click(screen.getByRole('tab', { name: 'Stripe' }))
     expect(screen.queryByRole('button', { name: /Use Stripe/ })).not.toBeInTheDocument()

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { CircleCheck, ExternalLink, Info, RefreshCw, TestTube2, TriangleAlert } from 'lucide-react'
 import { toast } from 'sonner'
-import { createRestaurantPlatformFeeCheckout, createRestaurantStripeConnectLink, getPaymentEnvironment, getRestaurantPaymentSettings, refreshRestaurantStripeStatus, runRestaurantStripeDiagnostics, updateRestaurantPlatformFees, type Restaurant, type StripeConnectDiagnostic, type RestaurantPaymentSettings } from '@/api/auth'
+import { createRestaurantPlatformFeeCheckout, createRestaurantStripeConnectLink, getPaymentEnvironment, getRestaurantPaymentSettings, refreshRestaurantStripeStatus, runRestaurantStripeDiagnostics, updateRestaurantPlatformFees, type OnlinePaymentProvider, type Restaurant, type StripeConnectDiagnostic, type RestaurantPaymentSettings } from '@/api/auth'
 import { buildFeePreview } from '@/lib/platformFee'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -13,7 +13,8 @@ import { PaymentProviderSettings } from './PaymentProviderSettings'
 
 export function RestaurantPaymentsDialog({
   restaurant,
-  afterSquareConnect = false,
+  setupProvider,
+  onSetupChange,
   canChooseProvider,
   isPlatformOwner,
   onUpdated,
@@ -21,7 +22,8 @@ export function RestaurantPaymentsDialog({
   onOpenChange,
 }: {
   restaurant: Restaurant
-  afterSquareConnect?: boolean
+  setupProvider?: OnlinePaymentProvider
+  onSetupChange: (provider: OnlinePaymentProvider) => void
   canChooseProvider?: boolean
   isPlatformOwner: boolean
   onUpdated: () => Promise<void> | void
@@ -196,7 +198,7 @@ export function RestaurantPaymentsDialog({
           </div>
         ) : settings ? (
           <div className="restaurant-payment-stack">
-            <PaymentProviderSettings settings={settings} afterSquareConnect={afterSquareConnect}
+            <PaymentProviderSettings settings={settings} setupProvider={setupProvider} onSetupChange={onSetupChange}
               canChoose={canChooseProvider ?? isPlatformOwner}
               disabled={loading || workingAction !== null} runAction={runAction} onUpdate={async next => {
                 setSettings(next)

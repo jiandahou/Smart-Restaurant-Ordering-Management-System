@@ -72,7 +72,11 @@ The production Nginx config limits script sources. Check any additional CDN or r
 
 ### Acceptance and rollback
 
-Use a Square Sandbox test seller and Stripe test connected account in staging. Open the seller's Sandbox dashboard in the same browser before starting OAuth. Use provider-supplied test methods only. Automated tests use local doubles and cannot establish real account eligibility or settlement.
+Use a Square Sandbox test seller and Stripe test connected account in staging. Use provider-supplied test methods only. Automated tests use local doubles and cannot establish real account eligibility or settlement.
+
+Before connecting a Sandbox seller, open the [Square Developer Console](https://developer.squareup.com/apps) in the same browser profile as DineFlow. Under **Sandbox test accounts**, open **Square Dashboard** for the Australian test seller and leave it open. [Square requires this seller session](https://developer.squareup.com/docs/oauth-api/walkthrough) before showing the permission screen. Generating an authorisation in the console alone does not connect a DineFlow venue.
+
+If Square opens a blank page, return to **Payments → Square**, check the seller dashboard is still signed in and click **Connect Square** again. Each link expires after ten minutes and starting over replaces the previous link. After approval, check that DineFlow shows **Sandbox · Connected** before selecting the location.
 
 - Connect a seller, cancel a second connection attempt, and check that the active provider stays unchanged. Verify that a second restaurant remains on Stripe.
 - Submit one Square order from a phone. Confirm the receipt, location, fee, order status, customer history and kitchen ticket. Exercise a decline, a cancelled wallet and a repeated click.

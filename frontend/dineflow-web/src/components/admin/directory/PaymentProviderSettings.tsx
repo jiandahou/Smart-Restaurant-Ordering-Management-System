@@ -16,7 +16,8 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 
 type Props = {
   settings: RestaurantPaymentSettings
-  afterSquareConnect: boolean
+  setupProvider?: OnlinePaymentProvider
+  onSetupChange: (provider: OnlinePaymentProvider) => void
   disabled: boolean
   canChoose: boolean
   runAction: (name: string, work: () => Promise<void>) => Promise<void>
@@ -24,9 +25,9 @@ type Props = {
   children: ReactNode
 }
 
-export function PaymentProviderSettings({ settings, afterSquareConnect, disabled, canChoose, runAction, onUpdate, children }: Props) {
+export function PaymentProviderSettings({ settings, setupProvider, onSetupChange, disabled, canChoose, runAction, onUpdate, children }: Props) {
   const current = settings.onlinePaymentProvider ?? 'Stripe'
-  const [view, setView] = useState<OnlinePaymentProvider>(afterSquareConnect ? 'Square' : current)
+  const view = setupProvider ?? current
   const [locations, setLocations] = useState<SquareLocation[] | null>(null)
   const [selection, setSelection] = useState(settings.squareLocationId ?? '')
   const [lookupError, setLookupError] = useState('')
@@ -71,7 +72,7 @@ export function PaymentProviderSettings({ settings, afterSquareConnect, disabled
 
   const sameLocation = current === 'Square' && settings.squareChargesEnabled && settings.squareLocationId === selection
   return (
-    <Tabs className="gap-3" value={view} onValueChange={value => setView(value as OnlinePaymentProvider)}>
+    <Tabs className="gap-3" value={view} onValueChange={value => onSetupChange(value as OnlinePaymentProvider)}>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <strong className="text-sm font-semibold">Online payments</strong>
         <Badge variant={settings.onlinePaymentsEnabled ? 'secondary' : 'outline'}>
@@ -107,6 +108,16 @@ export function PaymentProviderSettings({ settings, afterSquareConnect, disabled
               {settings.squareEnvironment === 'Sandbox' ? 'Sandbox · ' : ''}{connected ? 'Connected' : 'Not connected'}
             </Badge>}
           </div>
+          {canChoose && settings.squareConfigured && settings.squareSupported && settings.squareEnvironment === 'Sandbox' && (
+            <p className="text-sm leading-relaxed text-muted-foreground">
+              In the{' '}
+              <a className="font-medium text-primary underline underline-offset-4" href="https://developer.squareup.com/apps"
+                target="_blank" rel="noopener noreferrer">Square Developer Console<ExternalLink className="ml-1 inline size-3" aria-hidden /></a>,
+              choose <strong>Sandbox test accounts</strong> and open <strong>Square Dashboard</strong> for your test seller.
+              Keep it open in another tab of this browser while you connect.
+              If Square shows a blank page, come back here and start again with the dashboard open.
+            </p>
+          )}
           {connected && canChoose && <>
             <div className="grid min-w-0 gap-2">
               <label htmlFor="square-location" className="text-sm font-medium">Square location</label>
@@ -141,6 +152,7 @@ export function PaymentProviderSettings({ settings, afterSquareConnect, disabled
             <div className="restaurant-payment-actions">
               <Button variant={connected ? 'outline' : 'default'} disabled={disabled || !settings.squareSupported} onClick={() => act('square-connect', async () => {
                 const { url } = await createSquareConnectLink(restaurantId)
+                if (!url) throw new Error('Square did not return a connection link. Please try again.')
                 window.location.assign(url)
               })}>
                 <ExternalLink />{connected ? 'Reconnect Square' : 'Connect Square'}

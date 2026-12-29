@@ -49,6 +49,7 @@ export function AdminRestaurantsPage() {
   const selectedCalendarDate = searchParams.get('date') ?? ''
   const selectedCalendarMonth = searchParams.get('month') ?? ''
   const paymentsId = searchParams.get('payments')
+  const setup = searchParams.get('setup')
   const [modal, setModal] = useState<Modal | null>(null)
   const previousTrigger = useRef<HTMLButtonElement | null>(null)
   const [hoursDirty, setHoursDirty] = useState(false)
@@ -314,7 +315,8 @@ export function AdminRestaurantsPage() {
       </Tabs>
       {payments && <RestaurantPaymentsDialog key={payments.id} restaurant={payments} isPlatformOwner={isPlatformOwner}
         canChooseProvider={isPlatformOwner || !!user?.roles.includes('RestaurantOwner')}
-        afterSquareConnect={searchParams.get('setup') === 'Square'}
+        setupProvider={setup === 'Square' || setup === 'Stripe' ? setup : undefined}
+        onSetupChange={provider => updateUrlState({ setup: provider }, true)}
         open onOpenChange={(next) => { if (!next) close() }} onUpdated={async () => {
           await refreshRestaurantData()
           publishOperationalStatusInvalidated(payments.id)
