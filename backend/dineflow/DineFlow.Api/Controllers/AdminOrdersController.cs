@@ -618,6 +618,9 @@ public class AdminOrdersController : ControllerBase
             cancellationToken,
             requestedAmountCents: requestedAmountCents,
             itemAllocations: allocations);
+        if (result.StatusCode == StatusCodes.Status202Accepted && result.Refund != null)
+            return Accepted(MapToAdminResponse(order));
+
         if (!result.IsSuccess)
         {
             return StatusCode(result.StatusCode, new
@@ -891,7 +894,7 @@ public class AdminOrdersController : ControllerBase
     /// Gives back what a customer paid for an order the restaurant has turned away.
     /// </summary>
     /// <returns>
-    /// A description of the failure for staff to act on, or null when there was nothing to refund
+    /// A pending or failed refund for staff to follow up, or null when there was nothing to refund
     /// or the refund succeeded.
     /// </returns>
     private async Task<object?> RefundTurnedAwayOrderAsync(
@@ -942,6 +945,17 @@ public class AdminOrdersController : ControllerBase
         {
             await _dbContext.SaveChangesAsync(cancellationToken);
             return null;
+        }
+
+        if (result.Refund?.Status == PaymentRefundStatus.Pending)
+        {
+            return new
+            {
+                failed = false,
+                pending = true,
+                amountCents = owed.Value,
+                message = $"Refund awaiting confirmation from {result.Refund.Provider}. Check Payments before retrying."
+            };
         }
 
         _reportLogWriter.AddAudit(
@@ -1251,6 +1265,7 @@ public class AdminOrdersController : ControllerBase
                     StripeAccountId = latestPayment.StripeAccountId,
                     PlatformFeeAmountCents = latestPayment.PlatformFeeAmountCents,
                     StripeFeeAmountCents = latestPayment.StripeFeeAmountCents,
+                    SquareFeeAmountCents = latestPayment.SquareFeeAmountCents,
                     NetAmountCents = latestPayment.NetAmountCents,
                     ProviderReceiptUrl = latestPayment.ProviderReceiptUrl,
                     ReceiptEmail = latestPayment.ReceiptEmail,

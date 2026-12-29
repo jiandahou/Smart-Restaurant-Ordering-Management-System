@@ -52,6 +52,8 @@ export function AdminPaymentsPage() {
         <div className="ledger-title">
           <h1>Payments</h1>
           <span data-mode={mode}>Stripe {mode}</span>
+          {environment?.squareMode && environment.squareMode !== 'Unconfigured' &&
+            <span data-mode={environment.squareMode}>Square {environment.squareMode}</span>}
         </div>
         <div className="workspace-heading-actions">
           <Button variant="outline" disabled={exporting || disabled || actions.transactionBusy} onClick={() => void exportCsv()}>

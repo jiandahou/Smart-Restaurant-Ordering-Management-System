@@ -19,7 +19,7 @@ export async function exportPayments(query: PaymentQuery) {
     const rows = await fetchAllExportRows((exportPage) => getAdminOrders({ ...input.params, page: exportPage, pageSize: 100 }))
     downloadCsv(
       `dineflow-payment-orders-${exportDate}.csv`,
-      ['Order', 'Restaurant', 'Customer', 'Order status', 'Payment status', 'Method', 'Amount', 'Currency', 'Created', 'Payment intent', 'Checkout session'],
+      ['Order', 'Restaurant', 'Customer', 'Order status', 'Payment status', 'Method', 'Amount', 'Currency', 'Created', 'Payment reference', 'Checkout session', 'Provider'],
       rows.map((order) => [
         order.orderNumber,
         order.restaurantName,
@@ -32,13 +32,14 @@ export async function exportPayments(query: PaymentQuery) {
         order.createdAt,
         order.latestPayment?.providerPaymentIntentId,
         order.latestPayment?.providerCheckoutSessionId,
+        order.latestPayment?.provider,
       ]),
     )
   } else if (input.view === 'requests') {
     const rows = await fetchAllExportRows((exportPage) => getAdminRefundRequests({ ...input.params, page: exportPage, pageSize: 100 }))
     downloadCsv(
       `dineflow-refund-requests-${exportDate}.csv`,
-      ['Request', 'Order', 'Restaurant', 'Customer', 'Status', 'Requested amount', 'Original payment', 'Already refunded', 'Refundable balance', 'Currency', 'Reason', 'Admin note', 'Created', 'Reviewed', 'Payment intent'],
+      ['Request', 'Order', 'Restaurant', 'Customer', 'Status', 'Requested amount', 'Original payment', 'Already refunded', 'Refundable balance', 'Currency', 'Reason', 'Admin note', 'Created', 'Reviewed', 'Payment reference', 'Provider'],
       rows.map((request) => [
         request.id,
         request.orderNumber,
@@ -55,13 +56,14 @@ export async function exportPayments(query: PaymentQuery) {
         request.createdAt,
         request.reviewedAt,
         request.providerPaymentIntentId,
+        request.provider,
       ]),
     )
   } else {
     const rows = await fetchAllExportRows((exportPage) => getAdminRefunds({ ...input.params, page: exportPage, pageSize: 100 }))
     downloadCsv(
       `dineflow-refund-history-${exportDate}.csv`,
-      ['Refund', 'Payment intent', 'Order', 'Restaurant', 'Customer', 'Status', 'Amount', 'Currency', 'Reason', 'Failure reason', 'Created', 'Updated'],
+      ['Refund', 'Payment reference', 'Order', 'Restaurant', 'Customer', 'Status', 'Amount', 'Currency', 'Reason', 'Failure reason', 'Created', 'Updated', 'Provider'],
       rows.map((refund) => [
         refund.providerRefundId || refund.id,
         refund.providerPaymentIntentId,
@@ -75,6 +77,7 @@ export async function exportPayments(query: PaymentQuery) {
         refund.failureReason,
         refund.createdAt,
         refund.refundedAt || refund.failedAt || refund.updatedAt,
+        refund.provider,
       ]),
     )
   }

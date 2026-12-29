@@ -27,6 +27,8 @@ public class OrderResponse
     /// </summary>
     public string RestaurantPaymentPolicy { get; set; } = string.Empty;
 
+    public string? RestaurantOnlinePaymentProvider { get; set; }
+
     public bool RestaurantOnlinePaymentsEnabled { get; set; }
 
     public string? RestaurantAddress { get; set; }

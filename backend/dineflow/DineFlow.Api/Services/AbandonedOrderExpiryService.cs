@@ -59,11 +59,6 @@ public sealed class AbandonedOrderExpiryService(
             var cutoff = now - AbandonedOrderPolicy.ExpiresAfter;
 
             var candidates = await dbContext.Orders
-                .Include(order => order.OrderItems)
-                    // The modifiers have to come with the items: releasing stock reads them, and
-                    // without them it quietly releases nothing at all.
-                    .ThenInclude(item => item.SelectedOptions)
-                .Include(order => order.Payments)
                 .Where(order =>
                     order.Status == OrderStatus.Pending &&
                     order.CreatedAt <= cutoff &&
@@ -81,27 +76,24 @@ public sealed class AbandonedOrderExpiryService(
                      // portions stayed gone for the whole of it. Whether anyone is still paying is
                      // now asked of Stripe rather than assumed, below.
                      order.PaymentStatus == PaymentStatus.Pending))
+                .Where(order => !order.Payments.Any(payment =>
+                    payment.Status == PaymentStatus.Paid ||
+                    (payment.Provider == PaymentProviders.Square && payment.Status == PaymentStatus.Pending)))
                 .OrderBy(order => order.CreatedAt)
+                .Select(order => order.Id)
                 .Take(BatchSize)
                 .ToListAsync(cancellationToken);
 
-            foreach (var order in candidates)
+            foreach (var orderId in candidates)
             {
                 if (cancellationToken.IsCancellationRequested)
                 {
                     break;
                 }
 
-                // Money already taken is the one state no sweep may touch, whatever the order says
-                // about itself. Everything else — including a live checkout session — is settled
-                // with Stripe inside the transaction below, where a session that turns out to have
-                // been paid can still call the whole thing off.
-                if (order.Payments.Any(payment => payment.Status == PaymentStatus.Paid))
-                {
-                    continue;
-                }
-
-                if (await ExpireOrderAsync(dbContext, stockLedger, checkoutSessionExpiry, order, now, cancellationToken))
+                // Never carry a rolled-back order or stock adjustment into the next transaction.
+                dbContext.ChangeTracker.Clear();
+                if (await ExpireOrderAsync(dbContext, stockLedger, checkoutSessionExpiry, orderId, now, cancellationToken))
                 {
                     expired++;
                 }
@@ -119,7 +111,7 @@ public sealed class AbandonedOrderExpiryService(
         AppDbContext dbContext,
         OrderStockLedger stockLedger,
         StripeCheckoutSessionExpiry checkoutSessionExpiry,
-        Order order,
+        Guid orderId,
         DateTime now,
         CancellationToken cancellationToken)
     {
@@ -129,6 +121,21 @@ public sealed class AbandonedOrderExpiryService(
 
         try
         {
+            // A diner may have submitted a token after the batch was selected. Acquire the
+            // same lock as checkout, then read payment rows in a new statement so PostgreSQL
+            // sees any reservation committed while this transaction was waiting for the lock.
+            var order = await dbContext.OrderForPayment(orderId).SingleOrDefaultAsync(cancellationToken);
+            if (order == null || order.Status != OrderStatus.Pending ||
+                !AbandonedOrderPolicy.IsGovernedBy(order.PaymentMethod) ||
+                !OrderPaymentEligibility.IsPayableOnlineStatus(order.PaymentStatus) ||
+                order.CreatedAt > now - AbandonedOrderPolicy.ExpiresAfter) return false;
+            await dbContext.Entry(order).Collection(o => o.Payments).LoadAsync(cancellationToken);
+            if (order.Payments.Any(p => p.Status is PaymentStatus.Paid or PaymentStatus.PartiallyRefunded
+                or PaymentStatus.Refunded || (p.Provider == PaymentProviders.Square && p.Status == PaymentStatus.Pending)))
+                return false;
+            await dbContext.Entry(order).Collection(o => o.OrderItems).Query()
+                .Include(i => i.SelectedOptions).LoadAsync(cancellationToken);
+
             order.Status = OrderStatus.Cancelled;
             order.PaymentStatus = PaymentStatus.Cancelled;
             order.UpdatedAt = now;
@@ -208,8 +215,8 @@ public sealed class AbandonedOrderExpiryService(
             await transaction.RollbackAsync(cancellationToken);
             logger.LogError(
                 exception,
-                "Could not release abandoned unpaid order {OrderNumber}.",
-                order.OrderNumber);
+                "Could not release abandoned unpaid order {OrderId}.",
+                orderId);
             return false;
         }
     }

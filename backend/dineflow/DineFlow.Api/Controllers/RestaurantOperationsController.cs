@@ -1,5 +1,7 @@
 using System.Security.Claims;
 using DineFlow.Api.Authorization;
+using DineFlow.Api.Options;
+using Microsoft.Extensions.Options;
 using DineFlow.Api.Contracts.Restaurant;
 using DineFlow.Api.Services;
 using DineFlow.Application.Authorization;
@@ -21,6 +23,7 @@ public class RestaurantOperationsController(
     UserManager<ApplicationUser> userManager,
     RestaurantOperatingHoursService restaurantOperatingHoursService,
     PlatformBillingPresenter billingPresenter,
+    IOptions<SquareOptions> squareOptions,
     ReportLogWriter reportLogWriter) : ControllerBase
 {
     /// <summary>
@@ -220,7 +223,7 @@ public class RestaurantOperationsController(
         (await RefundsOwedQuery.ByRestaurantAsync(dbContext, [restaurantId], cancellationToken))
             .GetValueOrDefault(restaurantId, RefundsOwedQuery.RefundsOwed.None);
 
-    private static RestaurantOperationsResponse MapToResponse(
+    private RestaurantOperationsResponse MapToResponse(
         DineFlow.Infrastructure.Restaurant.Restaurant restaurant,
         (int Count, DateTime? OldestCreatedAt) pendingRefunds,
         RefundsOwedQuery.RefundsOwed refundsOwed,
@@ -241,7 +244,7 @@ public class RestaurantOperationsController(
             : restaurant.StripeChargesEnabled && restaurant.StripePayoutsEnabled
                 ? "Ready"
                 : restaurant.StripeDetailsSubmitted ? "Restricted" : "OnboardingIncomplete",
-        OnlinePaymentsEnabled = restaurant.StripeChargesEnabled &&
-            !string.IsNullOrWhiteSpace(restaurant.StripeAccountId)
+        OnlinePaymentProvider = restaurant.OnlinePaymentProvider,
+        OnlinePaymentsEnabled = squareOptions.Value.AllowsOnlinePayment(restaurant)
     };
 }

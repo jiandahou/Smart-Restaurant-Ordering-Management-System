@@ -1,5 +1,7 @@
 using DineFlow.Api.Contracts.Ordering;
 using DineFlow.Api.Services;
+using DineFlow.Api.Options;
+using Microsoft.Extensions.Options;
 using DineFlow.Infrastructure.Orders;
 using DineFlow.Infrastructure.Persistence;
 using Microsoft.AspNetCore.Authorization;
@@ -13,6 +15,7 @@ namespace DineFlow.Api.Controllers;
 [Route("api/public/ordering")]
 public class PublicOrderingController(
     AppDbContext dbContext,
+    IOptions<SquareOptions> squareOptions,
     RestaurantOperatingHoursService restaurantOperatingHoursService) : ControllerBase
 {
     [HttpGet("restaurants/{restaurantId:guid}")]
@@ -99,8 +102,8 @@ public class PublicOrderingController(
             Timezone = restaurant.Timezone,
             Currency = restaurant.Currency,
             PaymentPolicy = restaurant.PaymentPolicy.ToString(),
-            OnlinePaymentsEnabled = !string.IsNullOrWhiteSpace(restaurant.StripeAccountId) &&
-                restaurant.StripeChargesEnabled,
+            OnlinePaymentProvider = restaurant.OnlinePaymentProvider,
+            OnlinePaymentsEnabled = squareOptions.Value.AllowsOnlinePayment(restaurant),
             AcceptingOrders = availability.AcceptingOrders,
             OpeningHoursJson = restaurant.OpeningHoursJson,
             SpecialOpeningDaysJson = restaurant.SpecialOpeningDaysJson,

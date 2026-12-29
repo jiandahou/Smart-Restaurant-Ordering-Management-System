@@ -106,6 +106,15 @@ services:
       PASSKEY_SERVER_DOMAIN: ${PASSKEY_SERVER_DOMAIN:-localhost}
       PASSKEY_SERVER_NAME: ${PASSKEY_SERVER_NAME:-DineFlow}
       PASSKEY_ORIGINS: ${PASSKEY_ORIGINS:-http://localhost:5173}
+      # Optional Square seller connections for customer orders
+      Square__Environment: ${SQUARE_ENVIRONMENT:-Sandbox}
+      Square__ApplicationId: ${SQUARE_APPLICATION_ID:-}
+      Square__ApplicationSecret: ${SQUARE_APPLICATION_SECRET:-}
+      Square__TokenEncryptionKey: ${SQUARE_TOKEN_ENCRYPTION_KEY:-}
+      Square__RedirectUrl: ${SQUARE_REDIRECT_URL:-}
+      Square__WebhookUrl: ${SQUARE_WEBHOOK_URL:-}
+      Square__WebhookSignatureKey: ${SQUARE_WEBHOOK_SIGNATURE_KEY:-}
+
       Stripe__SecretKey: ${STRIPE_SECRET_KEY:-}
       Stripe__PublishableKey: ${STRIPE_PUBLISHABLE_KEY:-}
       Stripe__WebhookSecret: ${STRIPE_WEBHOOK_SECRET:-}

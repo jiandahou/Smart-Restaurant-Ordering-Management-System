@@ -1,6 +1,6 @@
 export const LEGAL_VERSIONS = {
-  customerTerms: '2026-08-08',
-  privacyPolicy: '2026-08-08',
+  customerTerms: '2026-12-27',
+  privacyPolicy: '2026-12-27',
   allergenNotice: '2026-08-08',
 } as const
 

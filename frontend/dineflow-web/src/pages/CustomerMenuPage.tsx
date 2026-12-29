@@ -1747,6 +1747,7 @@ function buildCheckoutNavigation(
     customerSurchargeNotice: context.restaurant.customerSurchargeNotice,
     tableNumber: context.table?.tableNumber ?? null,
     paymentPolicy: context.restaurant.paymentPolicy,
+    onlinePaymentProvider: context.restaurant.onlinePaymentProvider,
     onlinePaymentsEnabled: context.restaurant.onlinePaymentsEnabled,
     returnPath: qrToken
       ? `/table/${encodeURIComponent(qrToken)}`

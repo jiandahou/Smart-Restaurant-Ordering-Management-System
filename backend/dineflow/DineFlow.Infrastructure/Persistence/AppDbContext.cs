@@ -38,6 +38,8 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : IdentityDbCo
     public DbSet<PaymentRefundItem> PaymentRefundItems => Set<PaymentRefundItem>();
     public DbSet<PaymentRefundRequest> PaymentRefundRequests => Set<PaymentRefundRequest>();
     public DbSet<PaymentRefundRequestItem> PaymentRefundRequestItems => Set<PaymentRefundRequestItem>();
+    public DbSet<SquareConnection> SquareConnections => Set<SquareConnection>();
+    public DbSet<SquareWebhookEvent> SquareWebhookEvents => Set<SquareWebhookEvent>();
     public DbSet<StripeWebhookEvent> StripeWebhookEvents => Set<StripeWebhookEvent>();
     public DbSet<AuditLog> AuditLogs => Set<AuditLog>();
     public DbSet<OrderEventLog> OrderEventLogs => Set<OrderEventLog>();
@@ -183,6 +185,23 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : IdentityDbCo
                 .OnDelete(DeleteBehavior.Cascade);
         });
 
+        builder.Entity<SquareConnection>(entity =>
+        {
+            entity.HasKey(seller => seller.RestaurantId);
+            entity.Property(seller => seller.State).HasMaxLength(96);
+            entity.Property(seller => seller.StartedByUserId).HasMaxLength(450);
+            entity.HasIndex(seller => seller.State).IsUnique();
+            entity.HasOne<RestaurantEntity>().WithOne()
+                .HasForeignKey<SquareConnection>(seller => seller.RestaurantId)
+                .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        builder.Entity<SquareWebhookEvent>(entity =>
+        {
+            entity.HasKey(item => item.EventId);
+            entity.Property(item => item.EventId).HasMaxLength(255);
+        });
+
         builder.Entity<RestaurantEntity>(entity =>
         {
             entity.Property(restaurant => restaurant.LegalBusinessName).HasMaxLength(160);
@@ -192,6 +211,15 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : IdentityDbCo
             entity.Property(restaurant => restaurant.CustomerSurchargeNotice).HasMaxLength(300);
             entity.Property(restaurant => restaurant.ImageUrl)
                 .HasMaxLength(2048);
+
+            entity.Property(restaurant => restaurant.OnlinePaymentProvider)
+                .HasMaxLength(64).HasDefaultValue(PaymentProviders.Stripe);
+            entity.ToTable(table => table.HasCheckConstraint("CK_Restaurants_OnlinePaymentProvider",
+                "\"OnlinePaymentProvider\" IN ('Stripe', 'Square')"));
+            entity.Property(restaurant => restaurant.SquareApplicationId).HasMaxLength(128);
+            entity.Property(restaurant => restaurant.SquareMerchantId).HasMaxLength(128);
+            entity.Property(restaurant => restaurant.SquareLocationId).HasMaxLength(128);
+            entity.HasIndex(restaurant => restaurant.SquareMerchantId);
 
             entity.Property(restaurant => restaurant.StripeAccountId)
                 .HasMaxLength(255);
@@ -700,6 +728,10 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : IdentityDbCo
             entity.Property(payment => payment.DisputeReason).HasMaxLength(120);
             entity.HasIndex(payment => payment.ProviderChargeId);
             entity.Property(payment => payment.StripeAccountId).HasMaxLength(255);
+            entity.Property(payment => payment.SquareMerchantId).HasMaxLength(128);
+            entity.Property(payment => payment.SquareLocationId).HasMaxLength(128);
+            entity.HasIndex(payment => new { payment.Provider, payment.ProviderPaymentIntentId })
+                .IsUnique().HasFilter("\"Provider\" = 'Square' AND \"ProviderPaymentIntentId\" IS NOT NULL");
             entity.Property(payment => payment.CheckoutUrl).HasMaxLength(2_048);
             entity.Property(payment => payment.IdempotencyKey).HasMaxLength(255);
             entity.Property(payment => payment.Currency).HasMaxLength(8).IsRequired();

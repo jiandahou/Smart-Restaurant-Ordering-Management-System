@@ -49,22 +49,24 @@ export function PaymentSettlementPanel({
   const lastWebhook = formatTimestamp(payment.lastProviderEventCreatedAt ?? null)
   const lastSynced = formatTimestamp(payment.lastSyncedAt ?? null)
   // Treat a missing field the same as an unsynced null rather than formatting undefined into NaN.
-  const stripeFeeCents = payment.stripeFeeAmountCents ?? null
+  const provider = payment.provider
+  const square = provider === 'Square'
+  const providerFeeCents = (square ? payment.squareFeeAmountCents : payment.stripeFeeAmountCents) ?? null
   const netCents = payment.netAmountCents ?? null
   const platformFeeCents = payment.platformFeeAmountCents ?? 0
-  const paymentIntentUrl = buildStripeDashboardUrl(payment.providerPaymentIntentId, payment.stripeAccountId, isLiveMode)
-  const chargeUrl = buildStripeDashboardUrl(payment.providerChargeId, payment.stripeAccountId, isLiveMode)
-  const hasSettlement = stripeFeeCents !== null || netCents !== null
+  const paymentIntentUrl = square ? null : buildStripeDashboardUrl(payment.providerPaymentIntentId, payment.stripeAccountId, isLiveMode)
+  const chargeUrl = square ? null : buildStripeDashboardUrl(payment.providerChargeId, payment.stripeAccountId, isLiveMode)
+  const hasSettlement = providerFeeCents !== null || netCents !== null
   const isDisputed = Boolean(payment.disputeStatus)
   const evidenceDueBy = formatTimestamp(payment.disputeEvidenceDueBy ?? null)
-  const disputeUrl = buildStripeDashboardUrl(
+  const disputeUrl = square ? null : buildStripeDashboardUrl(
     payment.disputeId,
     payment.stripeAccountId,
     isLiveMode,
     'disputes',
   )
   const isStalled = payment.status === 'Pending' || payment.status === 'Failed'
-  const canSync = Boolean(payment.providerPaymentIntentId)
+  const canSync = square || Boolean(payment.providerPaymentIntentId || payment.providerCheckoutSessionId)
     && !payment.providerPaymentIntentId?.includes('_demo_')
 
   return (
@@ -83,14 +85,14 @@ export function PaymentSettlementPanel({
                 the restaurant automatically. */}
             {evidenceDueBy ? (
               <strong className="payment-settlement-deadline">
-                Respond in Stripe by {evidenceDueBy}
+                Respond in {provider} by {evidenceDueBy}
               </strong>
             ) : null}
             <span>
               Status {payment.disputeStatus}
               {payment.disputeReason ? ` · ${payment.disputeReason}` : null}
               {payment.disputedAt ? ` · opened ${formatTimestamp(payment.disputedAt)}` : null}
-              {'. Refunding now can mean losing the money twice — resolve the dispute in Stripe first.'}
+              {`. Resolve this dispute in ${provider} before issuing a refund.`}
             </span>
             {disputeUrl ? (
               <a href={disputeUrl} target="_blank" rel="noopener noreferrer">
@@ -107,8 +109,7 @@ export function PaymentSettlementPanel({
           <div>
             <strong>Payment is {payment.status.toLowerCase()}</strong>
             <span>
-              If the customer says they paid, a webhook was probably missed. Re-sync to pull the
-              real state from Stripe.
+              If the customer says they paid, re-sync with {provider} before taking another payment.
             </span>
           </div>
         </div>
@@ -119,11 +120,11 @@ export function PaymentSettlementPanel({
         <strong>{formatAmount(payment.amountCents, currency)}</strong>
         <span>Platform fee</span>
         <strong>-{formatAmount(platformFeeCents, currency)}</strong>
-        <span>Stripe fee</span>
+        <span>{provider} fee</span>
         <strong>
-          {stripeFeeCents === null
+          {providerFeeCents === null
             ? <em className="payment-settlement-unknown">Not synced</em>
-            : `-${formatAmount(stripeFeeCents, currency)}`}
+            : `-${formatAmount(providerFeeCents, currency)}`}
         </strong>
         <span>Net to restaurant</span>
         <strong>
@@ -135,12 +136,12 @@ export function PaymentSettlementPanel({
 
       {!hasSettlement && canSync ? (
         <p className="payment-settlement-hint">
-          Stripe only reports its fee once the charge settles. Re-sync to pull it in.
+          Re-sync with {provider} after settlement to update the processing fee.
         </p>
       ) : null}
 
       <div className="payment-settlement-meta">
-        <span>Last webhook: {lastWebhook ?? 'none received'}</span>
+        <span>{square ? 'Last provider update' : 'Last webhook'}: {lastWebhook ?? 'none received'}</span>
         <span>Last synced: {lastSynced ?? 'never'}</span>
         <span>Receipt sent to: {payment.receiptEmail || 'no email on file'}</span>
       </div>
@@ -178,7 +179,7 @@ export function PaymentSettlementPanel({
           onClick={onResendReceipt}
           title={
             !payment.providerReceiptUrl
-              ? 'No Stripe receipt yet — re-sync this payment first.'
+              ? 'No receipt yet. Re-sync this payment first.'
               : !payment.receiptEmail
                 ? 'No customer email on file for this payment.'
                 : undefined
@@ -193,10 +194,10 @@ export function PaymentSettlementPanel({
           size="sm"
           disabled={syncing || !canSync}
           onClick={onSync}
-          title={canSync ? undefined : 'This payment has no live Stripe payment intent.'}
+          title={canSync ? undefined : 'This payment has no provider reference.'}
         >
           <RefreshCw size={14} className={syncing ? 'animate-spin' : undefined} />
-          {syncing ? 'Syncing' : 'Re-sync from Stripe'}
+          {syncing ? 'Syncing' : `Re-sync from ${provider}`}
         </Button>
       </div>
     </div>

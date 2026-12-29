@@ -71,7 +71,7 @@ export function PaymentRefundHistory({
               <div className="order-refund-meta">
                 <ProviderIdentifier
                   value={refund.providerRefundId}
-                  fallback="No Stripe refund id yet"
+                  fallback="No refund ID yet"
                   label="refund id"
                 />
                 <span>{formatDate(refund.refundedAt || refund.failedAt || refund.updatedAt || refund.createdAt)}</span>

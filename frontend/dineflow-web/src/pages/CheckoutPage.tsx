@@ -1,5 +1,6 @@
 import '../styles/checkout.css'
 import { BrandLogo } from '@/components/BrandLogo'
+import { EmbeddedCheckout } from '@/components/ordering/EmbeddedCheckout'
 import { useEffect, useState } from 'react'
 import { Navigate, useLocation, useNavigate, useNavigationType, useSearchParams } from 'react-router-dom'
 import { AlertCircle, ArrowLeft, Banknote, CheckCircle, CreditCard, Loader2, Receipt, ShoppingBag, Utensils } from 'lucide-react'
@@ -19,6 +20,7 @@ import {
   getGuestOrders,
   getMyOrders,
   getStoredToken,
+  type CheckoutOptions, type CreateCheckoutSessionResponse, type SquareCheckoutForm,
 } from '@/api/auth'
 import { getStoredGuestOrders } from '@/lib/guestOrders'
 
@@ -36,6 +38,7 @@ export type CheckoutNavigationState = {
   customerSurchargeNotice: string | null
   tableNumber: string | null
   paymentPolicy: 'PrepayRequired' | 'PayAtCounterAllowed'
+  onlinePaymentProvider?: 'Stripe' | 'Square' | null
   onlinePaymentsEnabled: boolean
   returnPath?: string
 }
@@ -45,6 +48,9 @@ type PageState =
   | { status: 'paying'; method: 'online' | 'counter' }
   /** Checkout is open in another tab and this one is the way back if it goes wrong. */
   | { status: 'awaiting_online_payment' }
+  | { status: 'confirming' | 'waiting' }
+  | { status: 'form'; session: CreateCheckoutSessionResponse }
+  | { status: 'hosted'; url: string }
   | { status: 'error'; message: string }
 
 export function CheckoutPage() {
@@ -57,6 +63,7 @@ function CheckoutEntry() {
   const navigation = useNavigationType()
   const navigate = useNavigate()
   const [searchParams] = useSearchParams()
+  const [pageState, setPageState] = useState<PageState>({ status: 'ready' })
   const handedOver = location.state as CheckoutNavigationState | null
   /**
    * An order id in the URL means this page was reopened from My Orders or the menu prompt rather
@@ -101,6 +108,9 @@ function CheckoutEntry() {
         }
 
         setReopened(buildCheckoutViewFromOrder(order) as unknown as CheckoutNavigationState)
+        if (order.restaurantOnlinePaymentProvider === 'Square' && order.paymentStatus === 'Pending') {
+          setPageState({ status: 'confirming' })
+        }
       } catch (error) {
         if (!cancelled) {
           setReopenError(error instanceof Error ? error.message : 'Could not load this order.')
@@ -114,8 +124,10 @@ function CheckoutEntry() {
       cancelled = true
     }
   }, [handedOver, reopenOrderId])
-  const [pageState, setPageState] = useState<PageState>({ status: 'ready' })
   const [latest, setLatest] = useState<Pick<SubmittedOrder, 'status' | 'paymentStatus' | 'paymentMethod'> | null>(null)
+  const [submitting, setSubmitting] = useState(false)
+  const polling = pageState.status === 'confirming'
+  const confirming = polling || pageState.status === 'waiting'
   const snapshot = routerState?.order
 
   // History holds the order as it was at submission. Staff may have collected the bill or
@@ -124,6 +136,7 @@ function CheckoutEntry() {
     if (!snapshot) return
     let cancelled = false
     let running = false
+    const startedAt = Date.now()
     async function refresh() {
       if (!snapshot || running || document.visibilityState === 'hidden') return
       running = true
@@ -133,7 +146,20 @@ function CheckoutEntry() {
           ? await getGuestOrders([entry])
           : snapshot.customerId && getStoredToken() ? await getMyOrders() : []
         const current = orders.find((item) => item.id === snapshot.id)
-        if (current && !cancelled) setLatest(current)
+        if (current && !cancelled) {
+          setLatest(current)
+          if (confirming && resolveCheckoutResumeState(current) !== 'ready') {
+            setPageState({ status: 'ready' })
+          } else if (confirming && (['Failed', 'Cancelled', 'Expired'].includes(current.paymentStatus)
+            || (current.paymentStatus === 'Unpaid' && Date.now() - startedAt >= 15_000))) {
+            // A lost response can also mean the request never reached the server.
+            // Offer a new form only after the order endpoint has confirmed no outstanding attempt.
+            setPageState({ status: 'error', message: 'Payment did not complete. Please try again.' })
+          } else if (!confirming && current.restaurantOnlinePaymentProvider === 'Square'
+            && current.paymentStatus === 'Pending') {
+            setPageState({ status: 'confirming' })
+          }
+        }
       } catch {
         // Keep the known order and the link to My orders if the network is unavailable.
       } finally {
@@ -141,15 +167,22 @@ function CheckoutEntry() {
       }
     }
 
-    if (handedOver && navigation === 'POP') void refresh()
+    if (polling || (!confirming && handedOver && navigation === 'POP')) void refresh()
+    // Shared restaurant Wi-Fi uses the same guest-order rate limit for many diners.
+    // Back off, and never submit a token again while the outcome is unknown.
+    const checks = polling ? [5, 15, 30, 60, 90, 120, 150, 180].map(seconds =>
+      window.setTimeout(refresh, seconds * 1000)) : []
+    const pause = polling ? window.setTimeout(() => setPageState({ status: 'waiting' }), 185_000) : undefined
     window.addEventListener('focus', refresh)
     document.addEventListener('visibilitychange', refresh)
     return () => {
       cancelled = true
+      checks.forEach(timer => window.clearTimeout(timer))
+      window.clearTimeout(pause)
       window.removeEventListener('focus', refresh)
       document.removeEventListener('visibilitychange', refresh)
     }
-  }, [handedOver, navigation, snapshot])
+  }, [handedOver, navigation, snapshot, confirming, polling])
 
   if (!routerState?.order) {
     // Still fetching, or the fetch failed: either way there is nothing to bill for yet, and
@@ -195,30 +228,62 @@ function CheckoutEntry() {
   const guestAccessTokenForOrder = (): string | undefined =>
     getStoredGuestOrders().find((entry) => entry.orderId === order.id)?.guestAccessToken ?? undefined
 
+  const startCheckout = (checkout: CheckoutOptions) => cartId && participantToken
+    ? createPublicPaymentSession(cartId, participantToken, checkout)
+    : createOrderCheckoutSession({
+        orderId: order.id, returnTo: returnPath, guestAccessToken: guestAccessTokenForOrder(), checkout,
+      })
+
+  const applySquareResult = (result: CreateCheckoutSessionResponse) => {
+    if (result.mode === 'complete' && ['Paid', 'PartiallyRefunded', 'Refunded'].includes(result.paymentStatus ?? '')) {
+      setLatest({ ...order, paymentStatus: result.paymentStatus! })
+      setPageState({ status: 'ready' })
+    } else {
+      setPageState({ status: 'confirming' })
+    }
+  }
+
+  const payWithSquare = async (squareToken: string, form: SquareCheckoutForm) => {
+    try {
+      applySquareResult(await startCheckout({
+        embedded: true, squareToken, locationId: form.locationId, amountCents: form.amountCents,
+      }))
+    } catch (error) {
+      const status = (error as { status?: number })?.status
+      if (!status || status >= 500) {
+        // Connectivity may have failed after Square took the payment. Never re-send the token.
+        setPageState({ status: 'confirming' })
+        return
+      }
+      setPageState({ status: 'error', message: error instanceof Error ? error.message : 'Refresh payment details.' })
+    }
+  }
+
   const handlePay = async () => {
-    // Claimed before the await: browsers only honour window.open while the click is still being
-    // handled, and creating the session is a round trip.
-    const handoff = beginHostedCheckoutHandoff()
+    // Existing links and saved navigation state from the hosted-only build stay usable.
+    const handoff = routerState.onlinePaymentProvider ? null : beginHostedCheckoutHandoff()
     setPageState({ status: 'paying', method: 'online' })
     try {
-      // No cart when the page was reopened from an order, so the order-level route is used. It
-      // reuses a live checkout session rather than minting a second one, same as the cart route.
-      const result = cartId && participantToken
-        ? await createPublicPaymentSession(cartId, participantToken)
-        : await createOrderCheckoutSession({
-            orderId: order.id,
-            returnTo: returnPath,
-            guestAccessToken: guestAccessTokenForOrder(),
-          })
+      const result = await startCheckout({ embedded: true })
 
-      if (handoff.complete(result.checkoutUrl) === 'new-tab') {
+      if (result.mode === 'square' || result.mode === 'stripeEmbedded') {
+        handoff?.abort()
+        setPageState({ status: 'form', session: result })
+      } else if (result.mode === 'pending' || result.mode === 'complete') {
+        handoff?.abort()
+        applySquareResult(result)
+      } else if (!result.checkoutUrl) {
+        throw new Error('Could not open the payment form.')
+      } else if (!handoff) {
+        setPageState({ status: 'hosted', url: result.checkoutUrl })
+      } else if (handoff.complete(result.checkoutUrl) === 'new-tab') {
         // This page survives, so a customer who meets Stripe's expired dead end still has somewhere
         // to come back to. When the popup was blocked we are navigating away and must not touch
         // state — there is no page left to render it on.
         setPageState({ status: 'awaiting_online_payment' })
       }
     } catch (error) {
-      handoff.abort()
+      handoff?.abort()
       const message = error instanceof Error ? error.message : 'Could not start payment'
       setPageState({ status: 'error', message })
       toast.error('Payment failed', { description: message })
@@ -351,7 +416,7 @@ function CheckoutEntry() {
     )
   }
 
-  const isPaying = pageState.status === 'paying'
+  const isPaying = pageState.status === 'paying' || submitting
   const isOnlinePaying = pageState.status === 'paying' && pageState.method === 'online'
   const isCounterPaying = pageState.status === 'paying' && pageState.method === 'counter'
 
@@ -449,6 +514,29 @@ function CheckoutEntry() {
             </div>
           ) : null}
 
+          {pageState.status === 'form' ? (
+            <EmbeddedCheckout session={pageState.session} onSquareToken={payWithSquare} onBusyChange={setSubmitting} />
+          ) : pageState.status === 'hosted' ? (
+            <Button className="min-h-12 w-full rounded-xl" onClick={() => {
+              if (beginHostedCheckoutHandoff().complete(pageState.url) === 'new-tab') {
+                setPageState({ status: 'awaiting_online_payment' })
+              }
+            }}>Continue to Stripe Checkout</Button>
+          ) : confirming ? (
+            <div className="grid gap-3">
+              {polling ? (
+                <p role="status" className="flex items-center gap-2 text-sm">
+                  <Loader2 className="size-4 shrink-0 animate-spin" />Checking your payment. Please don’t pay again.
+                </p>
+              ) : <>
+                <p role="status" className="text-sm">
+                  Payment is still unconfirmed. Please check with the restaurant before paying again.
+                </p>
+                <Button onClick={() => setPageState({ status: 'confirming' })}>Check payment status</Button>
+              </>}
+              <Button variant="outline" onClick={() => navigate('/my-orders')}>View my orders</Button>
+            </div>
+          ) : (
           <Button
             type="button"
             className="min-h-12 w-full rounded-xl text-base whitespace-normal"
@@ -463,11 +551,13 @@ function CheckoutEntry() {
             {!onlinePaymentsEnabled
               ? 'Online payment unavailable'
               : isOnlinePaying
-              ? 'Redirecting to payment...'
+              ? 'Opening secure checkout…'
               : `Pay ${currencyFormatter.format(order.totalAmount)}`}
           </Button>
+          )}
 
-          {paymentPolicy === 'PayAtCounterAllowed' ? (
+          {paymentPolicy === 'PayAtCounterAllowed' && !confirming && pageState.status !== 'hosted'
+            && !(pageState.status === 'form' && pageState.session.mode === 'stripeEmbedded') ? (
             <Button
               type="button"
               variant="outline"
@@ -497,7 +587,9 @@ function CheckoutEntry() {
             {!onlinePaymentsEnabled
               ? paymentPolicy === 'PayAtCounterAllowed'
                 ? 'Online payment is not configured yet. You can still place the order and pay at the counter.'
-                : 'This restaurant must finish Stripe setup before it can accept prepaid orders.'
+                : 'This restaurant must finish payment setup before it can accept prepaid orders.'
+              : confirming || pageState.status === 'form' || pageState.status === 'hosted'
+              ? 'Your card details are handled securely by the payment provider.'
               : paymentPolicy === 'PrepayRequired'
               ? 'Online payment is required before the restaurant can process this order.'
               : 'Choose secure online payment or settle this order at the counter.'}

@@ -54,7 +54,17 @@
 .checkout-lines > div + div { border-top: 1px dashed var(--border); }
 .checkout-supplier { margin-top: 1.125rem; border-top: 1px dashed var(--input); padding-top: 1rem; color: var(--muted-foreground); font-size: .8125rem; line-height: 1.6; }
 
+.checkout-apple-pay[data-slot=button] {
+  appearance: -apple-pay-button;
+  -webkit-appearance: -apple-pay-button;
+  -apple-pay-button-type: buy;
+  -apple-pay-button-style: black;
+  width: 100%;
+  min-height: 2.75rem;
+}
+.checkout-methods:has(iframe) { position: static; }
 .checkout-methods {
+  min-width: 0;
   position: sticky;
   top: calc(1rem + var(--offline-height, 0px));
   display: flex;
@@ -63,7 +73,7 @@
 }
 
 .checkout-methods h2, .checkout-result h2 { font: 550 1.7rem/1.2 var(--serif); letter-spacing: -.03em; }
-.checkout-methods p:last-child { border-top: 1px solid var(--border); padding-top: 1rem; }
+.checkout-methods > p:last-child { border-top: 1px solid var(--border); padding-top: 1rem; }
 .checkout-confirmation { max-width: 35rem; }
 .checkout-result { padding: 0; overflow: hidden; }
 .checkout-result > [data-slot="card"] { border: none; border-radius: 0; }

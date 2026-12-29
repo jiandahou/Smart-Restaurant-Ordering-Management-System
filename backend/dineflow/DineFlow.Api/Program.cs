@@ -10,6 +10,7 @@ using DineFlow.Infrastructure.Identity;
 using DineFlow.Infrastructure.Persistence;
 using DineFlow.Api.Options;
 using DineFlow.Api.Services;
+using DineFlow.Api.Services.Square;
 using DineFlow.Api.Hubs;
 using Fido2NetLib;
 using Microsoft.AspNetCore.Authentication.Facebook;
@@ -132,7 +133,31 @@ builder.Services.AddScoped<OrderAutoAcceptanceService>();
 builder.Services.AddScoped<OrderPaymentLanding>();
 builder.Services.AddScoped<RefundedOrderCloser>();
 builder.Services.AddScoped<OrderRefundProcessor>();
-builder.Services.AddScoped<StripeOrderCheckoutService>();
+builder.Services.Configure<SquareOptions>(builder.Configuration.GetSection("Square"));
+builder.Services.PostConfigure<SquareOptions>(square =>
+{
+    // A production host must never display a simulated successful payment.
+    // The same variables work for direct dotnet hosting and Docker Compose.
+    var config = builder.Configuration;
+    square.Environment = FirstConfigured(config["SQUARE_ENVIRONMENT"], square.Environment) ?? "Sandbox";
+    square.ApplicationId = FirstConfigured(config["SQUARE_APPLICATION_ID"], square.ApplicationId) ?? "";
+    square.ApplicationSecret = FirstConfigured(config["SQUARE_APPLICATION_SECRET"], square.ApplicationSecret) ?? "";
+    square.TokenEncryptionKey = FirstConfigured(config["SQUARE_TOKEN_ENCRYPTION_KEY"], square.TokenEncryptionKey) ?? "";
+    square.RedirectUrl = FirstConfigured(config["SQUARE_REDIRECT_URL"], square.RedirectUrl) ?? "";
+    square.WebhookUrl = FirstConfigured(config["SQUARE_WEBHOOK_URL"], square.WebhookUrl) ?? "";
+    square.WebhookSignatureKey = FirstConfigured(config["SQUARE_WEBHOOK_SIGNATURE_KEY"], square.WebhookSignatureKey) ?? "";
+    if (builder.Environment.IsProduction() && square.Sandbox) square.Environment = "Disabled";
+});
+builder.Services.AddHttpClient<SquareApi>(client => client.Timeout = TimeSpan.FromSeconds(15))
+    .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false })
+    .RedactLoggedHeaders(["Authorization"]);
+builder.Services.AddSingleton<SquareTokenStore>();
+builder.Services.AddScoped<SquareSellerService>();
+builder.Services.AddScoped<OrderPaymentService>();
+builder.Services.AddScoped<IOrderPaymentProvider, StripeOrderCheckoutService>();
+builder.Services.AddScoped<IOrderPaymentProvider, SquareOrderPaymentProvider>();
+builder.Services.AddScoped<SquareRefundService>();
+builder.Services.AddScoped<SquarePaymentReconciler>();
 builder.Services.AddScoped<PaymentSyncService>();
 builder.Services.AddSingleton<PlatformSubscriptionService>();
 builder.Services.AddScoped<StripeCheckoutSessionExpiry>();
@@ -362,7 +387,9 @@ builder.Services.AddSingleton<IStripeClient>(serviceProvider =>
         .GetRequiredService<Microsoft.Extensions.Options.IOptions<StripeOptions>>()
         .Value;
 
-    return new StripeClient(options.SecretKey);
+    // A Square sandbox can run without Stripe. Stripe.net allows an unset key
+    // but rejects an empty string before the billing worker can disable itself.
+    return new StripeClient(apiKey: string.IsNullOrWhiteSpace(options.SecretKey) ? null : options.SecretKey);
 });
 builder.Services.AddSingleton(serviceProvider =>
 {
@@ -384,6 +411,7 @@ builder.Services
     });
 builder.Services.AddHostedService<UnconfirmedCustomerCleanupService>();
 builder.Services.AddHostedService<PendingStripePaymentReconciliationService>();
+builder.Services.AddHostedService<SquareReconciliationWorker>();
 // Registered as itself as well as a hosted service, so the same reconciliation the sweep runs
 // can be demanded on the spot from the billing page.
 builder.Services.AddSingleton<PlatformBillingReconciliationService>();

@@ -21,8 +21,6 @@ using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using Npgsql;
-using Stripe;
-using Stripe.Checkout;
 using PaymentMethod = DineFlow.Infrastructure.Payments.PaymentMethod;
 
 namespace DineFlow.Api.Controllers;
@@ -45,9 +43,8 @@ public class PublicCartsController(
     ReportLogWriter reportLogWriter,
     RestaurantOperatingHoursService restaurantOperatingHoursService,
     TableSessionService tableSessionService,
-    StripeOrderCheckoutService stripeOrderCheckoutService,
-    IStripeClient stripeClient,
-    IOptions<StripeOptions> stripeOptions,
+    OrderPaymentService orderPaymentService,
+    IOptions<SquareOptions> squareOptions,
     CartTokenFailureTracker cartTokenFailureTracker,
     ILogger<PublicCartsController> logger) : ControllerBase
 {
@@ -1083,12 +1080,11 @@ public class PublicCartsController(
         }
 
         if (restaurant.PaymentPolicy == RestaurantPaymentPolicy.PrepayRequired &&
-            (string.IsNullOrWhiteSpace(restaurant.StripeAccountId) ||
-             !restaurant.StripeChargesEnabled))
+            !squareOptions.Value.AllowsOnlinePayment(restaurant))
         {
             return Conflict(new
             {
-                message = "This restaurant cannot accept prepaid orders until Stripe setup is complete."
+                message = "This restaurant cannot accept prepaid orders until online payment setup is complete."
             });
         }
 
@@ -1534,6 +1530,8 @@ public class PublicCartsController(
             return StatusCode(StatusCodes.Status403Forbidden, new { message = "Only the diner who submitted this order can choose payment." });
         }
 
+        await using var choice = await dbContext.Database.BeginTransactionAsync(cancellationToken);
+        await dbContext.OrderForPayment(cart.OrderId.Value).AsNoTracking().ToListAsync(cancellationToken);
         var order = await dbContext.Orders
             .Include(item => item.OrderItems)
                 .ThenInclude(item => item.SelectedOptions)
@@ -1548,6 +1546,9 @@ public class PublicCartsController(
         }
 
         // Shared with the order-level route so the two cannot drift on what is allowed.
+        if (paymentMethod == PaymentMethod.Online && !squareOptions.Value.AllowsOnlinePayment(order.Restaurant))
+            return Conflict(new { message = "Online payment is unavailable for this restaurant." });
+
         var refusal = OrderPaymentMethodPolicy.Refuse(order, paymentMethod);
 
         if (refusal is not null)
@@ -1560,6 +1561,7 @@ public class PublicCartsController(
         order.UpdatedAt = DateTime.UtcNow;
         await orderAutoAcceptanceService.TryAcceptAsync(order, cancellationToken);
         await dbContext.SaveChangesAsync(cancellationToken);
+        await choice.CommitAsync(cancellationToken);
         await orderRealtimeNotifier.OrderPaymentUpdatedAsync(order, cancellationToken);
 
         return Ok(new CheckoutCartResponse
@@ -1977,6 +1979,7 @@ public class PublicCartsController(
     public async Task<IActionResult> StartPaymentSession(
         Guid cartId,
         [FromHeader(Name = ParticipantTokenHeader)] string? participantToken,
+        [FromBody(EmptyBodyBehavior = Microsoft.AspNetCore.Mvc.ModelBinding.EmptyBodyBehavior.Allow)] CheckoutOptions? checkout,
         CancellationToken cancellationToken)
     {
         var access = await AuthorizeCartAsync(cartId, participantToken, cancellationToken);
@@ -2007,11 +2010,12 @@ public class PublicCartsController(
             return NotFound(new { message = "Order not found." });
         }
 
-        var result = await stripeOrderCheckoutService.StartAsync(
+        var result = await orderPaymentService.StartAsync(
             order.Id,
-            User.FindFirstValue(ClaimTypes.Email),
+            order.CustomerId != null && order.CustomerId == User.FindFirstValue(ClaimTypes.NameIdentifier)
+                ? User.FindFirstValue(ClaimTypes.Email) : null,
             BuildMenuReturnPath(order),
-            cancellationToken);
+            cancellationToken, checkout);
 
         if (!result.IsSuccess)
         {
@@ -2024,220 +2028,6 @@ public class PublicCartsController(
 
         return Ok(result.Response);
     }
-
-    [NonAction]
-    public async Task<IActionResult> CreatePaymentSession(
-        Guid cartId,
-        [FromHeader(Name = ParticipantTokenHeader)] string? participantToken,
-        CancellationToken cancellationToken)
-    {
-        if (string.IsNullOrWhiteSpace(stripeOptions.Value.SecretKey))
-        {
-            return StatusCode(StatusCodes.Status503ServiceUnavailable, new
-            {
-                message = "Online payment is not configured. Please pay at the counter."
-            });
-        }
-
-        var access = await AuthorizeCartAsync(cartId, participantToken, cancellationToken);
-
-        if (access.ErrorResult is not null)
-        {
-            return access.ErrorResult;
-        }
-
-        var cart = access.Cart!;
-
-        if (cart.Status != CartStatus.Submitted || !cart.OrderId.HasValue)
-        {
-            return Conflict(new { message = "Cart must be checked out before payment." });
-        }
-
-        var order = await dbContext.Orders
-            .Include(o => o.OrderItems)
-            .Include(o => o.Restaurant)
-            .Include(o => o.Table)
-            .FirstOrDefaultAsync(o => o.Id == cart.OrderId.Value, cancellationToken);
-
-        if (order is null)
-        {
-            return NotFound(new { message = "Order not found." });
-        }
-
-        if (order.PaymentStatus == PaymentStatus.Paid)
-        {
-            return Conflict(new { message = "This order has already been paid." });
-        }
-
-        if (order.PaymentMethod != PaymentMethod.Online)
-        {
-            return Conflict(new { message = "This order is configured for payment at the counter." });
-        }
-
-        if (order.Status is OrderStatus.Cancelled or OrderStatus.Rejected)
-        {
-            return BadRequest(new { message = "This order cannot be paid." });
-        }
-
-        var currency = NormalizeStripeCurrency(order.Restaurant?.Currency ?? stripeOptions.Value.Currency);
-        var payment = new Payment
-        {
-            OrderId = order.Id,
-            Provider = PaymentProviders.Stripe,
-            AmountCents = PricingCalculator.ToMinorCurrencyUnits(order.TotalAmount),
-            Currency = currency,
-            Status = PaymentStatus.Pending
-        };
-
-        dbContext.Payments.Add(payment);
-        await dbContext.SaveChangesAsync(cancellationToken);
-
-        var sessionOptions = new SessionCreateOptions
-        {
-            Mode = "payment",
-            SuccessUrl = AppendSessionId(AddReturnTo(stripeOptions.Value.SuccessUrl, BuildMenuReturnPath(order))),
-            CancelUrl = AddReturnTo(stripeOptions.Value.CancelUrl, BuildMenuReturnPath(order)),
-            LineItems = order.OrderItems
-                .OrderBy(item => item.CreatedAt)
-                .ThenBy(item => item.Id)
-                .Select(item => new SessionLineItemOptions
-                {
-                    Quantity = item.Quantity,
-                    PriceData = new SessionLineItemPriceDataOptions
-                    {
-                        Currency = currency,
-                        UnitAmount = PricingCalculator.ToMinorCurrencyUnits(item.UnitPrice),
-                        ProductData = new SessionLineItemPriceDataProductDataOptions
-                        {
-                            Name = string.IsNullOrWhiteSpace(item.MenuItemNameSnapshot)
-                                ? "Menu item"
-                                : item.MenuItemNameSnapshot.Trim()
-                        }
-                    }
-                })
-                .ToList(),
-            Metadata = new Dictionary<string, string>
-            {
-                ["mode"] = "order",
-                ["orderId"] = order.Id.ToString(),
-                ["paymentId"] = payment.Id.ToString()
-            },
-            PaymentIntentData = new SessionPaymentIntentDataOptions
-            {
-                Metadata = new Dictionary<string, string>
-                {
-                    ["mode"] = "order",
-                    ["orderId"] = order.Id.ToString(),
-                    ["paymentId"] = payment.Id.ToString()
-                }
-            }
-        };
-
-        try
-        {
-            var service = new SessionService(stripeClient);
-            var session = await service.CreateAsync(sessionOptions, cancellationToken: cancellationToken);
-
-            payment.ProviderCheckoutSessionId = session.Id;
-            payment.ProviderPaymentIntentId = session.PaymentIntentId;
-            payment.UpdatedAt = DateTime.UtcNow;
-            order.PaymentStatus = PaymentStatus.Pending;
-            order.UpdatedAt = DateTime.UtcNow;
-            reportLogWriter.AddAudit(
-                "Payment.CheckoutSessionCreated",
-                "Order",
-                order.Id.ToString(),
-                order.RestaurantId,
-                $"Stripe checkout session created for {order.OrderNumber}.",
-                after: new
-                {
-                    orderId = order.Id,
-                    order.OrderNumber,
-                    paymentId = payment.Id,
-                    sessionId = session.Id,
-                    paymentIntentId = session.PaymentIntentId,
-                    payment.AmountCents,
-                    payment.Currency
-                });
-            reportLogWriter.AddPaymentEvent(
-                order,
-                payment,
-                null,
-                "checkout_session.created",
-                session.Id,
-                payment.Status.ToString(),
-                "Stripe checkout session created.",
-                new
-                {
-                    sessionId = session.Id,
-                    paymentIntentId = session.PaymentIntentId,
-                    payment.AmountCents,
-                    payment.Currency
-                });
-            await dbContext.SaveChangesAsync(cancellationToken);
-            await orderRealtimeNotifier.OrderPaymentUpdatedAsync(order, cancellationToken);
-
-            return Ok(new CreateCheckoutSessionResponse
-            {
-                Message = "Checkout session created.",
-                SessionId = session.Id,
-                CheckoutUrl = session.Url,
-                OrderId = order.Id,
-                PaymentId = payment.Id
-            });
-        }
-        catch (StripeException ex)
-        {
-            logger.LogError(ex, "Stripe failed to create checkout session for order {OrderId}.", order.Id);
-
-            payment.Status = PaymentStatus.Failed;
-            payment.FailureReason = ex.StripeError?.Message ?? ex.Message;
-            payment.FailedAt = DateTime.UtcNow;
-            payment.UpdatedAt = DateTime.UtcNow;
-            order.PaymentStatus = PaymentStatus.Failed;
-            order.UpdatedAt = DateTime.UtcNow;
-            reportLogWriter.AddAudit(
-                "Payment.CheckoutSessionFailed",
-                "Order",
-                order.Id.ToString(),
-                order.RestaurantId,
-                $"Stripe checkout session failed for {order.OrderNumber}.",
-                after: new
-                {
-                    orderId = order.Id,
-                    order.OrderNumber,
-                    paymentId = payment.Id,
-                    payment.AmountCents,
-                    payment.Currency,
-                    payment.FailureReason
-                });
-            reportLogWriter.AddPaymentEvent(
-                order,
-                payment,
-                null,
-                "checkout_session.failed",
-                null,
-                payment.Status.ToString(),
-                "Stripe checkout session failed.",
-                new
-                {
-                    payment.AmountCents,
-                    payment.Currency,
-                    payment.FailureReason
-                });
-            await dbContext.SaveChangesAsync(cancellationToken);
-            await orderRealtimeNotifier.OrderPaymentUpdatedAsync(order, cancellationToken);
-
-            return BadRequest(new
-            {
-                message = "Payment could not be started. Please try again.",
-                detail = ex.StripeError?.Message ?? ex.Message
-            });
-        }
-    }
-
-    private static string NormalizeStripeCurrency(string? currency) =>
-        string.IsNullOrWhiteSpace(currency) ? "aud" : currency.Trim().ToLowerInvariant();
 
     private static string BuildMenuReturnPath(Order order)
     {
@@ -2255,19 +2045,6 @@ public class PublicCartsController(
         var orderType = order.OrderType == OrderType.DineIn ? "DineIn" : "Takeaway";
         return QueryHelpers.AddQueryString(menuPath, "orderType", orderType);
     }
-
-    private static string AddReturnTo(string url, string returnPath)
-    {
-        if (string.IsNullOrWhiteSpace(url) || string.IsNullOrWhiteSpace(returnPath))
-        {
-            return url;
-        }
-
-        return QueryHelpers.AddQueryString(url, "returnTo", returnPath);
-    }
-
-    private static string AppendSessionId(string url) =>
-        StripeCheckoutReturnUrl.WithSessionId(url);
 
     private sealed record CartAccessResult(
         Cart? Cart,

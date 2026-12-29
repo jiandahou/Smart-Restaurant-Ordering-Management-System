@@ -8,7 +8,6 @@ using DineFlow.Api.Options;
 using DineFlow.Api.Services;
 using DineFlow.Application.Authorization;
 using DineFlow.Infrastructure.Identity;
-using DineFlow.Infrastructure.Menu;
 using DineFlow.Infrastructure.Orders;
 using DineFlow.Infrastructure.Payments;
 using DineFlow.Infrastructure.Persistence;
@@ -17,7 +16,6 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
-using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using Npgsql;
@@ -38,12 +36,12 @@ public class PaymentsController : ControllerBase
 
     private readonly AppDbContext _dbContext;
     private readonly UserManager<ApplicationUser> _userManager;
-    private readonly IStripeClient _stripeClient;
     private readonly StripeOptions _stripeOptions;
+    private readonly SquareOptions _squareOptions;
     private readonly OrderRealtimeNotifier _orderRealtimeNotifier;
     private readonly OrderPaymentLanding _orderPaymentLanding;
     private readonly OrderRefundProcessor _orderRefundProcessor;
-    private readonly StripeOrderCheckoutService _stripeOrderCheckoutService;
+    private readonly OrderPaymentService _orderPaymentService;
     private readonly PaymentSyncService _paymentSyncService;
     private readonly PlatformSubscriptionService _platformSubscriptionService;
     private readonly RefundedOrderCloser _refundedOrderCloser;
@@ -54,12 +52,12 @@ public class PaymentsController : ControllerBase
     public PaymentsController(
         AppDbContext dbContext,
         UserManager<ApplicationUser> userManager,
-        IStripeClient stripeClient,
         IOptions<StripeOptions> stripeOptions,
+        IOptions<SquareOptions> squareOptions,
         OrderRealtimeNotifier orderRealtimeNotifier,
         OrderPaymentLanding orderPaymentLanding,
         OrderRefundProcessor orderRefundProcessor,
-        StripeOrderCheckoutService stripeOrderCheckoutService,
+        OrderPaymentService orderPaymentService,
         PaymentSyncService paymentSyncService,
         PlatformSubscriptionService platformSubscriptionService,
         RefundedOrderCloser refundedOrderCloser,
@@ -69,12 +67,12 @@ public class PaymentsController : ControllerBase
     {
         _dbContext = dbContext;
         _userManager = userManager;
-        _stripeClient = stripeClient;
         _stripeOptions = stripeOptions.Value;
+        _squareOptions = squareOptions.Value;
         _orderRealtimeNotifier = orderRealtimeNotifier;
         _orderPaymentLanding = orderPaymentLanding;
         _orderRefundProcessor = orderRefundProcessor;
-        _stripeOrderCheckoutService = stripeOrderCheckoutService;
+        _orderPaymentService = orderPaymentService;
         _paymentSyncService = paymentSyncService;
         _platformSubscriptionService = platformSubscriptionService;
         _refundedOrderCloser = refundedOrderCloser;
@@ -214,7 +212,7 @@ public class PaymentsController : ControllerBase
         // which reads as "somebody cancelled this" when what happened is that the customer walked away
         // and the session timed out. Only the session itself can tell those apart, and the difference
         // is what staff act on. Payments with no session fall through to the intent as before.
-        var result = await _paymentSyncService.SyncCheckoutSessionAsync(
+        var result = await _orderPaymentService.SyncAsync(
             payment,
             User.FindFirstValue(ClaimTypes.NameIdentifier),
             cancellationToken);
@@ -229,8 +227,7 @@ public class PaymentsController : ControllerBase
         return Ok(MapToAdminPaymentResponse(payment));
     }
 
-    /// Re-sends the Stripe receipt to the payer. Staff-initiated, because Stripe only emails the
-    /// receipt automatically once, and only in live mode.
+    /// Re-sends the original processor receipt to the payer.
     [Authorize(Policy = AuthorizationPolicies.AdminApi)]
     [HttpPost("{paymentId:guid}/receipt/resend")]
     public async Task<IActionResult> ResendReceipt(Guid paymentId, CancellationToken cancellationToken)
@@ -261,7 +258,7 @@ public class PaymentsController : ControllerBase
         {
             return Conflict(new
             {
-                message = "No Stripe receipt is available yet. Re-sync this payment from Stripe first."
+                message = $"No {payment.Provider} receipt is available yet. Re-sync this payment first."
             });
         }
 
@@ -299,6 +296,7 @@ public class PaymentsController : ControllerBase
         {
             provider = PaymentProviders.Stripe,
             mode,
+            squareMode = !_squareOptions.Configured ? "Unconfigured" : _squareOptions.Sandbox ? "Test" : "Live",
             destructiveActionsRequireConfirmation = true
         });
     }
@@ -747,6 +745,14 @@ public class PaymentsController : ControllerBase
             throw;
         }
 
+        if (result.StatusCode == StatusCodes.Status202Accepted && result.Refund != null)
+        {
+            refundRequest.AdminNote = note;
+            refundRequest.ReviewedByUserId = userId;
+            await _dbContext.SaveChangesAsync(cancellationToken);
+            return Accepted(MapToAdminRefundRequestResponse(refundRequest));
+        }
+
         if (!result.IsSuccess)
         {
             await ResetRefundRequestClaimAsync(requestId, cancellationToken);
@@ -892,6 +898,7 @@ public class PaymentsController : ControllerBase
     }
 
     [AllowAnonymous]
+    [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
     [HttpPost("checkout-session/order")]
     public async Task<ActionResult<CreateCheckoutSessionResponse>> StartOrderCheckoutSession(
         CreateOrderCheckoutSessionRequest request,
@@ -921,11 +928,12 @@ public class PaymentsController : ControllerBase
             return Forbid();
         }
 
-        var result = await _stripeOrderCheckoutService.StartAsync(
+        var result = await _orderPaymentService.StartAsync(
             order.Id,
-            User.FindFirstValue(ClaimTypes.Email),
+            order.CustomerId != null && order.CustomerId == User.FindFirstValue(ClaimTypes.NameIdentifier)
+                ? User.FindFirstValue(ClaimTypes.Email) : null,
             NormalizeMenuReturnPath(request.ReturnTo),
-            cancellationToken);
+            cancellationToken, request.Checkout);
 
         if (!result.IsSuccess)
         {
@@ -937,237 +945,6 @@ public class PaymentsController : ControllerBase
         }
 
         return Ok(result.Response);
-    }
-
-    [NonAction]
-    public async Task<ActionResult<CreateCheckoutSessionResponse>> CreateOrderCheckoutSession(
-        CreateOrderCheckoutSessionRequest request,
-        CancellationToken cancellationToken)
-    {
-        if (string.IsNullOrWhiteSpace(_stripeOptions.SecretKey))
-        {
-            return StatusCode(StatusCodes.Status503ServiceUnavailable, new
-            {
-                message = "Stripe is not configured."
-            });
-        }
-
-        if (request.OrderId == Guid.Empty)
-        {
-            return BadRequest(new
-            {
-                message = "OrderId is required."
-            });
-        }
-
-        var order = await _dbContext.Orders
-            .Include(currentOrder => currentOrder.OrderItems)
-            .Include(currentOrder => currentOrder.Restaurant)
-            .Include(currentOrder => currentOrder.Table)
-            .FirstOrDefaultAsync(currentOrder => currentOrder.Id == request.OrderId, cancellationToken);
-
-        if (order is null)
-        {
-            return NotFound(new { message = "Order not found." });
-        }
-
-        if (!await CanStartCheckoutSessionForOrderAsync(order, request.GuestAccessToken))
-        {
-            if (User.Identity?.IsAuthenticated != true)
-            {
-                return Unauthorized(new { message = "Sign in to continue payment for this order." });
-            }
-
-            return Forbid();
-        }
-
-        if (order.OrderItems.Count == 0)
-        {
-            return BadRequest(new { message = "Order has no items to pay for." });
-        }
-
-        var refusal = OnlineCheckoutEligibility.Refuse(order.Status, order.PaymentStatus, order.PaymentMethod);
-        if (refusal is not null)
-        {
-            return Conflict(new { message = refusal });
-        }
-
-        var menuItemIdsForNameFallback = order.OrderItems
-            .Where(item => string.IsNullOrWhiteSpace(item.MenuItemNameSnapshot) && item.MenuItemId.HasValue)
-            .Select(item => item.MenuItemId!.Value)
-            .Distinct()
-            .ToArray();
-
-        var menuItemNamesById = menuItemIdsForNameFallback.Length == 0
-            ? new Dictionary<Guid, string>()
-            : await _dbContext.MenuItems
-                .Where(menuItem => menuItemIdsForNameFallback.Contains(menuItem.Id))
-                .Select(menuItem => new
-                {
-                    menuItem.Id,
-                    menuItem.Name
-                })
-                .ToDictionaryAsync(menuItem => menuItem.Id, menuItem => menuItem.Name, cancellationToken);
-
-        var userId = User.FindFirstValue(ClaimTypes.NameIdentifier);
-        var email = User.FindFirstValue(ClaimTypes.Email);
-        var currency = NormalizeCurrency(order.Restaurant?.Currency ?? _stripeOptions.Currency);
-        var payment = new Payment
-        {
-            OrderId = order.Id,
-            Provider = PaymentProviders.Stripe,
-            AmountCents = PricingCalculator.ToMinorCurrencyUnits(order.TotalAmount),
-            Currency = currency,
-            Status = PaymentStatus.Pending
-        };
-
-        _dbContext.Payments.Add(payment);
-        await _dbContext.SaveChangesAsync(cancellationToken);
-
-        var returnTo = NormalizeMenuReturnPath(request.ReturnTo);
-        var sessionOptions = new SessionCreateOptions
-        {
-            Mode = "payment",
-            SuccessUrl = AddCheckoutSessionId(AddReturnToUrl(_stripeOptions.SuccessUrl, returnTo)),
-            CancelUrl = AddReturnToUrl(_stripeOptions.CancelUrl, returnTo),
-            CustomerEmail = string.IsNullOrWhiteSpace(email) ? null : email,
-            LineItems = order.OrderItems
-                .OrderBy(item => item.CreatedAt)
-                .ThenBy(item => item.Id)
-                .Select(item => new SessionLineItemOptions
-                {
-                    Quantity = item.Quantity,
-                    PriceData = new SessionLineItemPriceDataOptions
-                    {
-                        Currency = currency,
-                        UnitAmount = PricingCalculator.ToMinorCurrencyUnits(item.UnitPrice),
-                        ProductData = new SessionLineItemPriceDataProductDataOptions
-                        {
-                            Name = ResolveStripeProductName(item, menuItemNamesById)
-                        }
-                    }
-                })
-                .ToList(),
-            Metadata = new Dictionary<string, string>
-            {
-                ["mode"] = "order",
-                ["userId"] = userId ?? string.Empty,
-                [OrderIdMetadataKey] = order.Id.ToString(),
-                [PaymentIdMetadataKey] = payment.Id.ToString()
-            },
-            PaymentIntentData = new SessionPaymentIntentDataOptions
-            {
-                Metadata = new Dictionary<string, string>
-                {
-                    ["mode"] = "order",
-                    ["userId"] = userId ?? string.Empty,
-                    [OrderIdMetadataKey] = order.Id.ToString(),
-                    [PaymentIdMetadataKey] = payment.Id.ToString()
-                }
-            }
-        };
-
-        try
-        {
-            var service = new SessionService(_stripeClient);
-            var session = await service.CreateAsync(sessionOptions, cancellationToken: cancellationToken);
-
-            payment.ProviderCheckoutSessionId = session.Id;
-            payment.ProviderPaymentIntentId = session.PaymentIntentId;
-            payment.UpdatedAt = DateTime.UtcNow;
-            order.PaymentStatus = PaymentStatus.Pending;
-            order.UpdatedAt = DateTime.UtcNow;
-            _reportLogWriter.AddAudit(
-                "Payment.CheckoutSessionCreated",
-                "Order",
-                order.Id.ToString(),
-                order.RestaurantId,
-                $"Stripe checkout session created for {order.OrderNumber}.",
-                after: new
-                {
-                    orderId = order.Id,
-                    order.OrderNumber,
-                    paymentId = payment.Id,
-                    sessionId = session.Id,
-                    paymentIntentId = session.PaymentIntentId,
-                    payment.AmountCents,
-                    payment.Currency
-                });
-            _reportLogWriter.AddPaymentEvent(
-                order,
-                payment,
-                null,
-                "checkout_session.created",
-                session.Id,
-                payment.Status.ToString(),
-                "Stripe checkout session created.",
-                new
-                {
-                    sessionId = session.Id,
-                    paymentIntentId = session.PaymentIntentId,
-                    payment.AmountCents,
-                    payment.Currency
-                });
-            await _dbContext.SaveChangesAsync(cancellationToken);
-            await _orderRealtimeNotifier.OrderPaymentUpdatedAsync(order, cancellationToken);
-
-            return Ok(new CreateCheckoutSessionResponse
-            {
-                Message = "Checkout session created.",
-                SessionId = session.Id,
-                CheckoutUrl = session.Url,
-                OrderId = order.Id,
-                PaymentId = payment.Id
-            });
-        }
-        catch (StripeException ex)
-        {
-            _logger.LogError(ex, "Stripe failed to create a checkout session for order {OrderId}.", order.Id);
-
-            payment.Status = PaymentStatus.Failed;
-            payment.FailureReason = ex.StripeError?.Message ?? ex.Message;
-            payment.FailedAt = DateTime.UtcNow;
-            payment.UpdatedAt = DateTime.UtcNow;
-            order.PaymentStatus = PaymentStatus.Failed;
-            order.UpdatedAt = DateTime.UtcNow;
-            _reportLogWriter.AddAudit(
-                "Payment.CheckoutSessionFailed",
-                "Order",
-                order.Id.ToString(),
-                order.RestaurantId,
-                $"Stripe checkout session failed for {order.OrderNumber}.",
-                after: new
-                {
-                    orderId = order.Id,
-                    order.OrderNumber,
-                    paymentId = payment.Id,
-                    payment.AmountCents,
-                    payment.Currency,
-                    payment.FailureReason
-                });
-            _reportLogWriter.AddPaymentEvent(
-                order,
-                payment,
-                null,
-                "checkout_session.failed",
-                null,
-                payment.Status.ToString(),
-                "Stripe checkout session failed.",
-                new
-                {
-                    payment.AmountCents,
-                    payment.Currency,
-                    payment.FailureReason
-                });
-            await _dbContext.SaveChangesAsync(cancellationToken);
-            await _orderRealtimeNotifier.OrderPaymentUpdatedAsync(order, cancellationToken);
-
-            return BadRequest(new
-            {
-                message = "Failed to create Stripe checkout session.",
-                detail = ex.StripeError?.Message ?? ex.Message
-            });
-        }
     }
 
     /// <summary>
@@ -1664,6 +1441,7 @@ public class PaymentsController : ControllerBase
             AlreadyRefundedAmountCents = succeededRefundAmount,
             RefundableAmountCents = Math.Max(0, originalPaymentAmount - succeededRefundAmount),
             PreviousRefundCount = request.Payment?.Refunds.Count ?? 0,
+            Provider = request.Payment?.Provider,
             ProviderPaymentIntentId = request.Payment?.ProviderPaymentIntentId,
             Currency = request.Currency,
             Reason = request.Reason,
@@ -2042,6 +1820,7 @@ public class PaymentsController : ControllerBase
             StripeAccountId = payment.StripeAccountId,
             PlatformFeeAmountCents = payment.PlatformFeeAmountCents,
             StripeFeeAmountCents = payment.StripeFeeAmountCents,
+            SquareFeeAmountCents = payment.SquareFeeAmountCents,
             NetAmountCents = payment.NetAmountCents,
             ProviderReceiptUrl = payment.ProviderReceiptUrl,
             ReceiptEmail = payment.ReceiptEmail,
@@ -2130,38 +1909,6 @@ public class PaymentsController : ControllerBase
 
         error = $"Unsupported {parameterName} value. Allowed values: {string.Join(", ", Enum.GetNames<TEnum>())}.";
         return false;
-    }
-
-    private static string ResolveStripeProductName(
-        OrderItem item,
-        IReadOnlyDictionary<Guid, string> menuItemNamesById)
-    {
-        if (!string.IsNullOrWhiteSpace(item.MenuItemNameSnapshot))
-        {
-            return item.MenuItemNameSnapshot.Trim();
-        }
-
-        if (item.MenuItemId.HasValue &&
-            menuItemNamesById.TryGetValue(item.MenuItemId.Value, out var menuItemName) &&
-            !string.IsNullOrWhiteSpace(menuItemName))
-        {
-            return menuItemName.Trim();
-        }
-
-        return "Menu item";
-    }
-
-    private static string AddCheckoutSessionId(string url) =>
-        StripeCheckoutReturnUrl.WithSessionId(url);
-
-    private static string AddReturnToUrl(string url, string? returnTo)
-    {
-        if (string.IsNullOrWhiteSpace(url) || string.IsNullOrWhiteSpace(returnTo))
-        {
-            return url;
-        }
-
-        return QueryHelpers.AddQueryString(url, "returnTo", returnTo);
     }
 
     private static string? NormalizeMenuReturnPath(string? returnTo)
@@ -2676,7 +2423,7 @@ public class PaymentsController : ControllerBase
             .Include(currentPayment => currentPayment.Refunds)
             .Include(currentPayment => currentPayment.Order)
             .FirstOrDefaultAsync(
-                currentPayment => currentPayment.ProviderPaymentIntentId == charge.PaymentIntentId,
+                currentPayment => currentPayment.Provider == PaymentProviders.Stripe && currentPayment.ProviderPaymentIntentId == charge.PaymentIntentId,
                 cancellationToken);
 
         if (payment is null)
@@ -2747,7 +2494,7 @@ public class PaymentsController : ControllerBase
         var payment = await _dbContext.Payments
             .Include(item => item.Order)
             .FirstOrDefaultAsync(
-                item => item.ProviderPaymentIntentId == dispute.PaymentIntentId,
+                item => item.Provider == PaymentProviders.Stripe && item.ProviderPaymentIntentId == dispute.PaymentIntentId,
                 cancellationToken);
 
         if (payment is null)
@@ -2836,7 +2583,7 @@ public class PaymentsController : ControllerBase
             var paymentById = await _dbContext.Payments
                 .Include(currentPayment => currentPayment.Refunds)
                 .Include(currentPayment => currentPayment.Order)
-                .FirstOrDefaultAsync(currentPayment => currentPayment.Id == parsedPaymentId, cancellationToken);
+                .FirstOrDefaultAsync(currentPayment => currentPayment.Provider == PaymentProviders.Stripe && currentPayment.Id == parsedPaymentId, cancellationToken);
 
             if (paymentById is not null)
             {
@@ -2848,7 +2595,7 @@ public class PaymentsController : ControllerBase
             .Include(currentPayment => currentPayment.Refunds)
             .Include(currentPayment => currentPayment.Order)
             .FirstOrDefaultAsync(
-                currentPayment => currentPayment.ProviderCheckoutSessionId == sessionId,
+                currentPayment => currentPayment.Provider == PaymentProviders.Stripe && currentPayment.ProviderCheckoutSessionId == sessionId,
                 cancellationToken);
     }
 
@@ -2863,7 +2610,7 @@ public class PaymentsController : ControllerBase
             var paymentById = await _dbContext.Payments
                 .Include(currentPayment => currentPayment.Refunds)
                 .Include(currentPayment => currentPayment.Order)
-                .FirstOrDefaultAsync(currentPayment => currentPayment.Id == parsedPaymentId, cancellationToken);
+                .FirstOrDefaultAsync(currentPayment => currentPayment.Provider == PaymentProviders.Stripe && currentPayment.Id == parsedPaymentId, cancellationToken);
 
             if (paymentById is not null)
             {
@@ -2875,7 +2622,7 @@ public class PaymentsController : ControllerBase
             .Include(currentPayment => currentPayment.Refunds)
             .Include(currentPayment => currentPayment.Order)
             .FirstOrDefaultAsync(
-                currentPayment => currentPayment.ProviderPaymentIntentId == paymentIntentId,
+                currentPayment => currentPayment.Provider == PaymentProviders.Stripe && currentPayment.ProviderPaymentIntentId == paymentIntentId,
                 cancellationToken);
     }
 
@@ -2893,7 +2640,7 @@ public class PaymentsController : ControllerBase
             var paymentById = await _dbContext.Payments
                 .Include(currentPayment => currentPayment.Refunds)
                 .Include(currentPayment => currentPayment.Order)
-                .FirstOrDefaultAsync(currentPayment => currentPayment.Id == parsedPaymentId, cancellationToken);
+                .FirstOrDefaultAsync(currentPayment => currentPayment.Provider == PaymentProviders.Stripe && currentPayment.Id == parsedPaymentId, cancellationToken);
 
             if (paymentById is not null)
             {
@@ -2907,7 +2654,7 @@ public class PaymentsController : ControllerBase
                 .Include(currentPayment => currentPayment.Refunds)
                 .Include(currentPayment => currentPayment.Order)
                 .FirstOrDefaultAsync(
-                    currentPayment => currentPayment.ProviderPaymentIntentId == stripeRefund.PaymentIntentId,
+                    currentPayment => currentPayment.Provider == PaymentProviders.Stripe && currentPayment.ProviderPaymentIntentId == stripeRefund.PaymentIntentId,
                     cancellationToken);
         }
 
@@ -2925,7 +2672,7 @@ public class PaymentsController : ControllerBase
         {
             var refundById = payment.Refunds.FirstOrDefault(refund => refund.Id == parsedRefundId)
                 ?? await _dbContext.PaymentRefunds
-                    .FirstOrDefaultAsync(refund => refund.Id == parsedRefundId, cancellationToken);
+                    .FirstOrDefaultAsync(refund => refund.PaymentId == payment.Id && refund.Id == parsedRefundId, cancellationToken);
 
             if (refundById is not null)
             {
@@ -2935,7 +2682,7 @@ public class PaymentsController : ControllerBase
 
         return payment.Refunds.FirstOrDefault(refund => refund.ProviderRefundId == stripeRefund.Id)
             ?? await _dbContext.PaymentRefunds
-                .FirstOrDefaultAsync(refund => refund.ProviderRefundId == stripeRefund.Id, cancellationToken);
+                .FirstOrDefaultAsync(refund => refund.PaymentId == payment.Id && refund.ProviderRefundId == stripeRefund.Id, cancellationToken);
     }
 
     private static string? ResolveRefundReason(Refund stripeRefund)

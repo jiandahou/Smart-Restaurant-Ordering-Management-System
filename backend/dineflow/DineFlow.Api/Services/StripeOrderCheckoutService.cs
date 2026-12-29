@@ -15,8 +15,13 @@ using PaymentMethod = DineFlow.Infrastructure.Payments.PaymentMethod;
 
 namespace DineFlow.Api.Services;
 
-public sealed class StripeOrderCheckoutService
+public sealed class StripeOrderCheckoutService : IOrderPaymentProvider
 {
+    public string Name => PaymentProviders.Stripe;
+
+    public Task<PaymentSyncResult> SyncAsync(Payment payment, string? actorUserId, CancellationToken cancellationToken) =>
+        _paymentSyncService.SyncCheckoutSessionAsync(payment, actorUserId, cancellationToken);
+
     private readonly AppDbContext _dbContext;
     private readonly IStripeClient _stripeClient;
     private readonly StripeOptions _stripeOptions;
@@ -53,7 +58,7 @@ public sealed class StripeOrderCheckoutService
 
     /// Only an "open", unexpired session can still take payment. Anything else must not be handed
     /// back to the customer as a live checkout URL.
-    private async Task<CheckoutSessionReuse> InspectCheckoutSessionAsync(
+    private async Task<(CheckoutSessionReuse Status, string? ClientSecret)> InspectCheckoutSessionAsync(
         string sessionId,
         string stripeAccountId,
         CancellationToken cancellationToken)
@@ -67,17 +72,17 @@ public sealed class StripeOrderCheckoutService
 
             if (string.Equals(session.Status, "complete", StringComparison.OrdinalIgnoreCase))
             {
-                return CheckoutSessionReuse.AlreadyCompleted;
+                return (CheckoutSessionReuse.AlreadyCompleted, null);
             }
 
             if (!string.Equals(session.Status, "open", StringComparison.OrdinalIgnoreCase))
             {
-                return CheckoutSessionReuse.Unusable;
+                return (CheckoutSessionReuse.Unusable, null);
             }
 
             return session.ExpiresAt != default && session.ExpiresAt <= DateTime.UtcNow
-                ? CheckoutSessionReuse.Unusable
-                : CheckoutSessionReuse.Reusable;
+                ? (CheckoutSessionReuse.Unusable, null)
+                : (CheckoutSessionReuse.Reusable, session.ClientSecret);
         }
         catch (StripeException ex)
         {
@@ -85,7 +90,7 @@ public sealed class StripeOrderCheckoutService
                 ex,
                 "Could not verify checkout session {SessionId}; preserving it because its state is indeterminate.",
                 sessionId);
-            return CheckoutSessionReuse.Indeterminate;
+            return (CheckoutSessionReuse.Indeterminate, null);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -97,55 +102,57 @@ public sealed class StripeOrderCheckoutService
                 ex,
                 "Unexpected failure while verifying checkout session {SessionId}; preserving it because its state is indeterminate.",
                 sessionId);
-            return CheckoutSessionReuse.Indeterminate;
+            return (CheckoutSessionReuse.Indeterminate, null);
         }
     }
 
-    public async Task<StripeCheckoutStartResult> StartAsync(
+    public async Task<CheckoutStartResult> StartAsync(
         Guid orderId,
         string? customerEmail,
         string? returnTo,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        CheckoutOptions? options = null)
     {
         if (string.IsNullOrWhiteSpace(_stripeOptions.SecretKey))
         {
-            return StripeCheckoutStartResult.Failure(
+            return CheckoutStartResult.Failure(
                 StatusCodes.Status503ServiceUnavailable,
                 "Stripe is not configured.");
         }
 
         await using var transaction = await _dbContext.Database.BeginTransactionAsync(
-            IsolationLevel.Serializable,
+            IsolationLevel.ReadCommitted,
             cancellationToken);
 
-        var order = await _dbContext.Orders
+        var order = await _dbContext.OrderForPayment(orderId)
             .Include(item => item.OrderItems)
-            .Include(item => item.Restaurant)
             .Include(item => item.Table)
             .FirstOrDefaultAsync(item => item.Id == orderId, cancellationToken);
 
         if (order is null)
         {
-            return StripeCheckoutStartResult.Failure(StatusCodes.Status404NotFound, "Order not found.");
+            return CheckoutStartResult.Failure(StatusCodes.Status404NotFound, "Order not found.");
         }
 
         if (order.OrderItems.Count == 0)
         {
-            return StripeCheckoutStartResult.Failure(StatusCodes.Status400BadRequest, "Order has no items to pay for.");
+            return CheckoutStartResult.Failure(StatusCodes.Status400BadRequest, "Order has no items to pay for.");
         }
 
         var refusal = OnlineCheckoutEligibility.Refuse(order.Status, order.PaymentStatus, order.PaymentMethod);
         if (refusal is not null)
         {
-            return StripeCheckoutStartResult.Failure(StatusCodes.Status409Conflict, refusal);
+            return CheckoutStartResult.Failure(StatusCodes.Status409Conflict, refusal);
         }
 
-        var restaurant = order.Restaurant;
+        var restaurant = order.RestaurantId is Guid venueId
+            ? await _dbContext.PaymentVenue(venueId).SingleOrDefaultAsync(cancellationToken)
+            : null;
         if (restaurant is null ||
             string.IsNullOrWhiteSpace(restaurant.StripeAccountId) ||
             !restaurant.StripeChargesEnabled)
         {
-            return StripeCheckoutStartResult.Failure(
+            return CheckoutStartResult.Failure(
                 StatusCodes.Status409Conflict,
                 "Online payment is not available until this restaurant completes Stripe onboarding.");
         }
@@ -160,13 +167,16 @@ public sealed class StripeOrderCheckoutService
             .OrderByDescending(item => item.CreatedAt)
             .FirstOrDefaultAsync(cancellationToken);
 
-        if (payment is not null &&
-            !string.IsNullOrWhiteSpace(payment.ProviderCheckoutSessionId) &&
-            !string.IsNullOrWhiteSpace(payment.CheckoutUrl))
+        if (await _dbContext.Payments.AnyAsync(p => p.OrderId == order.Id &&
+            p.Status == PaymentStatus.Pending && (p.Provider != Name ||
+                p.StripeAccountId != restaurant.StripeAccountId || p.IdempotencyKey == null), cancellationToken))
+            return CheckoutStartResult.Failure(409, "Another payment is being confirmed.");
+
+        if (payment is not null && !string.IsNullOrWhiteSpace(payment.ProviderCheckoutSessionId))
         {
             // A locally-Pending payment says nothing about whether Stripe still accepts the
             // session — they expire (24h by default). Ask Stripe before handing the URL back.
-            var reuse = await InspectCheckoutSessionAsync(
+            var (reuse, clientSecret) = await InspectCheckoutSessionAsync(
                 payment.ProviderCheckoutSessionId!,
                 restaurant.StripeAccountId!,
                 cancellationToken);
@@ -174,7 +184,7 @@ public sealed class StripeOrderCheckoutService
             if (reuse == CheckoutSessionReuse.Reusable)
             {
                 await transaction.CommitAsync(cancellationToken);
-                return StripeCheckoutStartResult.Success(MapResponse(order, payment, "Existing checkout session reused."));
+                return MapResponse(order, payment, "Existing checkout session reused.", clientSecret);
             }
 
             if (reuse == CheckoutSessionReuse.AlreadyCompleted)
@@ -190,13 +200,13 @@ public sealed class StripeOrderCheckoutService
 
                 if (!syncResult.IsSuccess)
                 {
-                    return StripeCheckoutStartResult.Failure(
+                    return CheckoutStartResult.Failure(
                         syncResult.StatusCode,
                         "This order has already been paid, but its local status could not be refreshed yet.",
                         syncResult.Message);
                 }
 
-                return StripeCheckoutStartResult.Failure(
+                return CheckoutStartResult.Failure(
                     StatusCodes.Status409Conflict,
                     "Payment confirmed. The order status has been updated.");
             }
@@ -207,7 +217,7 @@ public sealed class StripeOrderCheckoutService
                 // session and its idempotency key; replacing either while Stripe is unreachable
                 // can create a second payable Checkout Session.
                 await transaction.CommitAsync(cancellationToken);
-                return StripeCheckoutStartResult.Failure(
+                return CheckoutStartResult.Failure(
                     StatusCodes.Status502BadGateway,
                     "The existing checkout session could not be confirmed with Stripe.",
                     "The original payment link was preserved. Please wait and try again; no new checkout session was created.");
@@ -225,6 +235,18 @@ public sealed class StripeOrderCheckoutService
             payment.IdempotencyKey = $"order-checkout-{payment.Id:N}-{Guid.NewGuid():N}";
             payment.UpdatedAt = DateTime.UtcNow;
             await _dbContext.SaveChangesAsync(cancellationToken);
+        }
+
+        if (restaurant.OnlinePaymentProvider != Name)
+        {
+            if (payment is not null)
+            {
+                payment.Status = PaymentStatus.Expired;
+                order.PaymentStatus = PaymentStatus.Expired;
+                await _dbContext.SaveChangesAsync(cancellationToken);
+                await transaction.CommitAsync(cancellationToken);
+            }
+            return CheckoutStartResult.Failure(409, "Payment settings have changed. Reopen checkout.");
         }
 
         var amountCents = PricingCalculator.ToMinorCurrencyUnits(order.TotalAmount);
@@ -257,11 +279,15 @@ public sealed class StripeOrderCheckoutService
             ["orderId"] = order.Id.ToString(),
             ["paymentId"] = payment.Id.ToString()
         };
+        var embed = options?.Embedded == true && !string.IsNullOrWhiteSpace(_stripeOptions.PublishableKey);
+        var successUrl = AppendSessionId(AddReturnTo(_stripeOptions.SuccessUrl, returnTo));
         var sessionOptions = new SessionCreateOptions
         {
             Mode = "payment",
-            SuccessUrl = AppendSessionId(AddReturnTo(_stripeOptions.SuccessUrl, returnTo)),
-            CancelUrl = AddReturnTo(_stripeOptions.CancelUrl, returnTo),
+            UiMode = embed ? "embedded_page" : null,
+            ReturnUrl = embed ? successUrl : null,
+            SuccessUrl = embed ? null : successUrl,
+            CancelUrl = embed ? null : AddReturnTo(_stripeOptions.CancelUrl, returnTo),
             // Bounded on purpose. Stripe's default leaves the link payable for 24 hours, long after
             // the kitchen has closed on the order it belongs to. Deliberately no AfterExpiration:
             // Stripe's recovery URL mints a second payable session this service cannot see, and the
@@ -353,7 +379,7 @@ public sealed class StripeOrderCheckoutService
             await transaction.CommitAsync(cancellationToken);
             await _orderRealtimeNotifier.OrderPaymentUpdatedAsync(order, cancellationToken);
 
-            return StripeCheckoutStartResult.Success(MapResponse(order, payment, "Checkout session created."));
+            return MapResponse(order, payment, "Checkout session created.", session.ClientSecret);
         }
         catch (StripeException ex)
         {
@@ -366,22 +392,31 @@ public sealed class StripeOrderCheckoutService
             await transaction.CommitAsync(cancellationToken);
             await _orderRealtimeNotifier.OrderPaymentUpdatedAsync(order, cancellationToken);
 
-            return StripeCheckoutStartResult.Failure(
+            return CheckoutStartResult.Failure(
                 StatusCodes.Status400BadRequest,
                 "Payment could not be started. Please try again.",
                 ex.StripeError?.Message ?? ex.Message);
         }
     }
 
-    private static CreateCheckoutSessionResponse MapResponse(OrderEntity order, Payment payment, string message) =>
-        new()
+    private CheckoutStartResult MapResponse(OrderEntity order, Payment payment, string message, string? secret)
+    {
+        // Never persist client secrets. Get the current one from Stripe on a resume.
+        var embedded = string.IsNullOrWhiteSpace(payment.CheckoutUrl);
+        if (embedded && (string.IsNullOrWhiteSpace(secret) || string.IsNullOrWhiteSpace(_stripeOptions.PublishableKey)))
+            return CheckoutStartResult.Failure(502, "This checkout could not be reopened. Try again shortly.");
+
+        return CheckoutStartResult.Success(new CreateCheckoutSessionResponse
         {
             Message = message,
             SessionId = payment.ProviderCheckoutSessionId!,
-            CheckoutUrl = payment.CheckoutUrl!,
+            CheckoutUrl = payment.CheckoutUrl ?? "",
+            Mode = embedded ? "stripeEmbedded" : "hosted",
+            Stripe = embedded ? new StripeCheckoutForm(_stripeOptions.PublishableKey, payment.StripeAccountId!, secret!) : null,
             OrderId = order.Id,
             PaymentId = payment.Id
-        };
+        });
+    }
 
     private static string NormalizeCurrency(string? currency) =>
         string.IsNullOrWhiteSpace(currency) ? "aud" : currency.Trim().ToLowerInvariant();
@@ -393,18 +428,4 @@ public sealed class StripeOrderCheckoutService
 
     private static string AppendSessionId(string url) =>
         StripeCheckoutReturnUrl.WithSessionId(url);
-}
-
-public sealed record StripeCheckoutStartResult(
-    bool IsSuccess,
-    int StatusCode,
-    string Message,
-    string? Detail,
-    CreateCheckoutSessionResponse? Response)
-{
-    public static StripeCheckoutStartResult Success(CreateCheckoutSessionResponse response) =>
-        new(true, StatusCodes.Status200OK, response.Message, null, response);
-
-    public static StripeCheckoutStartResult Failure(int statusCode, string message, string? detail = null) =>
-        new(false, statusCode, message, detail, null);
 }

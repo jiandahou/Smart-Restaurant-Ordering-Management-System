@@ -4,7 +4,7 @@ using DineFlow.Infrastructure.Payments;
 namespace DineFlow.Api.Services;
 
 /// <summary>
-/// Customer-facing transactional mail for payments: the Stripe receipt and the outcome of a refund.
+/// Customer-facing mail for online payment receipts and refund outcomes.
 /// </summary>
 /// <remarks>
 /// <para>

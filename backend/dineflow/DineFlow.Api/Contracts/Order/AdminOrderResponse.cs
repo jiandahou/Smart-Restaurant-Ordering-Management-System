@@ -181,6 +181,7 @@ public sealed class AdminOrderPaymentResponse
     public long PlatformFeeAmountCents { get; set; }
 
     public long? StripeFeeAmountCents { get; set; }
+    public long? SquareFeeAmountCents { get; set; }
 
     public long? NetAmountCents { get; set; }
 

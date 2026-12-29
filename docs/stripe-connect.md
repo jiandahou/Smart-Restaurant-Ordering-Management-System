@@ -1,6 +1,9 @@
 # Stripe Connect production setup
 
-DineFlow uses Stripe Connect **direct charges**. Each customer charge is created
+Stripe is the default for existing venues. See [restaurant payment settings](square-payments.md)
+for per-venue switching, Square setup and the refund behaviour after switching.
+
+For Stripe orders, DineFlow uses Stripe Connect **direct charges**. Each customer charge is created
 inside the restaurant's connected Stripe account. Stripe processing fees and
 payment losses are assigned to that restaurant account; DineFlow can collect an
 optional application fee from each order.

@@ -1,6 +1,7 @@
 using DineFlow.Infrastructure.Billing;
 using DineFlow.Infrastructure.Identity;
 using DineFlow.Infrastructure.Menu;
+using DineFlow.Infrastructure.Payments;
 
 namespace DineFlow.Infrastructure.Restaurant;
 
@@ -41,6 +42,15 @@ public class Restaurant
     public string Currency { get; set; } = string.Empty;
 
     public RestaurantPaymentPolicy PaymentPolicy { get; set; } = RestaurantPaymentPolicy.PayAtCounterAllowed;
+
+    /// Applies only to new customer payments. Platform billing is independent.
+    public string OnlinePaymentProvider { get; set; } = PaymentProviders.Stripe;
+
+    public string? SquareApplicationId { get; set; }
+    public string? SquareMerchantId { get; set; }
+    public string? SquareLocationId { get; set; }
+    public string? SquareLocationName { get; set; }
+    public bool SquareChargesEnabled { get; set; }
 
     public string? StripeAccountId { get; set; }
 

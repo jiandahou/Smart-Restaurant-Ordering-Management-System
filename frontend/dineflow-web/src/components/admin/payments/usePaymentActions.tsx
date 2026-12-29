@@ -4,10 +4,12 @@ import { toast } from 'sonner'
 import {
   approveAdminRefundRequest, createOrderCheckoutSession, refundAdminOrder, rejectAdminRefundRequest,
   resendAdminPaymentReceipt, syncAdminPayment, type AdminOrder, type AdminRefundRequest,
-  type PaymentEnvironment, type RefundOrderRequest,
+  type PaymentEnvironment, type RefundOrderRequest, type CreateCheckoutSessionResponse,
 } from '@/api/auth'
 import { ApproveRefundRequestDialog, type RefundMode as RefundApprovalMode } from '@/components/orders/ApproveRefundRequestDialog'
 import { OrderRefundDialog, type RefundMode } from '@/components/orders/OrderRefundDialog'
+import { getPaymentStatusLabel } from '@/components/orders/PaymentStatusBadge'
+import { formatMoney } from '@/lib/formatMoney'
 import { approvalKey, prefillPerItemApproval } from '@/components/orders/perItemApproval'
 import { parseRefundAmountCents } from '@/components/orders/refundAmount'
 import { Button } from '@/components/ui/button'
@@ -17,7 +19,8 @@ import {
 import { Textarea } from '@/components/ui/textarea'
 import { publishOperationalStatusInvalidated } from '@/lib/operationalNotifications'
 import { isOrderPayable } from '@/lib/orderStats'
-import { canRefundOrder } from '@/lib/paymentRefunds'
+import { canRefundOrder, processorMode } from '@/lib/paymentRefunds'
+import { EmbeddedCheckout } from '@/components/ordering/EmbeddedCheckout'
 
 export function usePaymentActions(
   paymentEnvironment: PaymentEnvironment | undefined,
@@ -34,6 +37,8 @@ export function usePaymentActions(
     target?.focus()
     origin.current = null
   }
+  const [checkout, setCheckout] = useState<CreateCheckoutSessionResponse | null>(null)
+  const [charging, setCharging] = useState(false)
   const [submittingOrderId, setSubmittingOrderId] = useState<string | null>(null)
   const [refundingOrderId, setRefundingOrderId] = useState<string | null>(null)
   const [syncingPaymentId, setSyncingPaymentId] = useState<string | null>(null)
@@ -58,17 +63,20 @@ export function usePaymentActions(
 
     try {
       const response = await createOrderCheckoutSession({
-        orderId: order.id,
+        orderId: order.id, checkout: { embedded: true },
       })
 
-      toast.success('Checkout session created', {
-        description: `${order.orderNumber} is ready in Stripe Checkout.`,
-      })
-
-      window.location.assign(response.checkoutUrl)
+      if (response.mode === 'square' || response.mode === 'stripeEmbedded') {
+        setCheckout(response)
+      } else if (response.checkoutUrl) {
+        window.location.assign(response.checkoutUrl)
+      } else {
+        toast.info(response.message)
+        refresh()
+      }
     } catch (error) {
       toast.error('Could not create checkout session', {
-        description: error instanceof Error ? error.message : 'Stripe checkout failed',
+        description: error instanceof Error ? error.message : 'Checkout failed',
       })
     } finally {
       setSubmittingOrderId(null)
@@ -84,13 +92,13 @@ export function usePaymentActions(
     setSyncingPaymentId(payment.id)
     try {
       const synced = await syncAdminPayment(payment.id)
-      toast.success('Synced from Stripe', {
-        description: `${order.orderNumber} is now ${synced.status}.`,
+      toast.success(`Synced from ${payment.provider}`, {
+        description: `${order.orderNumber} · ${getPaymentStatusLabel(synced.status)}`,
       })
       refresh()
     } catch (error) {
-      toast.error('Could not sync from Stripe', {
-        description: error instanceof Error ? error.message : 'Stripe could not be reached.',
+      toast.error(`Could not sync from ${payment.provider}`, {
+        description: error instanceof Error ? error.message : 'The payment provider could not be reached.',
       })
     } finally {
       setSyncingPaymentId(null)
@@ -126,16 +134,24 @@ export function usePaymentActions(
     try {
       const updatedOrder = await refundAdminOrder(pendingRefundOrder.id, payload)
       refresh()
-      toast.success('Refund created', {
-        description: `${pendingRefundOrder.orderNumber} is now ${updatedOrder.paymentStatus}.`,
-      })
+      const payment = updatedOrder.latestPayment
+      if (payment?.hasPendingRefund) {
+        toast.info('Refund awaiting confirmation', { description: `${updatedOrder.orderNumber} · ${payment.provider}` })
+      } else {
+        const balance = payment && payment.refundableAmountCents > 0
+          ? ` · ${formatMoney(payment.refundableAmountCents / 100, payment.currency)} still refundable`
+          : ''
+        toast.success(getPaymentStatusLabel(updatedOrder.paymentStatus), {
+          description: `${updatedOrder.orderNumber}${payment ? ' · ' + payment.provider : ''}${balance}`,
+        })
+      }
       setPendingRefundOrder(null)
       setRefundReason('')
       setRefundMode('full')
       setRefundAmount('')
     } catch (error) {
       toast.error('Could not refund payment', {
-        description: error instanceof Error ? error.message : 'Stripe refund failed',
+        description: error instanceof Error ? error.message : 'Refund failed',
       })
     } finally {
       setRefundingOrderId(null)
@@ -146,7 +162,7 @@ export function usePaymentActions(
     setReviewingRefundRequestId(refundRequest.id)
 
     try {
-      await approveAdminRefundRequest(refundRequest.id, {
+      const updated = await approveAdminRefundRequest(refundRequest.id, {
         note: refundApprovalNote.trim() || undefined,
         // One or the other, never both: the server refuses two answers to "how much".
         amountCents: refundApprovalMode === 'partial'
@@ -164,8 +180,8 @@ export function usePaymentActions(
       // The bell counts what is still waiting. Without this it keeps saying so for up to a minute
       // after the thing was dealt with, which is how a badge stops being believed.
       publishOperationalStatusInvalidated(refundRequest.restaurantId ?? undefined)
-      toast.success('Refund request approved', {
-        description: `${refundRequest.orderNumber} has been sent to Stripe for refund.`,
+      toast.success(updated?.status === 'Processing' ? 'Refund awaiting confirmation' : 'Refund request approved', {
+        description: `${refundRequest.orderNumber} has been sent to ${refundRequest.provider ?? 'Stripe'} for refund.`,
       })
       setApprovingRefundRequest(null)
       setRefundApprovalNote('')
@@ -208,7 +224,7 @@ export function usePaymentActions(
     }
   }
 
-  const transactionBusy = submittingOrderId !== null || refundingOrderId !== null ||
+  const transactionBusy = charging || submittingOrderId !== null || refundingOrderId !== null ||
     syncingPaymentId !== null || resendingReceiptPaymentId !== null || reviewingRefundRequestId !== null
 
   const renderPaymentAction = (order: AdminOrder) => {
@@ -224,6 +240,7 @@ export function usePaymentActions(
           aria-label={`Checkout for ${order.orderNumber}`}
           onClick={(event) => {
             event.stopPropagation()
+            origin.current = event.currentTarget
             void handleCheckout(order)
           }}
           disabled={disabled || transactionBusy}
@@ -319,10 +336,36 @@ export function usePaymentActions(
 
   const dialogs = (
     <>
+      <Dialog open={!!checkout} onOpenChange={next => { if (!next && !charging) setCheckout(null) }}>
+        <DialogContent className="max-h-[90dvh] overflow-y-auto" onCloseAutoFocus={restoreFocus} showCloseButton={!charging}>
+          <DialogHeader>
+            <DialogTitle>Customer checkout</DialogTitle>
+            <DialogDescription>Ask the customer to enter their own payment details.</DialogDescription>
+          </DialogHeader>
+          {checkout && <EmbeddedCheckout session={checkout} onBusyChange={setCharging}
+            onSquareToken={async (squareToken, form) => {
+              try {
+                const result = await createOrderCheckoutSession({
+                  orderId: checkout.orderId,
+                  checkout: { embedded: true, squareToken, amountCents: form.amountCents, locationId: form.locationId },
+                })
+                if (result.mode === 'complete') toast.success(result.message)
+                else toast.info(result.message)
+              } catch (error) {
+                toast.error('Check the payment before retrying', {
+                  description: error instanceof Error ? error.message : 'Re-sync the order to confirm the outcome.',
+                })
+              } finally {
+                setCheckout(null)
+                refresh()
+              }
+            }} />}
+        </DialogContent>
+      </Dialog>
       <ApproveRefundRequestDialog
         onCloseAutoFocus={restoreFocus}
         request={approvingRefundRequest}
-        environmentMode={paymentEnvironment?.mode ?? null}
+        environmentMode={processorMode(paymentEnvironment, approvingRefundRequest?.provider)}
         note={refundApprovalNote}
         mode={refundApprovalMode}
         amount={refundApprovalAmount}
@@ -418,7 +461,7 @@ export function usePaymentActions(
       <OrderRefundDialog
         onCloseAutoFocus={restoreFocus}
         order={pendingRefundOrder}
-        environmentMode={paymentEnvironment?.mode ?? null}
+        environmentMode={processorMode(paymentEnvironment, pendingRefundOrder?.latestPayment?.provider)}
         reason={refundReason}
         mode={refundMode}
         amount={refundAmount}

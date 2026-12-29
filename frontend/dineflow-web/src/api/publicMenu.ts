@@ -16,6 +16,7 @@ export type PublicOrderingRestaurant = {
   timezone: string
   currency: string
   paymentPolicy: 'PrepayRequired' | 'PayAtCounterAllowed'
+  onlinePaymentProvider?: 'Stripe' | 'Square'
   onlinePaymentsEnabled: boolean
   acceptingOrders: boolean
   openingHoursJson: string

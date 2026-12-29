@@ -108,7 +108,15 @@ public sealed class OrderPaymentLanding(
         // Recorded as a failure it was worse than useless: an audit line saying the customer's
         // money could not be returned, written while the refund that returned it was in flight.
         // That line is the one a person is meant to act on, and it must not cry wolf.
-        if (result.StatusCode == StatusCodes.Status409Conflict)
+        if (result.Refund?.Status == PaymentRefundStatus.Pending)
+        {
+            logger.LogInformation("Refund {RefundId} for {OrderNumber} is awaiting confirmation.",
+                result.Refund.Id, order.OrderNumber);
+            return;
+        }
+
+        if (result.StatusCode == StatusCodes.Status409Conflict && result.Refund == null &&
+            order.Payments.Any(p => p.Refunds.Any(r => r.Status == PaymentRefundStatus.Pending)))
         {
             logger.LogInformation(
                 "A refund for {OrderNumber} was already under way when a second notice of the same payment arrived.",

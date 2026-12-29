@@ -173,6 +173,9 @@ export function StaffOrdersPage() {
       if (action === 'Settle' || reasonRequired.has(action)) setDecision(undefined)
       if (action === 'Settle') {
         toast.success('Counter payment recorded', { description: order.orderNumber })
+      } else if (updated.refundOutcome) {
+        const notify = updated.refundOutcome.failed ? toast.error : toast.info
+        notify(`${order.orderNumber} is now ${updated.status}`, { description: updated.refundOutcome.message })
       } else {
         toast.success(`${order.orderNumber} · ${transitionLabels[action]}`, { description: `Order is now ${updated.status}.` })
         if (action === 'Accept') publishOperationalSuccess(
@@ -235,7 +238,9 @@ export function StaffOrdersPage() {
   )
   const requested = refund.order?.pendingRefundRequest
   const latest = requested && visible.find((order) => order.id === refund.order?.id)?.pendingRefundRequest
-  const reviewBlock = readOnly ? 'Refresh the queue before deciding this request.'
+  const canReviewRefunds = platform || user?.roles.some(role => role === 'Admin' || role === 'RestaurantOwner')
+  const reviewBlock = !canReviewRefunds ? 'A manager must review this refund request.'
+    : readOnly ? 'Refresh the queue before deciding this request.'
     : requested && (latest?.id !== requested.id || latest.requestedAmountCents !== requested.requestedAmountCents ||
       latest.fullRefundWouldCancelOrder !== requested.fullRefundWouldCancelOrder)
       ? 'The request has changed. Close this window and check the latest order.'

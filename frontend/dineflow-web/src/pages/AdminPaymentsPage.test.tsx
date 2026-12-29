@@ -7,7 +7,7 @@ import { formatMoney } from '@/lib/formatMoney'
 import { AdminPaymentsPage } from './AdminPaymentsPage'
 
 const api = vi.hoisted(() => ({
-  getAdminOrders: vi.fn(), getAdminOrderSummary: vi.fn(), getRestaurants: vi.fn(),
+  createOrderCheckoutSession: vi.fn(), getAdminOrders: vi.fn(), getAdminOrderSummary: vi.fn(), getRestaurants: vi.fn(),
   getPaymentEnvironment: vi.fn(), getAdminRefundRequests: vi.fn(), getAdminRefunds: vi.fn(),
   getAdminRefundSummary: vi.fn(), approveAdminRefundRequest: vi.fn(), rejectAdminRefundRequest: vi.fn(),
 }))
@@ -130,6 +130,35 @@ describe('Admin payments', () => {
     await act(async () => resolve(page([order])))
     expect(button('Approve refund for ORD-11')).toBeEnabled()
     expect(screen.queryByText('Checkout')).not.toBeInTheDocument()
+  })
+
+  it('opens the selected payment form in the admin checkout dialog', async () => {
+    const user = userEvent.setup()
+    const checkoutPage = { mount: vi.fn(), destroy: vi.fn() }
+    const Stripe = vi.fn(() => ({ createEmbeddedCheckoutPage: async () => checkoutPage }))
+    vi.stubGlobal('Stripe', Stripe)
+    api.createOrderCheckoutSession.mockResolvedValue({
+      orderId: order.id, provider: 'Stripe', mode: 'stripeEmbedded',
+      stripe: { accountId: 'acct_venue', publishableKey: 'pk_test', clientSecret: 'session' },
+    })
+    payments('?view=orders')
+    await user.click(await checkout())
+    expect(api.createOrderCheckoutSession).toHaveBeenCalledWith({ orderId: order.id, checkout: { embedded: true } })
+    expect(await screen.findByRole('dialog')).toHaveTextContent('Secure checkout with Stripe')
+    expect(Stripe).toHaveBeenCalledWith('pk_test', { stripeAccount: 'acct_venue' })
+    expect(checkoutPage.mount).toHaveBeenCalledTimes(1)
+    await user.keyboard('{Escape}')
+    await waitFor(() => expect(checkoutPage.destroy).toHaveBeenCalledTimes(1))
+  })
+
+  it('requires the original Square environment for a refund request after switching to Stripe', async () => {
+    api.getPaymentEnvironment.mockResolvedValue({ mode: 'Live', squareMode: 'Test' })
+    api.getAdminRefundRequests.mockResolvedValue(page([{ ...request, provider: 'Square' }]))
+    const user = userEvent.setup()
+    payments('?view=requests')
+    await user.click(await approve())
+    expect(button('Confirm Square refund')).toBeEnabled()
+    expect(screen.queryByLabelText(/Type ORD-11/)).not.toBeInTheDocument()
   })
 
   it('requires the live order number and validates each selection even when the sum fits', async () => {

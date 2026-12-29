@@ -9,15 +9,20 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { Input } from '@/components/ui/input'
 import { DirectoryError } from './DirectoryControls'
 import { formatDate } from './directoryDate'
+import { PaymentProviderSettings } from './PaymentProviderSettings'
 
 export function RestaurantPaymentsDialog({
   restaurant,
+  afterSquareConnect = false,
+  canChooseProvider,
   isPlatformOwner,
   onUpdated,
   open,
   onOpenChange,
 }: {
   restaurant: Restaurant
+  afterSquareConnect?: boolean
+  canChooseProvider?: boolean
   isPlatformOwner: boolean
   onUpdated: () => Promise<void> | void
   open: boolean
@@ -180,7 +185,7 @@ export function RestaurantPaymentsDialog({
         <DialogHeader>
           <DialogTitle>{restaurant.name} payments</DialogTitle>
           <DialogDescription>
-            {isPlatformOwner ? 'Manage Stripe, order fees and one-time setup charges.' : 'Manage Stripe and review the fees for this restaurant.'}
+            Choose how this restaurant accepts online payments and review platform fees.
           </DialogDescription>
         </DialogHeader>
 
@@ -191,11 +196,17 @@ export function RestaurantPaymentsDialog({
           </div>
         ) : settings ? (
           <div className="restaurant-payment-stack">
+            <PaymentProviderSettings settings={settings} afterSquareConnect={afterSquareConnect}
+              canChoose={canChooseProvider ?? isPlatformOwner}
+              disabled={loading || workingAction !== null} runAction={runAction} onUpdate={async next => {
+                setSettings(next)
+                await onUpdated()
+              }}>
             <section className="restaurant-payment-section">
               <div className="restaurant-payment-section-heading">
                 <div>
                   <strong>Stripe Connect</strong>
-                  <span>Customer payments settle directly into this restaurant's Stripe account.</span>
+                  <span>Stripe payments settle in this restaurant’s connected account.</span>
                 </div>
                 <Badge variant={statusVariant}>{statusLabel.replace(/([a-z])([A-Z])/g, '$1 $2')}</Badge>
               </div>
@@ -305,12 +316,12 @@ export function RestaurantPaymentsDialog({
                 ) : null}
               </div>
             </section>
-
+            </PaymentProviderSettings>
             <section className="restaurant-payment-section">
               <div className="restaurant-payment-section-heading">
                 <div>
                   <strong>Platform pricing</strong>
-                  <span>These are platform fees, separate from Stripe's processing fees.</span>
+                  <span>Per-order fees apply to both providers. Setup fees are billed through Stripe.</span>
                 </div>
                 <Badge variant="outline">{settings.currency}</Badge>
               </div>

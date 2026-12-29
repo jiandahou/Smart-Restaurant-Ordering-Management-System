@@ -7,6 +7,7 @@ import { SortButton } from '@/components/admin/AdminOrderToolbar'
 import { OrderStatusBadge } from '@/components/orders/OrderStatusBadge'
 import { PaymentStatusBadge } from '@/components/orders/PaymentStatusBadge'
 import { PaymentSettlementPanel } from '@/components/orders/PaymentSettlementPanel'
+import { processorMode } from '@/lib/paymentRefunds'
 import { ProviderIdentifier } from '@/components/orders/ProviderIdentifier'
 import type { AdminOrderSort, AdminOrderSortKey } from '@/lib/adminOrderManagement'
 import { formatMoney } from '@/lib/formatMoney'
@@ -42,18 +43,20 @@ function TransactionDetails({ order, environment, actions, disabled }: Pick<Prop
       <PaymentDetail order={order}>
         {payment && <>
           <dl className="ledger-identifiers">
+            {payment.provider === 'Square' ? <div><dt>Provider</dt><dd>Square</dd></div> : (
+              <div>
+                <dt>Checkout session</dt>
+                <dd><ProviderIdentifier value={payment.providerCheckoutSessionId} fallback="No checkout session" label="checkout session id" /></dd>
+              </div>
+            )}
             <div>
-              <dt>Checkout session</dt>
-              <dd><ProviderIdentifier value={payment.providerCheckoutSessionId} fallback="No checkout session" label="checkout session id" /></dd>
-            </div>
-            <div>
-              <dt>Payment intent</dt>
-              <dd><ProviderIdentifier value={payment.providerPaymentIntentId} fallback="No payment intent" label="payment intent id" /></dd>
+              <dt>{payment.provider === 'Square' ? 'Payment ID' : 'Payment intent'}</dt>
+              <dd><ProviderIdentifier value={payment.providerPaymentIntentId} fallback="No payment reference" label="payment reference" /></dd>
             </div>
           </dl>
           <fieldset disabled={disabled || actions.transactionBusy} aria-label="Payment settlement">
             <PaymentSettlementPanel
-              payment={payment} fallbackCurrency={order.currency} isLiveMode={environment?.mode === 'Live'}
+              payment={payment} fallbackCurrency={order.currency} isLiveMode={processorMode(environment, payment.provider) === 'Live'}
               syncing={actions.syncingPaymentId === payment.id}
               resendingReceipt={actions.resendingReceiptPaymentId === payment.id}
               onSync={() => void actions.syncPayment(order)}
@@ -77,7 +80,8 @@ export function PaymentOrders({ orders, actions, environment, sort, onSort, disa
       {orders.map((order) => {
         const expanded = expandedId === order.id
         const created = new Date(order.createdAt)
-        const method = order.paymentMethod === 'PayAtCounter' ? 'Pay at counter' : 'Online'
+        const method = order.paymentMethod === 'PayAtCounter' ? 'Pay at counter'
+          : order.latestPayment?.provider ?? 'Online'
         const attempts = order.paymentAttempts
         return (
           <article key={order.id} className="ledger-order" data-expanded={expanded} aria-label={order.orderNumber}>

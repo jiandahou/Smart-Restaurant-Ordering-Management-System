@@ -30,6 +30,8 @@ public class RestaurantResponse
 
     public string StripeConnectStatus { get; set; } = "NotConnected";
 
+    public string OnlinePaymentProvider { get; set; } = "Stripe";
+
     public bool OnlinePaymentsEnabled { get; set; }
 
     /// <summary>
@@ -142,6 +144,8 @@ public class RestaurantOperationsResponse
     public bool AutoAcceptOrders { get; set; }
 
     public string StripeConnectStatus { get; set; } = "NotConnected";
+
+    public string OnlinePaymentProvider { get; set; } = "Stripe";
 
     public bool OnlinePaymentsEnabled { get; set; }
 

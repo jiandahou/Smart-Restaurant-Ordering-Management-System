@@ -69,8 +69,8 @@ public sealed class SharedCartReleaseGapTests : IAsyncLifetime
         client.PostAsJsonAsync($"/api/public/carts/{cart}/checkout", new CheckoutCartRequest
         {
             ExpectedCheckoutVersion = version, ExpectedCartUpdatedAt = reviewedAt,
-            AcceptedCustomerTermsVersion = "2026-08-08",
-            AcknowledgedPrivacyPolicyVersion = "2026-08-08", AcknowledgedAllergenNoticeVersion = "2026-08-08"
+            AcceptedCustomerTermsVersion = DineFlow.Api.Compliance.LegalDocumentVersions.CustomerTerms,
+            AcknowledgedPrivacyPolicyVersion = DineFlow.Api.Compliance.LegalDocumentVersions.PrivacyPolicy, AcknowledgedAllergenNoticeVersion = "2026-08-08"
         });
 
     [RequiresPostgresFact]

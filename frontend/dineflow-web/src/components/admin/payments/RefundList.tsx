@@ -51,8 +51,8 @@ function RefundDetails({ entry }: { entry: Entry }) {
           <div><dt>Refund ID</dt><dd>
             <ProviderIdentifier value={request ? entry.paymentRefundId : entry.providerRefundId || entry.id} fallback="No refund yet" label="refund id" />
           </dd></div>
-          <div><dt>Payment intent</dt><dd>
-            <ProviderIdentifier value={entry.providerPaymentIntentId} fallback="No payment intent" label="payment intent id" />
+          <div><dt>{entry.provider ?? 'Stripe'} payment</dt><dd>
+            <ProviderIdentifier value={entry.providerPaymentIntentId} fallback="No payment reference" label="payment reference" />
           </dd></div>
           {entry.restaurantId && <div><dt>Restaurant ID</dt><dd>
             <ProviderIdentifier value={entry.restaurantId} fallback="Unavailable" label="restaurant id" />

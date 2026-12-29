@@ -26,6 +26,7 @@ namespace DineFlow.Api.Services;
 public sealed class UnacceptableOrderRefundService(
     IServiceScopeFactory scopeFactory,
     IOptions<StripeOptions> stripeOptions,
+    IOptions<SquareOptions> squareOptions,
     ILogger<UnacceptableOrderRefundService> logger) : BackgroundService
 {
     /// <summary>How long a closed restaurant is given to accept before the order is released.</summary>
@@ -38,10 +39,10 @@ public sealed class UnacceptableOrderRefundService(
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        if (string.IsNullOrWhiteSpace(_stripeOptions.SecretKey))
+        if (string.IsNullOrWhiteSpace(_stripeOptions.SecretKey) && !squareOptions.Value.Configured)
         {
             logger.LogInformation(
-                "Automatic refunds for unacceptable orders are disabled because Stripe is not configured.");
+                "Automatic refunds for unacceptable orders are disabled because no online processor is configured.");
             return;
         }
 

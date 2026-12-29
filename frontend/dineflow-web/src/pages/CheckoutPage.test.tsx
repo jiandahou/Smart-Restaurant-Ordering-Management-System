@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react'
+import { act, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -55,15 +55,194 @@ const navigationState: CheckoutNavigationState = {
   onlinePaymentsEnabled: true,
 }
 
-function renderCheckout() {
+function renderCheckout(state = navigationState) {
   return render(
-    <MemoryRouter initialEntries={[{ pathname: '/checkout', state: navigationState }]}>
+    <MemoryRouter initialEntries={[{ pathname: '/checkout', state }]}>
       <Routes>
         <Route path="/checkout" element={<CheckoutPage />} />
       </Routes>
     </MemoryRouter>,
   )
 }
+
+describe('embedded checkout', () => {
+  const form = {
+    applicationId: 'sandbox-app', locationId: 'sydney', sandbox: true,
+    amountCents: 2500, currency: 'AUD', countryCode: 'AU',
+  }
+  const squareSession = { provider: 'Square', mode: 'square', square: form }
+  const guest = { orderId: navigationState.order.id, guestAccessToken: 'accessible' }
+
+  afterEach(() => {
+    vi.useRealTimers()
+    vi.restoreAllMocks()
+    vi.unstubAllGlobals()
+    guestHistory.stored.mockReturnValue([])
+    guestHistory.fetch.mockReset()
+    createPublicPaymentSession.mockReset()
+  })
+
+  function squareSdk() {
+    const card = {
+      attach: vi.fn().mockResolvedValue(undefined),
+      tokenize: vi.fn().mockResolvedValue({ status: 'OK', token: 'cnon:one-use' }),
+      destroy: vi.fn().mockResolvedValue(true),
+    }
+    const sdk = {
+      card: vi.fn().mockResolvedValue(card),
+      paymentRequest: vi.fn(input => input),
+      applePay: vi.fn().mockRejectedValue(new Error('Unavailable')),
+      googlePay: vi.fn().mockRejectedValue(new Error('Unavailable')),
+    }
+    const payments = vi.fn(() => sdk)
+    vi.stubGlobal('Square', { payments })
+    createPublicPaymentSession.mockResolvedValueOnce(squareSession)
+    return { payments, sdk, card }
+  }
+
+  function openCheckout(provider: 'Square' | 'Stripe') {
+    return renderCheckout({
+      ...navigationState, onlinePaymentProvider: provider,
+      order: { ...navigationState.order, paymentStatus: 'Unpaid' },
+    })
+  }
+
+  async function openSquare() {
+    openCheckout('Square')
+    await userEvent.click(screen.getByRole('button', { name: /^pay a\$/i }))
+    await screen.findByText('Secure checkout with Square')
+    return screen.findByRole('button', { name: 'Pay $25.00' })
+  }
+
+  it('uses the authorised cart for both steps, sends the token only once and disposes the card', async () => {
+    const popup = vi.spyOn(window, 'open').mockReturnValue(null)
+    const { payments, card } = squareSdk()
+    createPublicPaymentSession.mockResolvedValueOnce({ mode: 'complete', paymentStatus: 'Paid' })
+    const pay = await openSquare()
+    expect(payments).toHaveBeenCalledWith('sandbox-app', 'sydney')
+    expect(createPublicPaymentSession).toHaveBeenNthCalledWith(1, 'cart-1', 'test-participant-token', { embedded: true })
+    expect(card.tokenize).not.toHaveBeenCalled()
+    expect(screen.getByRole('button', { name: /pay at counter/i })).toBeEnabled()
+    await userEvent.dblClick(pay)
+    expect(await screen.findByText('Order settled')).toBeInTheDocument()
+    expect(card.tokenize).toHaveBeenCalledTimes(1)
+    expect(card.tokenize).toHaveBeenCalledWith({
+      amount: '25.00', currencyCode: 'AUD', billingContact: { countryCode: 'AU' },
+      intent: 'CHARGE', customerInitiated: true, sellerKeyedIn: false,
+    })
+    expect(createPublicPaymentSession).toHaveBeenCalledTimes(2)
+    expect(createPublicPaymentSession).toHaveBeenNthCalledWith(2, 'cart-1', 'test-participant-token', {
+      embedded: true, squareToken: 'cnon:one-use', amountCents: 2500, locationId: 'sydney',
+    })
+    expect(popup).not.toHaveBeenCalled()
+    expect(card.destroy).toHaveBeenCalledTimes(1)
+  })
+
+  it('keeps validation failures and cancelled wallet prompts local to the SDK', async () => {
+    vi.stubGlobal('ApplePaySession', {})
+    const { card, sdk } = squareSdk()
+    card.tokenize.mockResolvedValueOnce({ status: 'Invalid', errors: [{ message: 'private' }] })
+    const wallet = { tokenize: vi.fn().mockResolvedValue({ status: 'Cancel' }) }
+    sdk.applePay.mockResolvedValueOnce(wallet)
+    const pay = await openSquare()
+    await userEvent.click(await screen.findByRole('button', { name: 'Pay with Apple Pay' }))
+    expect(wallet.tokenize).toHaveBeenCalledWith(undefined)
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    await userEvent.click(pay)
+    expect(screen.getByRole('alert')).toHaveTextContent('Check the payment details')
+    expect(screen.queryByText(/private/)).not.toBeInTheDocument()
+    expect(createPublicPaymentSession).toHaveBeenCalledTimes(1)
+    expect(pay).toBeEnabled()
+  })
+
+  it('displays a supported Google Pay button and submits its token for the same amount', async () => {
+    const { sdk, card } = squareSdk()
+    const wallet = {
+      attach: async (selector: string) => {
+        const button = document.createElement('button')
+        button.textContent = 'Google Pay'
+        document.querySelector(selector)!.append(button)
+      },
+      tokenize: vi.fn().mockResolvedValue({ status: 'OK', token: 'cnon:wallet' }),
+    }
+    sdk.googlePay.mockResolvedValueOnce(wallet)
+    createPublicPaymentSession.mockResolvedValueOnce({ mode: 'complete', paymentStatus: 'Paid' })
+    await openSquare()
+    await userEvent.click(await screen.findByRole('button', { name: 'Google Pay' }))
+    expect(await screen.findByText('Order settled')).toBeInTheDocument()
+    expect(sdk.googlePay).toHaveBeenCalledWith({
+      countryCode: 'AU', currencyCode: 'AUD', total: { amount: '25.00', label: 'Order total' },
+    })
+    expect(card.tokenize).not.toHaveBeenCalled()
+    expect(createPublicPaymentSession.mock.calls[1][2].squareToken).toBe('cnon:wallet')
+  })
+
+  it('only reads order status after losing a response and stops when the server confirms payment', async () => {
+    squareSdk()
+    createPublicPaymentSession.mockRejectedValueOnce(new TypeError('Failed to fetch'))
+    const pay = await openSquare()
+    guestHistory.stored.mockReturnValue([guest])
+    guestHistory.fetch.mockResolvedValueOnce([{ ...navigationState.order, paymentStatus: 'Pending' }])
+      .mockResolvedValueOnce([{ ...navigationState.order, paymentStatus: 'Paid' }])
+    await userEvent.click(pay)
+    expect(await screen.findByRole('status')).toHaveTextContent('Checking your payment')
+    expect(screen.queryByRole('button', { name: /^Pay /i })).not.toBeInTheDocument()
+    await act(async () => { window.dispatchEvent(new Event('focus')) })
+    expect(await screen.findByText('Order settled')).toBeInTheDocument()
+    expect(createPublicPaymentSession).toHaveBeenCalledTimes(2)
+    expect(guestHistory.fetch).toHaveBeenCalledWith([guest])
+  })
+
+  it('limits polling during an outage and lets the diner check again without sending a second charge', async () => {
+    squareSdk()
+    createPublicPaymentSession.mockResolvedValueOnce({ mode: 'pending' })
+    const pay = await openSquare()
+    guestHistory.stored.mockReturnValue([guest])
+    guestHistory.fetch.mockRejectedValue(new Error('offline'))
+    vi.useFakeTimers()
+    await act(async () => pay.click())
+    await act(async () => vi.advanceTimersByTimeAsync(240_000))
+    expect(screen.getByRole('status')).toHaveTextContent('still unconfirmed')
+    expect(guestHistory.fetch.mock.calls.length).toBeLessThanOrEqual(9)
+    guestHistory.fetch.mockResolvedValue([{ ...navigationState.order, paymentStatus: 'Failed' }])
+    await act(async () => screen.getByRole('button', { name: 'Check payment status' }).click())
+    expect(screen.getByText(/Payment did not complete/)).toBeInTheDocument()
+    expect(createPublicPaymentSession).toHaveBeenCalledTimes(2)
+  })
+
+  it('recovers from an SDK load failure without opening another session', async () => {
+    const { sdk, card } = squareSdk()
+    sdk.card.mockRejectedValueOnce(new Error('SDK error'))
+    openCheckout('Square')
+    await userEvent.click(screen.getByRole('button', { name: /^pay a\$/i }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Reload payment form' }))
+    expect(await screen.findByRole('button', { name: 'Pay $25.00' })).toBeEnabled()
+    expect(card.attach).toHaveBeenCalledTimes(1)
+    expect(createPublicPaymentSession).toHaveBeenCalledTimes(1)
+  })
+
+  it('mounts Stripe for the original connected account without a popup, counter switch or saved secret', async () => {
+    const popup = vi.spyOn(window, 'open').mockReturnValue(null)
+    const checkout = { mount: vi.fn(), destroy: vi.fn() }
+    const createEmbeddedCheckoutPage = vi.fn().mockResolvedValue(checkout)
+    const Stripe = vi.fn(() => ({ createEmbeddedCheckoutPage }))
+    vi.stubGlobal('Stripe', Stripe)
+    createPublicPaymentSession.mockResolvedValueOnce({
+      provider: 'Stripe', mode: 'stripeEmbedded',
+      stripe: { publishableKey: 'pk_test_dineflow', accountId: 'acct_restaurant', clientSecret: 'private-session' },
+    })
+    const view = openCheckout('Stripe')
+    await userEvent.click(screen.getByRole('button', { name: /^pay a\$/i }))
+    await waitFor(() => expect(checkout.mount).toHaveBeenCalledWith(expect.any(HTMLDivElement)))
+    expect(Stripe).toHaveBeenCalledWith('pk_test_dineflow', { stripeAccount: 'acct_restaurant' })
+    expect(await createEmbeddedCheckoutPage.mock.calls[0][0].fetchClientSecret()).toBe('private-session')
+    expect(document.body.textContent).not.toContain('private-session')
+    expect(screen.queryByRole('button', { name: /pay at counter/i })).not.toBeInTheDocument()
+    expect(popup).not.toHaveBeenCalled()
+    view.unmount()
+    expect(checkout.destroy).toHaveBeenCalledTimes(1)
+  })
+})
 
 describe('checkout recovery without navigation state', () => {
   it('returns an empty or stale checkout to My Orders instead of the undefined root route', async () => {

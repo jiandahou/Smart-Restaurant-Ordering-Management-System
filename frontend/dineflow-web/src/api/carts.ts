@@ -1,5 +1,5 @@
 import { getRequestErrorMessage } from '@/lib/requestErrorMessage'
-import { getStoredToken } from './auth'
+import { getStoredToken, type CreateCheckoutSessionResponse, type CheckoutOptions } from './auth'
 import { createUuid } from '../lib/uuid'
 
 
@@ -277,18 +277,12 @@ export function isTimeout(error: unknown): boolean {
   return error instanceof DOMException && error.name === 'TimeoutError'
 }
 
-export type CreatePublicPaymentSessionResponse = {
-  message: string
-  sessionId: string
-  checkoutUrl: string
-  orderId: string
-  paymentId: string
-}
+export type CreatePublicPaymentSessionResponse = CreateCheckoutSessionResponse
 
-export async function createPublicPaymentSession(cartId: string, participantToken: string) {
+export async function createPublicPaymentSession(cartId: string, participantToken: string, checkout?: CheckoutOptions) {
   return cartRequest<CreatePublicPaymentSessionResponse>(
     `/api/public/carts/${cartId}/payment-session`,
-    { method: 'POST' },
+    { method: 'POST', body: checkout ? JSON.stringify(checkout) : undefined },
     participantToken,
   )
 }

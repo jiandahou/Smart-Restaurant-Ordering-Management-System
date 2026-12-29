@@ -33,6 +33,7 @@ export type CheckoutViewFromOrder = {
   customerSurchargeNotice: string | null
   tableNumber: string | null
   paymentPolicy: 'PrepayRequired' | 'PayAtCounterAllowed'
+  onlinePaymentProvider?: 'Stripe' | 'Square' | null
   onlinePaymentsEnabled: boolean
   returnPath: string
 }
@@ -97,6 +98,7 @@ export function buildCheckoutViewFromOrder(order: CustomerOrder): CheckoutViewFr
     paymentPolicy: order.restaurantPaymentPolicy === 'PayAtCounterAllowed'
       ? 'PayAtCounterAllowed'
       : 'PrepayRequired',
+    onlinePaymentProvider: order.restaurantOnlinePaymentProvider,
     onlinePaymentsEnabled: order.restaurantOnlinePaymentsEnabled,
     returnPath: order.restaurantId
       ? buildRestaurantMenuPath(order.restaurantId, order.orderType)

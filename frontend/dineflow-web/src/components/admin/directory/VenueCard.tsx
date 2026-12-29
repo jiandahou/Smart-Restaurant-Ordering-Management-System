@@ -59,7 +59,9 @@ export function VenueCard({ restaurant, primary, platform, disabled, onPrimary, 
   const { name, address, countryCode, phone, currency, timezone, availability } = restaurant
   const time = availability?.localNow && formatLocalTimeOfDay(availability.localNow)
   const stripe = restaurant.stripeConnectStatus
-  const attention = stripe === 'Restricted' || stripe === 'OnboardingIncomplete'
+  const attention = restaurant.onlinePaymentProvider === 'Square'
+    ? !restaurant.onlinePaymentsEnabled
+    : stripe === 'Restricted' || stripe === 'OnboardingIncomplete'
   return (
     <article className="venue-card" aria-label={name}>
       <header>
@@ -95,7 +97,7 @@ export function VenueCard({ restaurant, primary, platform, disabled, onPrimary, 
         <Button variant="ghost" disabled={disabled} aria-label={'Tables for ' + name} onClick={() => onSection('tables')}><Table2 />Tables</Button>
         <Button variant="ghost" disabled={disabled} aria-label={'Public ordering access for ' + name} onClick={(e) => onAction('access', e.currentTarget)}><QrCode />Menu QR</Button>
         <Button variant="ghost" disabled={disabled} aria-label={'Payments for ' + name + (attention ? ', needs attention' : '')}
-          title={attention ? 'Stripe setup needs attention' : 'Payment settings'} onClick={(e) => onAction('payments', e.currentTarget)}>
+          title={attention ? 'Payment setup needs attention' : 'Payment settings'} onClick={(e) => onAction('payments', e.currentTarget)}>
           <CreditCard />Payments{attention && <i className="venue-attention" aria-hidden="true" />}
         </Button>
       </footer>
