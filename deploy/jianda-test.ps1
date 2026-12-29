@@ -20,6 +20,33 @@ function Write-JiandaTunnelStatus {
     $service = Get-Service -Name cloudflared -ErrorAction SilentlyContinue
     Write-Host ("Windows tunnel processes running: " + $connectors.Count)
     if ($service) { Write-Host ("Cloudflared service status: " + $service.Status) }
+
+    # Report only routing facts for the three jianda hostnames. Never log
+    # config contents, tunnel identifiers, credentials or process arguments.
+    $hosts = @('api-test-dineflow', 'control-test-dineflow', 'test-dineflow')
+    $folders = @(
+        "$env:USERPROFILE\.cloudflared",
+        'C:\Users\mr\.cloudflared',
+        'C:\Windows\System32\config\systemprofile\.cloudflared',
+        'D:\Smart Restaurant Ordering System\deploy\cloudflared'
+    ) | Select-Object -Unique
+    $matched = 0
+    foreach ($folder in $folders) {
+        $files = Get-ChildItem -LiteralPath $folder -ErrorAction SilentlyContinue |
+            Where-Object { $_.Extension -in '.yml', '.yaml' }
+        foreach ($file in $files) {
+            $routes = @(Get-Content -LiteralPath $file.FullName -ErrorAction SilentlyContinue |
+                Where-Object { $_ -match '^\s*-\s*hostname:' })
+            $testRoutes = @($routes | Where-Object {
+                $_ -match '^\s*-\s*hostname:\s*["'']?((?:api-|control-)?test-dineflow)\.theunknownfish\.com["'']?\s*$' -and $Matches[1] -in $hosts
+            })
+            if ($testRoutes.Count -gt 0) {
+                $matched++
+                Write-Host ("Jianda tunnel routes: " + $testRoutes.Count + ". Shared config: " + ($routes.Count -gt $testRoutes.Count))
+            }
+        }
+    }
+    Write-Host ("Local configurations with jianda routes: " + $matched)
 }
 
 function Test-JiandaDockerEngine {
