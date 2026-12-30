@@ -3214,16 +3214,18 @@ function CartOrderNoteEditor({
   }
 
   return (
-    <div className="rounded-lg border bg-muted/25 p-3">
-      <div className="flex items-start justify-between gap-3">
-        <div className="min-w-0 space-y-1">
-          <p className="flex items-center gap-2 text-sm font-semibold">
-            <ClipboardList className="size-4" />
+    <div className="rounded-xl border border-border/80 bg-card/70 px-3 py-2.5">
+      <div className="flex items-center justify-between gap-3">
+        <div className="min-w-0">
+          <p className="flex items-center gap-1.5 text-sm font-semibold">
+            <ClipboardList className="size-4 text-primary" />
             Order note
           </p>
-          <p className="text-xs text-muted-foreground">
-            Add instructions for the whole order, like cutlery, allergies, or delivery timing.
-          </p>
+          {!normalizedNote && (
+            <p className="text-xs text-muted-foreground">
+              Cutlery, allergies, or timing
+            </p>
+          )}
         </div>
 
         {!open && !isReadOnly ? (
@@ -3231,13 +3233,13 @@ function CartOrderNoteEditor({
             type="button"
             variant="outline"
             size="sm"
-            className="shrink-0"
+            className="h-8 shrink-0 rounded-full px-3 text-xs"
             onClick={() => {
               updateSaveError(null)
               setOpen(true)
             }}
           >
-            <Plus className="size-4" />
+            <Plus className="size-3.5" />
             {normalizedNote ? 'Edit note' : 'Add note'}
           </Button>
         ) : null}
@@ -3464,7 +3466,7 @@ function CartSummaryLine({
 
   return (
     <div className="rounded-2xl border bg-card p-3 shadow-sm">
-      <div className="grid min-w-0 grid-cols-[56px_minmax(0,1fr)] gap-x-3 gap-y-1 min-[370px]:grid-cols-[56px_minmax(0,1fr)_auto]">
+      <div className="grid min-w-0 grid-cols-[56px_minmax(0,1fr)_auto] items-start gap-x-3 gap-y-1 max-[370px]:grid-cols-[48px_minmax(0,1fr)]">
         <div className="relative size-14 overflow-hidden rounded-xl border bg-muted">
           <DishArtwork url={item.imageUrl} name={item.name} className={cn('size-full object-cover', itemUnavailable && 'grayscale')} />
         </div>
@@ -3475,9 +3477,11 @@ function CartSummaryLine({
             </p>
             {unavailableLabel && <span className="dish-closed">{unavailableLabel}</span>}
           </div>
-          <p className="text-sm font-medium text-muted-foreground">
-            {item.quantity} x {currencyFormatter.format(displayedPrice)}{hasSetPrice && ' incl. options'}
-          </p>
+          {(item.quantity > 1 || hasSetPrice || item.selectedOptions.length > 0) && (
+            <p className="text-xs font-medium text-muted-foreground">
+              {item.quantity} x {currencyFormatter.format(displayedPrice)}{hasSetPrice && ' incl. options'}
+            </p>
+          )}
           {item.selectedOptions.length > 0 ? (
             <div className="mt-2 flex min-w-0 flex-wrap gap-1.5" aria-label="Selected options">
               {item.selectedOptions.map((cartOption) => {
@@ -3614,7 +3618,7 @@ function CartSummaryLine({
           value={item.lineTotal}
           currencyFormatter={currencyFormatter}
           variant="cart"
-          className="col-start-2 row-start-2 justify-self-start sm:col-start-3 sm:row-start-1 sm:justify-self-end"
+          className="col-start-3 row-start-1 justify-self-end max-[370px]:col-start-2 max-[370px]:row-start-auto max-[370px]:justify-self-start"
         />
       </div>
 

@@ -858,15 +858,17 @@ export type RestaurantOpeningHoursPanelProps = {
   selectedRestaurantId?: string
   onSelectedRestaurantIdChange?: (restaurantId: string) => void
   onDirtyChange?: (isDirty: boolean) => void
+  hideStatusBannerForRestaurantId?: string
 }
 
 function ScheduleHeader({
-  kind, restaurant, restaurants, restaurantsLoading, canSelectRestaurant, onSelect, onSaved, overrideCount,
+  kind, restaurant, restaurants, restaurantsLoading, canSelectRestaurant, onSelect, onSaved, overrideCount, hideStatusBanner = false,
 }: Pick<RestaurantOpeningHoursPanelProps, 'restaurants' | 'restaurantsLoading' | 'canSelectRestaurant' | 'onSaved'> & {
   kind: 'hours' | 'calendar'
   restaurant?: Restaurant
   onSelect: (id: string) => void
   overrideCount?: number
+  hideStatusBanner?: boolean
 }) {
   const title = kind === 'hours' ? 'Opening hours' : 'Special calendar'
   const Icon = kind === 'hours' ? CalendarClock : CalendarDays
@@ -901,11 +903,11 @@ function ScheduleHeader({
           <RefreshCw className={restaurantsLoading ? 'animate-spin' : undefined} />
         </Button>
       </div>
-      {restaurant?.availability ? (
+      {!hideStatusBanner && (restaurant?.availability ? (
         <RestaurantStatusBanner availability={restaurant.availability} timezone={restaurant.timezone} />
       ) : restaurant && (
         <span>{restaurant.isActive ? 'Live status unavailable' : 'Inactive'}</span>
-      )}
+      ))}
     </CardHeader>
   )
 }
@@ -969,6 +971,7 @@ export function RestaurantOpeningHoursPanel({
   selectedRestaurantId: selectedRestaurantIdProp,
   onSelectedRestaurantIdChange,
   onDirtyChange,
+  hideStatusBannerForRestaurantId,
 }: RestaurantOpeningHoursPanelProps) {
   const [restaurantIdState, setRestaurantIdState] = useState('')
   const [draftOpeningHoursState, setDraftOpeningHoursState] = useState<{
@@ -1088,6 +1091,7 @@ export function RestaurantOpeningHoursPanel({
     <Card id="restaurant-opening-hours" className="venue-schedule">
       <ScheduleHeader kind="hours" restaurant={selectedRestaurant} restaurants={restaurants}
         restaurantsLoading={restaurantsLoading} canSelectRestaurant={canSelectRestaurant} onSaved={onSaved}
+        hideStatusBanner={Boolean(selectedRestaurant && hideStatusBannerForRestaurantId && selectedRestaurant.id === hideStatusBannerForRestaurantId)}
         onSelect={(value) => {
           if (value === selectedRestaurantId) return
           if (hasChanges && !window.confirm('Discard the unsaved opening-hours changes?')) return
@@ -1160,6 +1164,7 @@ export function RestaurantSpecialCalendarPanel({
   monthKey,
   onMonthKeyChange,
   onDirtyChange,
+  hideStatusBannerForRestaurantId,
 }: RestaurantSpecialCalendarPanelProps) {
   const [restaurantIdState, setRestaurantIdState] = useState('')
   const [selectedDateKeyState, setSelectedDateKeyState] = useState<string | null>(null)
@@ -1393,6 +1398,7 @@ export function RestaurantSpecialCalendarPanel({
       <ScheduleHeader kind="calendar" restaurant={selectedRestaurant} restaurants={restaurants}
         restaurantsLoading={restaurantsLoading} canSelectRestaurant={canSelectRestaurant} onSaved={onSaved}
         overrideCount={specialOpeningDays.length}
+        hideStatusBanner={Boolean(selectedRestaurant && hideStatusBannerForRestaurantId && selectedRestaurant.id === hideStatusBannerForRestaurantId)}
         onSelect={(value) => {
           if (value === selectedRestaurantId) return
           if (hasChanges && !window.confirm('Discard the unsaved special-calendar changes?')) return

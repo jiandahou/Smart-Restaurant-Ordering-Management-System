@@ -217,7 +217,7 @@ export function AdminRestaurantsPage() {
       <Tabs value={activeRestaurantTabValue} onValueChange={(value) => changeRestaurantSection(value as RestaurantAdminTab)}
         className="dir-tabs" activationMode="manual">
         <div className="dir-navigation" tabIndex={-1} data-directory-start>
-          <TabsList className="dir-views" aria-label="Restaurant management sections">
+          <TabsList className="dir-views" variant="line" aria-label="Restaurant management sections">
             {restaurantTabOrder.map(({ value, label, icon: Icon }) => (
               <TabsTrigger key={value} value={value}><Icon /><span>{label}</span></TabsTrigger>
             ))}

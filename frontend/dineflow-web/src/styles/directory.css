@@ -27,30 +27,35 @@
 }
 .dir-tabs .dir-views {
   display: flex;
-  width: max-content;
-  max-width: 100%;
+  width: 100%;
   height: auto;
   min-height: 2.875rem;
-  padding: .25rem;
-  gap: .125rem;
-  border-radius: 1rem;
-  background: #e6ece6;
+  padding: 0;
+  gap: 1.5rem;
+  align-items: stretch;
+  justify-content: flex-start;
+  border-radius: 0;
+  background: transparent;
+  border-bottom: 1px solid var(--border);
 }
 .dir-tabs .dir-views [role=tab] {
   height: auto;
-  min-height: 2.375rem;
-  padding: .4375rem .9375rem;
+  min-height: 2.5rem;
+  padding: .375rem .25rem .75rem;
   text-align: center;
   white-space: normal;
-  line-height: 1.3;
-  border-radius: .75rem;
-  color: #425850;
+  font: 690 .9375rem/1.3 var(--display);
+  letter-spacing: -.015em;
+  border-radius: 0;
+  color: var(--muted-foreground);
+  background: transparent;
   gap: .5rem;
-  font-weight: 660;
-  flex: 0 1 auto;
+  flex: none;
 }
-.dir-tabs .dir-views [role=tab]:hover { background: #f4f9f6; }
-.dir-tabs .dir-views [aria-selected=true]:is([role=tab], :hover) { color: #fff; background: var(--pine); }
+.dir-tabs .dir-views [role=tab]:hover { background: transparent; color: var(--primary); }
+.dir-tabs .dir-views [aria-selected=true]:is([role=tab], :hover) { color: var(--primary); background: transparent; }
+.dir-tabs .dir-views [role=tab]::after { height: 3px; bottom: -1px; background: currentColor; }
+.dir-tabs .dir-views [role=tab] svg { width: 1.125rem; height: 1.125rem; }
 .dir-bar, .dir-navigation, .dir-tools, .dir-chips, .dir-field, .dir-pager, .dir-pager > div {
   display: flex;
   align-items: center;
@@ -58,9 +63,11 @@
   flex-wrap: wrap;
   min-width: 0;
 }
-.dir-bar, .dir-navigation { justify-content: space-between; gap: .875rem; }
+.dir-bar { justify-content: space-between; gap: .875rem; }
+.dir-navigation { flex-direction: column; align-items: stretch; gap: .875rem; }
 [data-directory-start] { scroll-margin-block-start: calc(var(--header-height) + var(--offline-height, 0px) + 1rem); }
-.dir-tools { flex: 1 1 26rem; max-width: 39rem; justify-content: end; gap: .5rem; }
+.dir-tools { flex: 1 1 26rem; max-width: 100%; justify-content: flex-start; gap: .5rem; }
+.dir-navigation .dir-tools { flex: 0 0 auto; width: 100%; }
 .dir-search { flex: 1 1 11rem; min-width: 0; position: relative; }
 .dir-search input {
   height: 2.75rem;
@@ -182,14 +189,15 @@
 @container directory (width < 48rem) {
   .dir-page .workspace-heading { flex-direction: row; flex-wrap: wrap; }
   .dir-page .workspace-heading-actions { display: flex; grid-template-columns: none; }
-  .dir-tabs .dir-views [role=tab] { padding: .5rem .75rem; }
+  .dir-tabs .dir-views { gap: 1rem; }
+  .dir-tabs .dir-views [role=tab] { padding: .375rem .125rem .6875rem; }
   .dir-page .dir-refresh span { display: none; }
   .dir-page .dir-refresh, .dir-page .workspace-heading-actions .dir-refresh { padding: 0; width: 2.625rem; }
 }
 @container directory (width < 39rem) {
   .dir-tools { flex-basis: 100%; max-width: none; }
-  .dir-tabs .dir-views { width: 100%; }
-  .dir-tabs .dir-views [role=tab] { padding: .4375rem .3125rem; gap: .25rem; flex: 1 1 0; }
+  .dir-tabs .dir-views { width: 100%; gap: .5rem; justify-content: space-between; }
+  .dir-tabs .dir-views [role=tab] { padding: .375rem .125rem .625rem; gap: .25rem; flex: 1 1 0; }
   .dir-pager > div { flex: 1 1 100%; justify-content: space-between; }
 }
 @container directory (width < 33rem) {

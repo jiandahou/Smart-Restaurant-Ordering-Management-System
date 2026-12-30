@@ -159,7 +159,9 @@ export function PaymentProviderSettings({ settings, setupProvider, onSetupChange
               </Button>
               {connected && (
                 <AlertDialog>
-                  <AlertDialogTrigger asChild><Button variant="ghost" disabled={disabled}>Disconnect</Button></AlertDialogTrigger>
+                  <AlertDialogTrigger asChild>
+                    <Button variant="ghost" className="ml-auto text-muted-foreground hover:bg-destructive/10 hover:text-destructive" disabled={disabled}>Disconnect</Button>
+                  </AlertDialogTrigger>
                   <AlertDialogContent>
                     <AlertDialogHeader>
                       <AlertDialogTitle>Disconnect Square?</AlertDialogTitle>

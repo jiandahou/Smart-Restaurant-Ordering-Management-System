@@ -39,7 +39,7 @@ import '@/styles/admin-orders.css'
 const orderFilterOptions = ['all', ...orderStatusOptions] as const
 const paymentFilterOptions = ['all', ...paymentStatusOptions] as const
 const orderTypeFilterOptions = ['all', 'DineIn', 'Takeaway', 'Scheduled'] as const
-const columns = ['orderNumber', 'restaurantName', 'status', 'paymentStatus', 'totalAmount', 'createdAt'] as const
+const columns = ['orderNumber', 'restaurantName', 'status', 'paymentStatus', 'createdAt', 'totalAmount'] as const
 const reasonRequiredActions = new Set<OrderTransitionAction>(['Reject', 'Cancel', 'Reopen'])
 
 const connectionLabels = {

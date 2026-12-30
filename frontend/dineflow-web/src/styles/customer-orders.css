@@ -88,12 +88,34 @@
 .my-orders-empty p { color: var(--muted-foreground); font-size: .9375rem; max-width: 23rem; }
 .my-orders-empty a { margin-top: .5rem; }
 
+.my-orders-page .workspace-heading {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: .5rem .75rem;
+}
+.my-orders-page .workspace-heading > div:first-child {
+  min-width: 0;
+  flex: 1 1 auto;
+}
+.my-orders-page .workspace-heading-actions {
+  width: auto;
+  flex: 0 0 auto;
+  margin-left: auto;
+}
+.my-orders-page .workspace-heading-actions > [data-slot="button"] {
+  border-radius: 999px;
+  padding: .45rem .875rem;
+  min-height: 2.375rem;
+  font-size: .84375rem;
+}
 .my-orders-page .workspace-heading-actions > [data-slot="button"],
 .my-orders-empty a {
   flex-basis: auto;
   max-width: 100%;
   height: auto;
-  padding-block: .55rem;
   white-space: normal;
   overflow-wrap: anywhere;
 }
@@ -210,7 +232,7 @@
 .order-progress-steps li::after { right: 0; }
 .order-progress-steps li[data-complete="true"]::before,
 .order-progress-steps li[data-complete="true"]::after,
-.order-progress-steps li[aria-current]::before { background: #82b9a5; }
+.order-progress-steps li[aria-current]::before { background: #65aa92; }
 .order-progress-icon {
   display: grid;
   place-items: center;
@@ -218,7 +240,7 @@
   z-index: 1;
   width: 2rem;
   height: 2rem;
-  border: 1px solid var(--border);
+  border: 1.5px solid #c5d2ca;
   border-radius: 50%;
   background: var(--card);
 }

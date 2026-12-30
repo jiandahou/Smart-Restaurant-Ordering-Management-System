@@ -80,14 +80,17 @@
 .checkout-result h2 { margin-bottom: .75rem; }
 .checkout-result .checkout-scope { display: flex; width: 100%; padding: 1rem; font-size: .9375rem; border: none; background: var(--pine); color: var(--cream); border-radius: 0; }
 
+.checkout-page:has(.checkout-methods) ~ .legal-footer { display: none; }
+
 @media (max-width: 48rem) {
-  .checkout-page { width: min(34rem, 100% - 1.75rem); }
-  .checkout-header { min-height: 4.125rem; }
+  .checkout-page { width: min(34rem, 100% - 1.75rem); padding-bottom: 1.75rem; }
+  .checkout-header { min-height: 3.5rem; }
   .checkout-header .brand-logo { font-size: 1.25rem; }
-  .checkout-grid { grid-template-columns: minmax(0, 1fr); gap: 1rem; }
-  .checkout-heading { flex-direction: column-reverse; align-items: start; margin-block: .75rem 1.375rem; gap: .625rem; }
+  .checkout-grid { grid-template-columns: minmax(0, 1fr); gap: .875rem; }
+  .checkout-heading { flex-direction: column-reverse; align-items: start; margin-block: .5rem .875rem; gap: .375rem; }
+  .checkout-heading h1 { font-size: 1.75rem; }
   .checkout-heading button { margin-left: -.625rem; }
   .checkout-methods { position: static; }
   .checkout-methods h2 { font-size: 1.5rem; }
-  .checkout-receipt [data-slot="card-header"] { padding-block: 1rem; }
+  .checkout-receipt [data-slot="card-header"] { padding-block: .875rem; }
 }

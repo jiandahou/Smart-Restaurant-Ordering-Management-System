@@ -410,8 +410,9 @@ button.venue-order-type[data-state="open"] > svg { transform: rotate(180deg); }
 
 .table-checkout, .table-checkout-summary {
   grid-column: 1 / -1;
-  padding: .75rem;
+  padding: .75rem .875rem;
   background: var(--secondary);
+  border: 1px solid color-mix(in srgb, var(--primary) 16%, var(--border));
   border-radius: .875rem;
   font-size: .875rem;
   color: var(--pine);

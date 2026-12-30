@@ -111,8 +111,8 @@
 /* Shared column tracks keep totals, times and actions aligned as orders expand. */
 .orders-table, .orders-table :is(thead, tbody) { display: block; width: 100%; min-width: 0; }
 .orders-table {
-  --columns: minmax(14.5rem, 1.35fr) minmax(0, 1.02fr) minmax(9rem, .88fr)
-    minmax(6.75rem, .78fr) minmax(5.25rem, .58fr) minmax(6.625rem, .63fr) minmax(11.625rem, 1fr);
+  --columns: minmax(13.5rem, 1.25fr) minmax(0, .92fr) minmax(9.5rem, .92fr)
+    minmax(8.75rem, .92fr) minmax(6.25rem, .62fr) minmax(5.25rem, .55fr) minmax(11.875rem, 1.02fr);
 }
 .orders-table thead tr, .orders-row {
   display: grid;
@@ -128,7 +128,7 @@
   border-block: 1px solid var(--border);
 }
 .orders-table th { font-weight: 620; font-size: .8125rem; text-align: left; }
-.orders-table th:is(:nth-child(5), :last-child) { text-align: right; }
+.orders-table th:is(:nth-child(6), :last-child) { text-align: right; }
 .orders-table th button, .orders-sort-menu button {
   display: inline-flex;
   min-height: 2.5rem;
@@ -186,7 +186,7 @@ svg.orders-art { padding: .5625rem; background: var(--secondary); border-radius:
 .orders-venue { grid-template-columns: minmax(0, 1fr); justify-items: stretch; font-weight: 500; }
 .orders-venue strong { font-weight: 650; letter-spacing: -.016em; }
 .orders-venue span, .orders-created, .orders-payment small, .orders-toggle > span > span { font-size: .78125rem; color: var(--muted-foreground); }
-.orders-created, .orders-table th:nth-child(6) { padding-left: .875rem; }
+.orders-created, .orders-table th:nth-child(5) { padding-left: .375rem; }
 .orders-created strong { color: var(--foreground); font-size: .875rem; font-weight: 570; }
 .orders-table .status-badge { font-weight: 660; font-size: .75rem; line-height: 1.35; }
 .orders-status[data-status="Accepted"] .status-badge { color: var(--primary); background: var(--brand-primary-soft); }
@@ -204,7 +204,7 @@ svg.orders-art { padding: .5625rem; background: var(--secondary); border-radius:
 .orders-note-flag[data-safety="true"], .orders-line-refund { color: var(--destructive); font-weight: 670; }
 .orders-note-flag svg, .orders-payment svg { width: .9375rem; height: .9375rem; flex: none; }
 .orders-payment > span { flex-wrap: nowrap; max-width: 100%; gap: .3rem; }
-.orders-payment .status-badge { overflow: visible; border-radius: 0; padding: 0; border: none; min-height: 0; background: none; flex-shrink: 1; font-size: .8125rem; }
+.orders-payment .status-badge { overflow: visible; border-radius: 0; padding: 0; border: none; min-height: 0; background: none; flex-shrink: 0; white-space: nowrap; font-size: .8125rem; }
 .orders-payment > span:has([data-tone="success"]) { color: var(--brand-success); }
 .orders-payment button { padding-inline: .5rem; min-height: 1.875rem; height: auto; font-size: .75rem; }
 .orders-amount { text-align: right; font: 780 1rem/1.4 var(--display); letter-spacing: -.025em; }
@@ -402,19 +402,20 @@ svg.orders-art { padding: .5625rem; background: var(--secondary); border-radius:
 }
 @container orders (60rem <= width < 67rem) {
   .orders-table {
-    --columns: minmax(14.25rem, 1.5fr) minmax(0, 1.1fr) 8.875rem minmax(0, .76fr) 4.75rem 6.25rem 10rem;
+    --columns: minmax(13.5rem, 1.45fr) minmax(0, 1.05fr) 8.875rem minmax(0, .82fr) 6rem 4.875rem 10rem;
   }
   .orders-table thead tr, .orders-row { column-gap: .5rem; }
-  .orders-created, .orders-table th:nth-child(6) { padding-left: .5rem; }
+  .orders-created, .orders-table th:nth-child(5) { padding-left: .25rem; }
   .orders-actions button[data-size="sm"] { padding-inline: .5rem; }
   .orders-actions button[data-size="sm"]:not([data-variant="ghost"]) svg { display: none; }
   .orders-venue { font-size: .8125rem; }
   .orders-toggle { gap: .5rem; }
   .orders-art { width: 2rem; height: 2rem; }
-  .orders-payment .status-badge { font-size: .75rem; }
+  .orders-payment .status-badge { font-size: .75rem; white-space: normal; flex-shrink: 1; }
   .orders-filters .restaurant-combobox-trigger { width: 12rem; }
 }
 @container orders (width < 60rem) {
+  .orders-payment .status-badge { white-space: normal; flex-shrink: 1; }
   .admin-orders-page .dashboard-metric { padding-inline: .875rem; column-gap: .625rem; }
   .admin-orders-page .dashboard-metric-label svg { width: 2rem; height: 2rem; padding: .4375rem; border-radius: .625rem; }
   .orders-controls { flex-wrap: wrap; }

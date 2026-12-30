@@ -146,7 +146,7 @@ function App() {
         </Routes>
       </Suspense>
       <LegalFooter />
-      <Toaster position="top-center" richColors />
+      <Toaster position="bottom-right" mobileOffset={{ bottom: '5.5rem' }} richColors />
     </>
   )
 }

@@ -104,7 +104,7 @@ export function AdminUsersPage() {
       <Tabs className="dir-tabs" value={section} activationMode="manual"
         onValueChange={(next) => dir.change({ section: next === 'users' ? null : next }, true)}>
         <div className="dir-navigation" data-directory-start tabIndex={-1}>
-          <TabsList className="dir-views" aria-label="User management sections">
+          <TabsList className="dir-views" variant="line" aria-label="User management sections">
             <TabsTrigger value="users"><UsersRound /><span>Users</span></TabsTrigger>
             <TabsTrigger value="create"><UserPlus /><span>Create</span></TabsTrigger>
             <TabsTrigger value="email"><Mail /><span>Email</span></TabsTrigger>

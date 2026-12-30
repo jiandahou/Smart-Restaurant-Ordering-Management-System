@@ -28,7 +28,7 @@
   display: grid;
   align-items: center;
   column-gap: .875rem;
-  grid-template-columns: 1.875rem minmax(0,1.45fr) minmax(0,1.1fr) minmax(0,.75fr) minmax(0,.94fr) 7.875rem;
+  grid-template-columns: 1.875rem minmax(0,1.55fr) minmax(0,1.15fr) minmax(0,.72fr) minmax(0,.95fr) 7.75rem;
   padding-inline: .875rem 1.25rem;
   font-size: .875rem;
 }

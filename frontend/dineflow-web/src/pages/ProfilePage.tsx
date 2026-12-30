@@ -156,6 +156,7 @@ export function ProfilePage() {
   const avatarInputRef = useRef<HTMLInputElement | null>(null)
   const canRequestPasswordReset = Boolean(user?.email && user.roles.includes('Customer'))
   const canEditProfile = Boolean(user?.roles.includes('Customer'))
+  const isCustomerOnly = Boolean(user?.roles.length && user.roles.every((role) => role === 'Customer'))
   const canRegisterPasskey = Boolean(user)
   const hasPassword = user?.hasPassword ?? true
   const hasGoogleLogin = Boolean(user?.externalProviders?.some((provider) => provider.toLowerCase() === 'google'))
@@ -788,9 +789,6 @@ export function ProfilePage() {
           <h1>Profile</h1>
           <p>Your details and sign-in settings</p>
         </div>
-        <Button variant="outline" asChild>
-          <Link to="/me/privacy-requests"><ShieldCheck /> Privacy requests</Link>
-        </Button>
       </header>
       <Card className="profile-overview">
         <CardContent className="profile-stack">
@@ -801,7 +799,7 @@ export function ProfilePage() {
             </Avatar>
             <div className="avatar-copy">
               <strong>{user?.fullName || user?.email || 'Profile avatar'}</strong>
-              <span>JPG, PNG or WebP up to 2 MB</span>
+              <span>{profileEmail}</span>
             </div>
             <input
               ref={avatarInputRef}
@@ -819,6 +817,7 @@ export function ProfilePage() {
               <Camera size={18} />
               {uploadingAvatar ? 'Uploading' : 'Upload avatar'}
             </Button>
+            <small className="avatar-hint">JPG, PNG or WebP · max 2 MB</small>
           </div>
           <div className="profile-grid">
             <div className="info-row">
@@ -880,24 +879,28 @@ export function ProfilePage() {
                 </div>
               </div>
             </div>
-            <div className="info-row">
-              <Building2 size={20} />
-              <div>
-                <span>Restaurant</span>
-                <OverflowTooltipValue content={profileRestaurant} className="info-row-value" />
-              </div>
-            </div>
-            <div className="info-row">
-              <ShieldCheck size={20} />
-              <div>
-                <span>Roles</span>
-                <OverflowTooltipBox content={profileRoles} className="badge-row profile-roles-row">
-                  {user?.roles.map((role) => (
-                    <Badge key={role}>{role}</Badge>
-                  ))}
-                </OverflowTooltipBox>
-              </div>
-            </div>
+            {!isCustomerOnly && (
+              <>
+                <div className="info-row">
+                  <Building2 size={20} />
+                  <div>
+                    <span>Restaurant</span>
+                    <OverflowTooltipValue content={profileRestaurant} className="info-row-value" />
+                  </div>
+                </div>
+                <div className="info-row">
+                  <ShieldCheck size={20} />
+                  <div>
+                    <span>Roles</span>
+                    <OverflowTooltipBox content={profileRoles} className="badge-row profile-roles-row">
+                      {user?.roles.map((role) => (
+                        <Badge key={role}>{role}</Badge>
+                      ))}
+                    </OverflowTooltipBox>
+                  </div>
+                </div>
+              </>
+            )}
           </div>
         </CardContent>
       </Card>
@@ -1484,6 +1487,20 @@ export function ProfilePage() {
               </div>
             </CollapsibleContent>
           </Collapsible>
+        </CardContent>
+      </Card>
+      <Card className="profile-privacy-card">
+        <CardContent className="profile-privacy-row">
+          <div className="security-copy">
+            <ShieldCheck size={20} />
+            <div>
+              <h2 className="profile-privacy-title">Privacy &amp; data</h2>
+              <span>Request a copy of your account data, ask for corrections, or request deletion.</span>
+            </div>
+          </div>
+          <Button variant="outline" asChild>
+            <Link to="/me/privacy-requests"><ShieldCheck size={16} /> Privacy requests</Link>
+          </Button>
         </CardContent>
       </Card>
     </main>

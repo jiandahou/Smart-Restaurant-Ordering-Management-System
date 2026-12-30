@@ -221,6 +221,7 @@ function RestaurantDashboard({ user }: { user: AuthUser | null }) {
               onDirtyChange={setHoursDirty}
               restaurantsLoading={loading}
               canSelectRestaurant={isPlatformOwner}
+              hideStatusBannerForRestaurantId={primaryRestaurant?.id}
               onSaved={() => loadDashboard()}
               onRestaurantUpdated={updateRestaurantInState}
             />
@@ -238,6 +239,7 @@ function RestaurantDashboard({ user }: { user: AuthUser | null }) {
               onDirtyChange={setCalendarDirty}
               restaurantsLoading={loading}
               canSelectRestaurant={isPlatformOwner}
+              hideStatusBannerForRestaurantId={primaryRestaurant?.id}
               onSaved={() => loadDashboard()}
               onRestaurantUpdated={updateRestaurantInState}
             />
