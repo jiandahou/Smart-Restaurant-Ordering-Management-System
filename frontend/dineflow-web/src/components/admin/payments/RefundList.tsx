@@ -29,6 +29,12 @@ function RefundDetails({ entry }: { entry: Entry }) {
           {!request && entry.unattributedAmountCents > 0 && (
             <div><dt>General refund</dt><dd>{money(entry.unattributedAmountCents)}</dd></div>
           )}
+          {!request && entry.platformFeeRefundedCents != null && (
+            <div><dt>Platform fee returned</dt><dd>{money(entry.platformFeeRefundedCents)}</dd></div>
+          )}
+          {!request && entry.processingFeeAdjustmentCents != null && (
+            <div><dt>{entry.provider ?? 'Provider'} fee adjustment</dt><dd>{money(entry.processingFeeAdjustmentCents)}</dd></div>
+          )}
           {request && <>
             <div><dt>Original payment</dt><dd>{money(entry.originalPaymentAmountCents)}</dd></div>
             <div><dt>Already refunded</dt><dd>{money(entry.alreadyRefundedAmountCents)}</dd></div>

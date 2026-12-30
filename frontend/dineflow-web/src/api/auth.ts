@@ -886,6 +886,8 @@ export type AdminPaymentRefund = {
   providerRefundId: string | null
   providerPaymentIntentId: string | null
   amountCents: number
+  platformFeeRefundedCents?: number | null
+  processingFeeAdjustmentCents?: number | null
   currency: string
   status: AdminPaymentRefundStatus
   reason: string | null

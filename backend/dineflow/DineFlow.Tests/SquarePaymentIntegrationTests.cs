@@ -16,6 +16,8 @@ using DineFlow.Infrastructure.Payments;
 using DineFlow.Tests.Infrastructure;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 using static DineFlow.Tests.Infrastructure.SquareTestHandler;
@@ -61,14 +63,7 @@ public sealed class SquarePaymentIntegrationTests : IAsyncLifetime
             venue.StripeChargesEnabled = true;
             venue.AutoAcceptOrders = true;
             db.Restaurants.Add(venue);
-            db.Orders.Add(new Order
-            {
-                Id = _order, RestaurantId = _venue, OrderNumber = "SQ-123",
-                PaymentMethod = PaymentMethod.Online, PaymentStatus = PaymentStatus.Unpaid,
-                GuestAccessTokenHash = GuestAccessTokenService.ComputeHash(_guest),
-                Status = OrderStatus.Pending, TotalAmount = 10m,
-                OrderItems = [new OrderItem { MenuItemNameSnapshot = "Toast", Quantity = 1, UnitPrice = 10m }]
-            });
+            db.Orders.Add(NewOrder(_order, "SQ-123"));
             await db.SaveChangesAsync();
         });
         _admin = await _api.SignInAsAsync("owner-sq@dineflow.test", ApplicationRoles.RestaurantOwner, _venue);
@@ -109,10 +104,10 @@ public sealed class SquarePaymentIntegrationTests : IAsyncLifetime
     }
 
     private Task<HttpResponseMessage> Pay(string? token = "cnon:card-nonce-ok", int amountCents = 1000,
-        string locationId = Location, bool authorised = true) =>
+        string locationId = Location, bool authorised = true, Guid? orderId = null) =>
         _guestClient.PostAsJsonAsync("/api/payments/checkout-session/order", new
         {
-            orderId = _order, guestAccessToken = authorised ? _guest : "wrong",
+            orderId = orderId ?? _order, guestAccessToken = authorised ? _guest : "wrong",
             checkout = new { embedded = true, squareToken = token, amountCents, locationId }
         });
 
@@ -853,6 +848,286 @@ public sealed class SquarePaymentIntegrationTests : IAsyncLifetime
         {
             Assert.Null((await db.Payments.SingleAsync()).CheckoutUrl);
             Assert.DoesNotContain("client-secret-test", JsonSerializer.Serialize(await db.PaymentEventLogs.ToListAsync()));
+        });
+    }
+
+    private Order NewOrder(Guid id, string number) => new()
+    {
+        Id = id, RestaurantId = _venue, OrderNumber = number,
+        PaymentMethod = PaymentMethod.Online, PaymentStatus = PaymentStatus.Unpaid,
+        GuestAccessTokenHash = GuestAccessTokenService.ComputeHash(_guest),
+        Status = OrderStatus.Pending, TotalAmount = 10m,
+        OrderItems = [new OrderItem { MenuItemNameSnapshot = "Toast", Quantity = 1, UnitPrice = 10m }]
+    };
+
+    private async Task<Guid> StartStripe()
+    {
+        _stripe.Answering("checkout/sessions", new Stripe.Checkout.Session
+        {
+            Id = "cs_original", Status = "open", ClientSecret = "secret", ExpiresAt = DateTime.UtcNow.AddMinutes(30),
+            PaymentIntentId = "pi_original"
+        });
+        return (await Read(await Pay(null))).GetProperty("paymentId").GetGuid();
+    }
+
+    private async Task StripeEvent(string type, object payload)
+    {
+        var body = JsonSerializer.Serialize(new
+        {
+            id = "evt_" + Guid.NewGuid().ToString("N"), type, account = "acct_original",
+            api_version = Stripe.StripeConfiguration.ApiVersion, created = DateTimeOffset.UtcNow.ToUnixTimeSeconds(),
+            data = new { @object = payload }
+        });
+        using var request = StripeWebhookRequest.Create(body, DineFlowApiFactory.StripeConnectWebhookSecret);
+        await Read(await _guestClient.SendAsync(request));
+    }
+
+    [RequiresPostgresFact]
+    public async Task FailedStripeSessionStillOpenBlocksSquareCharge()
+    {
+        await StartStripe();
+        await StripeEvent("payment_intent.payment_failed", new
+        {
+            id = "pi_original", @object = "payment_intent", metadata = new { }
+        });
+        await _api.UseDbAsync(async db => Assert.Equal(PaymentStatus.Failed, (await db.Payments.SingleAsync()).Status));
+        await Connect();
+        Assert.Equal(HttpStatusCode.Conflict, (await Pay()).StatusCode);
+        Assert.Contains(_stripe.Requested, path => path.EndsWith("/cs_original/expire"));
+        _stripe.Answering("checkout/sessions", new Stripe.Checkout.Session { Id = "cs_original", Status = "complete", PaymentStatus = "paid" });
+        Assert.Equal(HttpStatusCode.Conflict, (await Pay()).StatusCode);
+        Assert.Equal(0, _square.Charges);
+
+        _stripe.Answering("checkout/sessions", new Stripe.Checkout.Session { Id = "cs_original", Status = "expired" });
+        await Read(await Pay());
+        Assert.Equal(1, _square.Charges);
+        await _api.UseDbAsync(async db =>
+        {
+            Assert.Equal(PaymentStatus.Expired, (await db.Payments.SingleAsync(p => p.Provider == "Stripe")).Status);
+            Assert.Equal(PaymentStatus.Paid, (await db.Orders.SingleAsync()).PaymentStatus);
+        });
+    }
+
+    [RequiresPostgresFact]
+    public async Task LateStripeExpiryCannotOverwriteNewSquareAttempt()
+    {
+        await StartStripe();
+        await Connect();
+        _stripe.Answering("checkout/sessions", new Stripe.Checkout.Session { Id = "cs_original", Status = "expired" });
+        _square.Timeout = true;
+        Assert.Equal("pending", (await Read(await Pay())).GetProperty("mode").GetString());
+        await StripeEvent("payment_intent.payment_failed", new
+        {
+            id = "pi_original", @object = "payment_intent", metadata = new { }
+        });
+        await Check(PaymentStatus.Failed);
+        await StripeEvent("checkout.session.expired", new
+        {
+            id = "cs_original", @object = "checkout.session", payment_intent = "pi_original", metadata = new { }
+        });
+        await Check(PaymentStatus.Expired);
+
+        Task Check(PaymentStatus expected) => _api.UseDbAsync(async db =>
+        {
+            Assert.Equal(expected, (await db.Payments.SingleAsync(p => p.Provider == "Stripe")).Status);
+            Assert.Equal(PaymentStatus.Pending, (await db.Payments.SingleAsync(p => p.Provider == "Square")).Status);
+            Assert.Equal(PaymentStatus.Pending, (await db.Orders.SingleAsync()).PaymentStatus);
+        });
+    }
+
+    [RequiresPostgresFact]
+    public async Task PaymentRefundFeeMigrationPreservesHistoricalRefunds()
+    {
+        await Connect();
+        await Read(await Pay());
+        await Read(await Refund(300));
+        await _api.UseDbAsync(async db =>
+        {
+            Assert.False(db.Database.HasPendingModelChanges());
+            var original = await db.PaymentRefunds.AsNoTracking().SingleAsync();
+            var migrator = db.GetService<IMigrator>();
+            await migrator.MigrateAsync("20261227093249_AddRestaurantPaymentProviders");
+            await migrator.MigrateAsync("20261230070115_AddPaymentRefundFees");
+            var restored = await db.PaymentRefunds.AsNoTracking().SingleAsync();
+            Assert.Equal(original.Id, restored.Id);
+            Assert.Equal(original.ProviderRefundId, restored.ProviderRefundId);
+            Assert.Equal(original.Status, restored.Status);
+            Assert.Equal(original.AmountCents, restored.AmountCents);
+            Assert.Null(restored.PlatformFeeRefundedCents);
+            Assert.Null(restored.ProcessingFeeAdjustmentCents);
+        });
+    }
+
+    [RequiresPostgresFact]
+    public async Task SquarePartialThenFullRefundReconcilesActualApplicationFees()
+    {
+        await Connect();
+        await Read(await Pay());
+        await Read(await Refund(300));
+        var order = await Read(await Refund(700));
+        var refunds = await Read(await _admin.GetAsync("/api/payments/refunds"));
+        foreach (var rows in new[] { order.GetProperty("latestPayment").GetProperty("refunds"), refunds.GetProperty("items") })
+        {
+            var fees = rows.EnumerateArray().OrderBy(r => r.GetProperty("amountCents").GetInt64()).ToArray();
+            Assert.Equal(new long[] { 8, 17 }, fees.Select(r => r.GetProperty("platformFeeRefundedCents").GetInt64()));
+            Assert.Equal(new long[] { -5, -11 }, fees.Select(r => r.GetProperty("processingFeeAdjustmentCents").GetInt64()));
+        }
+        await _api.UseDbAsync(async db =>
+        {
+            var payment = await db.Payments.Include(p => p.Refunds).SingleAsync();
+            Assert.Equal(payment.PlatformFeeAmountCents, payment.Refunds.Sum(r => r.PlatformFeeRefundedCents));
+            Assert.Equal(959, payment.NetAmountCents);
+        });
+    }
+
+    [RequiresPostgresFact]
+    public async Task DelayedSquareRefundFeesBroadcastOnceWithoutRepeatingCompletion()
+    {
+        await Connect();
+        await Read(await Pay());
+        _square.RefundFeesPending = true;
+        await Read(await Refund(1000));
+        _orderEvents.Clear();
+        async Task Update(long appFee, string currency)
+        {
+            var refund = new
+            {
+                id = _square.RefundId, payment_id = _square.PaymentId, location_id = Location, status = "COMPLETED",
+                amount_money = new { amount = 1000, currency = "AUD" }, updated_at = DateTime.UtcNow,
+                app_fee_money = new { amount = appFee, currency },
+                processing_fee = new[] { new { amount_money = new { amount = -6, currency } },
+                    new { amount_money = new { amount = 2, currency = "AUD" } } }
+            };
+            Assert.Equal(HttpStatusCode.OK, (await Notify("refund.updated", _square.RefundId!, new { refund })).StatusCode);
+        }
+        await Update(25, "USD");
+        await _api.UseDbAsync(async db =>
+        {
+            var refund = await db.PaymentRefunds.SingleAsync();
+            Assert.Null(refund.PlatformFeeRefundedCents);
+            Assert.Null(refund.ProcessingFeeAdjustmentCents);
+        });
+        await Update(23, "AUD");
+        await Update(23, "AUD");
+        await Update(-1, "AUD");
+        Assert.Equal(OrderRealtimeEvents.OrderUpdated, Assert.Single(_orderEvents));
+        await _api.UseDbAsync(async db =>
+        {
+            var refund = await db.PaymentRefunds.SingleAsync();
+            Assert.Equal(23, refund.PlatformFeeRefundedCents);
+            Assert.Equal(-4, refund.ProcessingFeeAdjustmentCents);
+            Assert.Equal(1, await db.PaymentEventLogs.CountAsync(l => l.Status == "Succeeded"));
+        });
+    }
+
+    [RequiresPostgresFact]
+    public async Task ManualSyncRecoversMissingSquareRefundFeesWithoutRefundIdsOnPayment()
+    {
+        await Connect();
+        await Read(await Pay());
+        _square.RefundFeesPending = true;
+        await Read(await Refund(400));
+        _orderEvents.Clear();
+        _square.LatestRefund = new
+        {
+            id = _square.RefundId, payment_id = _square.PaymentId, location_id = Location, status = "COMPLETED",
+            amount_money = new { amount = 400, currency = "AUD" }, updated_at = DateTime.UtcNow,
+            app_fee_money = new { amount = 10, currency = "AUD" },
+            processing_fee = new[] { new { amount_money = new { amount = 0, currency = "AUD" } } }
+        };
+        var payment = await Read(await _admin.PostAsync($"/api/payments/{Guid.Parse(_square.Reference!)}/sync", null));
+        var refund = Assert.Single(payment.GetProperty("refunds").EnumerateArray());
+        Assert.Equal(10, refund.GetProperty("platformFeeRefundedCents").GetInt64());
+        Assert.Equal(0, refund.GetProperty("processingFeeAdjustmentCents").GetInt64());
+        Assert.Equal(OrderRealtimeEvents.OrderUpdated, Assert.Single(_orderEvents));
+        Assert.Equal(1, _square.Refunds);
+    }
+
+    [RequiresPostgresFact]
+    public async Task SquareFeeRejectionsReleaseTheAttemptImmediately()
+    {
+        await Connect();
+        foreach (var code in new[] { "INVALID_FEES", "APPLICATION_FEE_AMOUNT_TOO_HIGH" })
+        {
+            _square.FeeError = code;
+            Assert.Equal(HttpStatusCode.PaymentRequired, (await Pay()).StatusCode);
+            await _api.UseDbAsync(async db => Assert.Equal(PaymentStatus.Failed, (await db.Orders.SingleAsync()).PaymentStatus));
+        }
+        _square.FeeError = null;
+        await Read(await Pay());
+        Assert.Equal(3, _square.Charges);
+    }
+
+    [RequiresPostgresFact]
+    public async Task StripeSquareStripeRoundTripPreservesOriginalSettlements()
+    {
+        var stripeId = await StartStripe();
+        _stripe.Answering("checkout/sessions", new Stripe.Checkout.Session
+        {
+            Id = "cs_original", Status = "complete", PaymentStatus = "paid", PaymentIntentId = "pi_original"
+        }).Answering("payment_intents/pi_original", new Stripe.PaymentIntent
+        {
+            Id = "pi_original", Status = "succeeded",
+            LatestCharge = new Stripe.Charge
+            {
+                Id = "ch_original", BalanceTransaction = new Stripe.BalanceTransaction { Fee = 55, Net = 945 }
+            }
+        }).Answering("/v1/refunds", new Stripe.Refund
+        {
+            Id = "re_original", Amount = 1000, Currency = "aud", Status = "succeeded", PaymentIntentId = "pi_original"
+        });
+        await Read(await _admin.PostAsync($"/api/payments/{stripeId}/sync", null));
+        var second = Guid.NewGuid();
+        await _api.UseDbAsync(async db =>
+        {
+            Assert.Equal(PaymentStatus.Paid, (await db.Payments.SingleAsync()).Status);
+            db.Orders.Add(NewOrder(second, "SQ-456"));
+            await db.SaveChangesAsync();
+        });
+        _stripe.Requested.Clear();
+        await Connect();
+        await Read(await Pay(orderId: second));
+        await Read(await Select("Stripe"));
+        await CheckSettlements(PaymentStatus.Paid);
+
+        await Read(await _admin.PostAsJsonAsync($"/api/admin/orders/{second}/refund",
+            new { amountCents = 1000, reason = "Return Square order" }));
+        Assert.Empty(_stripe.Requested);
+        await Read(await Refund(1000));
+        Assert.Contains("/v1/refunds", Assert.Single(_stripe.Requested));
+        Assert.Equal(1, _square.Charges);
+        Assert.Equal(1, _square.Refunds);
+        await CheckSettlements(PaymentStatus.Refunded);
+
+        Task CheckSettlements(PaymentStatus status) => _api.UseDbAsync(async db =>
+        {
+            Assert.Equal("Stripe", (await db.Restaurants.SingleAsync()).OnlinePaymentProvider);
+            var rows = await db.Payments.Include(p => p.Refunds).ToListAsync();
+            Assert.Equal(2, rows.Count);
+            var stripe = rows.Single(p => p.OrderId == _order);
+            var square = rows.Single(p => p.OrderId == second);
+            Assert.Equal("Stripe", stripe.Provider);
+            Assert.Equal("acct_original", stripe.StripeAccountId);
+            Assert.Null(stripe.SquareMerchantId);
+            Assert.Equal(55, stripe.StripeFeeAmountCents);
+            Assert.Equal(945, stripe.NetAmountCents);
+            Assert.Equal("Square", square.Provider);
+            Assert.Equal(Seller, square.SquareMerchantId);
+            Assert.Null(square.StripeAccountId);
+            Assert.Equal(16, square.SquareFeeAmountCents);
+            Assert.Equal(959, square.NetAmountCents);
+            foreach (var row in rows)
+            {
+                Assert.Equal(status, row.Status);
+                Assert.Equal(25, row.PlatformFeeAmountCents);
+                if (status != PaymentStatus.Refunded) continue;
+                var refund = Assert.Single(row.Refunds);
+                Assert.Equal(row.Provider, refund.Provider);
+                Assert.Equal(row.ProviderPaymentIntentId, refund.ProviderPaymentIntentId);
+                Assert.Equal(PaymentRefundStatus.Succeeded, refund.Status);
+                Assert.Equal(row == stripe ? "re_original" : _square.RefundId, refund.ProviderRefundId);
+                Assert.Equal(row == stripe ? (long?)null : 25, refund.PlatformFeeRefundedCents);
+            }
         });
     }
 }

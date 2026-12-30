@@ -314,6 +314,85 @@ describe('Admin payments', () => {
     expect(api.approveAdminRefundRequest).not.toHaveBeenCalled()
   })
 
+  it('displays refunded platform fees and provider fee adjustments in refund history and order refund details', async () => {
+    const user = userEvent.setup()
+    const squareRefund = {
+      ...shared,
+      id: 'ref-sq-1',
+      paymentId: 'pay-sq-1',
+      orderId: order.id,
+      provider: 'Square',
+      providerRefundId: 'sq_ref_1',
+      providerPaymentIntentId: 'sq_pay_1',
+      amountCents: 300,
+      platformFeeRefundedCents: 8,
+      processingFeeAdjustmentCents: -5,
+      status: 'Succeeded' as const,
+      reason: 'Partial refund',
+      failureReason: null,
+      requestedByUserId: null,
+      unattributedAmountCents: 0,
+      items: [],
+      refundedAt: shared.createdAt,
+      failedAt: null,
+    }
+    api.getAdminOrders.mockResolvedValue(page([{
+      ...order,
+      paymentStatus: 'PartiallyRefunded',
+      totalAmount: 10,
+      latestPayment: {
+        id: 'pay-sq-1',
+        provider: 'Square',
+        status: 'PartiallyRefunded',
+        amountCents: 1000,
+        currency: 'AUD',
+        providerCheckoutSessionId: null,
+        providerPaymentIntentId: 'sq_pay_1',
+        providerChargeId: null,
+        stripeAccountId: null,
+        platformFeeAmountCents: 25,
+        stripeFeeAmountCents: null,
+        squareFeeAmountCents: 16,
+        netAmountCents: 959,
+        providerReceiptUrl: null,
+        receiptEmail: null,
+        disputeId: null,
+        disputeStatus: null,
+        disputeAmountCents: null,
+        disputeEvidenceDueBy: null,
+        disputeReason: null,
+        disputedAt: null,
+        lastProviderEventCreatedAt: null,
+        lastSyncedAt: null,
+        failureReason: null,
+        refundCount: 1,
+        refundedAmountCents: 300,
+        refundableAmountCents: 700,
+        hasPendingRefund: false,
+        refunds: [squareRefund],
+        createdAt: shared.createdAt,
+        updatedAt: null,
+        paidAt: shared.createdAt,
+        failedAt: null,
+      },
+    }]))
+    api.getAdminRefunds.mockResolvedValue(page([squareRefund]))
+
+    payments('?view=orders')
+    await user.click(await screen.findByRole('button', { name: 'Expand payment for ORD-11' }))
+    expect(screen.getByText('Platform fee returned')).toBeVisible()
+    expect(screen.getByText('A$0.08')).toBeVisible()
+    expect(screen.getByText('Square fee adjustment')).toBeVisible()
+    expect(screen.getByText('-A$0.05')).toBeVisible()
+
+    await user.click(screen.getByRole('tab', { name: 'Refund history' }))
+    await user.click(await screen.findByRole('button', { name: 'Expand refund for ORD-11' }))
+    expect(screen.getByText('Platform fee returned')).toBeVisible()
+    expect(screen.getByText('A$0.08')).toBeVisible()
+    expect(screen.getByText('Square fee adjustment')).toBeVisible()
+    expect(screen.getByText('-A$0.05')).toBeVisible()
+  })
+
   it('requires a non-empty customer explanation before rejecting a request', async () => {
     const user = userEvent.setup()
     payments('?view=requests')

@@ -1397,6 +1397,8 @@ public class PaymentsController : ControllerBase
             ProviderRefundId = refund.ProviderRefundId,
             ProviderPaymentIntentId = refund.ProviderPaymentIntentId,
             AmountCents = refund.AmountCents,
+            PlatformFeeRefundedCents = refund.PlatformFeeRefundedCents,
+            ProcessingFeeAdjustmentCents = refund.ProcessingFeeAdjustmentCents,
             Currency = refund.Currency,
             Status = refund.Status.ToString(),
             Reason = refund.Reason,
@@ -1861,6 +1863,8 @@ public class PaymentsController : ControllerBase
             ProviderRefundId = refund.ProviderRefundId,
             ProviderPaymentIntentId = refund.ProviderPaymentIntentId,
             AmountCents = refund.AmountCents,
+            PlatformFeeRefundedCents = refund.PlatformFeeRefundedCents,
+            ProcessingFeeAdjustmentCents = refund.ProcessingFeeAdjustmentCents,
             Currency = refund.Currency,
             Status = refund.Status.ToString(),
             Reason = refund.Reason,
@@ -1959,6 +1963,15 @@ public class PaymentsController : ControllerBase
         return false;
     }
 
+    // Serialize the attempt check with checkout reservation. The webhook lookup may
+    // have read the previous order and payment state before the lock became available.
+    private async Task LockStripeAttemptAsync(Payment payment, CancellationToken ct)
+    {
+        await _dbContext.OrderForPayment(payment.OrderId).AsNoTracking().SingleAsync(ct);
+        await _dbContext.Entry(payment).ReloadAsync(ct);
+        if (payment.Order != null) await _dbContext.Entry(payment.Order).ReloadAsync(ct);
+    }
+
     private async Task UpdatePaymentFromCheckoutSessionAsync(
         Event stripeEvent,
         PaymentStatus status,
@@ -1983,6 +1996,7 @@ public class PaymentsController : ControllerBase
             return;
         }
 
+        await LockStripeAttemptAsync(payment, cancellationToken);
         var providerCreatedAt = stripeEvent.Created.ToUniversalTime();
         if (payment.LastProviderEventCreatedAt.HasValue &&
             payment.LastProviderEventCreatedAt.Value > providerCreatedAt)
@@ -2027,7 +2041,8 @@ public class PaymentsController : ControllerBase
                     : payment.FailureReason;
         }
 
-        if (payment.Order is not null &&
+        var newerAttempt = status != PaymentStatus.Paid && await _dbContext.HasNewerAttemptAsync(payment, cancellationToken);
+        if (!newerAttempt && payment.Order is not null &&
             PaymentStatePolicy.CanApplyOrderStatus(payment.Order.PaymentStatus, status))
         {
             payment.Order.PaymentStatus = status;
@@ -2127,6 +2142,7 @@ public class PaymentsController : ControllerBase
             return;
         }
 
+        await LockStripeAttemptAsync(payment, cancellationToken);
         var providerCreatedAt = stripeEvent.Created.ToUniversalTime();
         if (payment.LastProviderEventCreatedAt.HasValue &&
             payment.LastProviderEventCreatedAt.Value > providerCreatedAt)
@@ -2166,7 +2182,8 @@ public class PaymentsController : ControllerBase
             payment.FailedAt = DateTime.UtcNow;
         }
 
-        if (payment.Order is not null &&
+        var newerAttempt = status != PaymentStatus.Paid && await _dbContext.HasNewerAttemptAsync(payment, cancellationToken);
+        if (!newerAttempt && payment.Order is not null &&
             PaymentStatePolicy.CanApplyOrderStatus(payment.Order.PaymentStatus, status))
         {
             payment.Order.PaymentStatus = status;

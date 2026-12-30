@@ -1129,6 +1129,8 @@ public class AdminOrdersController : ControllerBase
             ProviderRefundId = refund.ProviderRefundId,
             ProviderPaymentIntentId = refund.ProviderPaymentIntentId,
             AmountCents = refund.AmountCents,
+            PlatformFeeRefundedCents = refund.PlatformFeeRefundedCents,
+            ProcessingFeeAdjustmentCents = refund.ProcessingFeeAdjustmentCents,
             Currency = refund.Currency,
             Status = refund.Status.ToString(),
             Reason = refund.Reason,

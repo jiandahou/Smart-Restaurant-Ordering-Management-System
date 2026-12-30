@@ -99,6 +99,22 @@ export function PaymentRefundHistory({
                   )}
                 </div>
               )}
+              {(refund.platformFeeRefundedCents != null || refund.processingFeeAdjustmentCents != null) && (
+                <div className="mt-2 rounded-md border bg-muted/30 p-2 text-xs">
+                  {refund.platformFeeRefundedCents != null && (
+                    <div className="flex justify-between gap-3">
+                      <span>Platform fee returned</span>
+                      <span>{formatPaymentAmount(refund.platformFeeRefundedCents, refund.currency || currency)}</span>
+                    </div>
+                  )}
+                  {refund.processingFeeAdjustmentCents != null && (
+                    <div className="flex justify-between gap-3">
+                      <span>{refund.provider || 'Provider'} fee adjustment</span>
+                      <span>{formatPaymentAmount(refund.processingFeeAdjustmentCents, refund.currency || currency)}</span>
+                    </div>
+                  )}
+                </div>
+              )}
               {refund.failureReason && (
                 <div className="order-payment-failure">
                   {refund.failureReason}

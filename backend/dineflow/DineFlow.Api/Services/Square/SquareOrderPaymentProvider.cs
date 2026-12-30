@@ -11,7 +11,7 @@ namespace DineFlow.Api.Services.Square;
 
 public sealed class SquareOrderPaymentProvider(
     AppDbContext db, SquareSellerService sellers, SquareApi api, IOptions<SquareOptions> options,
-    SquarePaymentReconciler reconciler, ReportLogWriter reports) : IOrderPaymentProvider
+    StripeCheckoutSessionExpiry stripeExpiry, SquarePaymentReconciler reconciler, ReportLogWriter reports) : IOrderPaymentProvider
 {
     private readonly SquareOptions _settings = options.Value;
     public string Name => PaymentProviders.Square;
@@ -34,8 +34,11 @@ public sealed class SquareOrderPaymentProvider(
 
             // Preparing a form has no financial side effects. Only a real token reserves the
             // order, so a diner can still choose the counter before pressing Pay.
+            var submitting = options?.SquareToken != null;
             var pending = await db.Payments.FirstOrDefaultAsync(p =>
-                p.OrderId == orderId && p.Status == PaymentStatus.Pending, ct);
+                p.OrderId == orderId && p.Status == PaymentStatus.Pending &&
+                (!submitting || p.Provider != PaymentProviders.Stripe ||
+                 p.ProviderCheckoutSessionId == null), ct);
             if (pending != null)
                 return pending.Provider == Name ? Result(pending)
                     : CheckoutStartResult.Failure(409, "Another payment is being confirmed.");
@@ -70,6 +73,15 @@ public sealed class SquareOrderPaymentProvider(
             // Never accept Square's CASH or EXTERNAL sentinel or an arbitrary card-on-file ID.
             if (!IsWebToken(options.SquareToken))
                 return CheckoutStartResult.Failure(400, "Enter a payment method in the secure form.");
+
+            // A declined card can leave a retryable Checkout page. Keep the order locked
+            // until Stripe confirms expiry and the Square reservation is durable.
+            var sessions = await db.Payments.Where(p => p.OrderId == orderId &&
+                p.Provider == PaymentProviders.Stripe && p.ProviderCheckoutSessionId != null &&
+                (p.Status == PaymentStatus.Pending || p.Status == PaymentStatus.Failed)).ToListAsync(ct);
+            foreach (var session in sessions)
+                if (!await stripeExpiry.CloseForProviderSwitchAsync(order, session, ct))
+                    return CheckoutStartResult.Failure(409, "Stripe checkout is still being confirmed. Please try again later.");
 
             try
             {

@@ -344,6 +344,9 @@ export function RestaurantPaymentsDialog({
                     <span>%</span>
                   </div>
                   <small>Default 0%. Collected automatically from each successful online order.</small>
+                  {settings.squareSupported && (settings.onlinePaymentProvider === 'Square' || setupProvider === 'Square') && (
+                    <small>Square AU caps per-order fees at 60% under A$8 and 90% at A$8 or more.</small>
+                  )}
                   {/* A bare "0.1" reads as ten cents; showing the worked amounts removes the doubt. */}
                   {orderFeePreview && (
                     <small className="restaurant-fee-preview">{orderFeePreview}</small>

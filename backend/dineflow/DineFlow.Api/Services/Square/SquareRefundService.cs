@@ -128,6 +128,24 @@ public sealed class SquareRefundService(AppDbContext db, SquareSellerService sel
                 .Sum(r => r.AmountCents) + money.Amount > payment.AmountCents)
             throw new SquareException();
 
+        var previousFees = (refund.PlatformFeeRefundedCents, refund.ProcessingFeeAdjustmentCents);
+        if (remote.AppFeeMoney is { Amount: >= 0 } appFee && appFee.Currency == money.Currency)
+            refund.PlatformFeeRefundedCents = appFee.Amount;
+        if (remote.ProcessingFee is { Length: > 0 } fees &&
+            fees.All(f => f?.AmountMoney?.Currency == money.Currency))
+            refund.ProcessingFeeAdjustmentCents = fees.Sum(f => f.AmountMoney!.Amount);
+
+        if (previous == PaymentRefundStatus.Succeeded && status == previous)
+        {
+            var changed = previousFees != (refund.PlatformFeeRefundedCents, refund.ProcessingFeeAdjustmentCents);
+            if (changed) refund.UpdatedAt = now;
+            refund.LastProviderEventCreatedAt = remote.UpdatedAt?.UtcDateTime ?? refund.LastProviderEventCreatedAt;
+            await db.SaveChangesAsync(ct);
+            if (tx != null) await tx.CommitAsync(ct);
+            if (changed) await realtime.OrderUpdatedAsync(order, ct);
+            return;
+        }
+
         refund.ProviderRefundId = remote.Id;
         refund.LastProviderEventCreatedAt = remote.UpdatedAt?.UtcDateTime ?? now;
         refund.UpdatedAt = now;

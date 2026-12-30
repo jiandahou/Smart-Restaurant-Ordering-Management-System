@@ -43,7 +43,9 @@ public sealed class SquarePaymentReconciler(
 
             await ApplyAsync(payment, remote, actorUserId, ct);
             foreach (var refundId in (remote.RefundIds ?? []).Concat(payment.Refunds
-                .Where(r => r.Status == PaymentRefundStatus.Pending && r.ProviderRefundId != null)
+                .Where(r => r.ProviderRefundId != null && (r.Status == PaymentRefundStatus.Pending ||
+                    r.Status == PaymentRefundStatus.Succeeded &&
+                    (r.PlatformFeeRefundedCents == null || r.ProcessingFeeAdjustmentCents == null)))
                 .Select(r => r.ProviderRefundId!)).Distinct().ToArray())
             {
                 var refund = await api.GetRefundAsync(token, refundId, ct);
@@ -106,8 +108,7 @@ public sealed class SquarePaymentReconciler(
                 payment.FailedAt = now;
                 payment.FailureReason = "Square did not complete the payment.";
             }
-            var newerAttempt = incoming != PaymentStatus.Paid && await db.Payments.AnyAsync(p =>
-                p.OrderId == payment.OrderId && p.Id != payment.Id && p.CreatedAt > payment.CreatedAt, ct);
+            var newerAttempt = incoming != PaymentStatus.Paid && await db.HasNewerAttemptAsync(payment, ct);
             if (!newerAttempt && PaymentStatePolicy.CanApplyOrderStatus(order.PaymentStatus, incoming))
             {
                 order.PaymentStatus = incoming;

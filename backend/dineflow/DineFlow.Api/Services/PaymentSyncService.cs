@@ -87,7 +87,8 @@ public sealed class PaymentSyncService(
                 payment.UpdatedAt = DateTime.UtcNow;
 
                 if (payment.Order is not null
-                    && payment.Order.PaymentStatus == PaymentStatus.Pending)
+                    && payment.Order.PaymentStatus == PaymentStatus.Pending
+                    && !await dbContext.HasNewerAttemptAsync(payment, cancellationToken))
                 {
                     payment.Order.PaymentStatus = PaymentStatus.Expired;
                     payment.Order.UpdatedAt = DateTime.UtcNow;
@@ -205,8 +206,9 @@ public sealed class PaymentSyncService(
             payment.LastSyncedAt = now;
             payment.UpdatedAt = now;
 
-            var statusChanged = payment.Status != previousStatus;
-            if (payment.Order is not null && statusChanged)
+            var updateOrder = payment.Status != previousStatus && payment.Order is not null &&
+                (payment.Status == PaymentStatus.Paid || !await dbContext.HasNewerAttemptAsync(payment, cancellationToken));
+            if (payment.Order is not null && updateOrder)
             {
                 payment.Order.PaymentStatus = payment.Status;
                 payment.Order.UpdatedAt = now;
@@ -241,7 +243,7 @@ public sealed class PaymentSyncService(
 
             await dbContext.SaveChangesAsync(cancellationToken);
 
-            if (payment.Order is not null && statusChanged)
+            if (payment.Order is not null && updateOrder)
             {
                 await orderRealtimeNotifier.OrderPaymentUpdatedAsync(payment.Order, cancellationToken);
             }

@@ -26,10 +26,12 @@ public sealed class OrderPaymentService(AppDbContext db, IEnumerable<IOrderPayme
     public async Task<CheckoutStartResult> StartAsync(Guid orderId, string? email, string? returnTo,
         CancellationToken cancellationToken, CheckoutOptions? options = null)
     {
-        // The restaurant can switch at any time. An already chargeable session stays with
-        // its original processor. Each provider checks this again under the order lock.
+        // Resume existing sessions on their original provider. An explicit Square submission
+        // must use the current venue settings and close Stripe under the order lock.
+        var submittingSquare = options?.SquareToken != null;
         var provider = await db.Orders.AsNoTracking().Where(order => order.Id == orderId)
-            .Select(order => order.Payments.Where(p => p.Status == PaymentStatus.Pending)
+            .Select(order => order.Payments
+                .Where(p => p.Status == PaymentStatus.Pending && (!submittingSquare || p.Provider != PaymentProviders.Stripe))
                 .OrderByDescending(p => p.CreatedAt).Select(p => p.Provider).FirstOrDefault()
                 ?? order.Restaurant!.OnlinePaymentProvider)
             .SingleOrDefaultAsync(cancellationToken);
@@ -50,6 +52,10 @@ public sealed class OrderPaymentService(AppDbContext db, IEnumerable<IOrderPayme
 
 internal static class PaymentRowLocks
 {
+    public static Task<bool> HasNewerAttemptAsync(this AppDbContext db, Payment payment, CancellationToken ct) =>
+        db.Payments.AnyAsync(p => p.OrderId == payment.OrderId && p.Id != payment.Id &&
+            p.CreatedAt > payment.CreatedAt, ct);
+
     // Both processors lock the same row before opening an attempt. The in-memory
     // provider used by the pure policy tests has no relational locking primitive.
     public static IQueryable<Order> OrderForPayment(this AppDbContext db, Guid id) =>

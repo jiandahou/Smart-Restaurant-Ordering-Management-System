@@ -23,6 +23,10 @@ internal sealed class SquareTestHandler : HttpMessageHandler
     public bool CancelUnavailable;
     public bool Timeout;
     public bool Decline;
+    public string? FeeError;
+    public bool RefundFeesPending;
+    private long _refunded;
+    private readonly Dictionary<string, object> _refunds = new();
     public bool FailRefund;
     public bool PendingRefund;
     public bool FeePending;
@@ -89,7 +93,9 @@ internal sealed class SquareTestHandler : HttpMessageHandler
             Assert.Equal(25, body.GetProperty("app_fee_money").GetProperty("amount").GetInt64());
             Reference = body.GetProperty("reference_id").GetString();
             Assert.Equal("sq-" + Reference, body.GetProperty("idempotency_key").GetString());
+            if (FeeError != null) return Json(new { errors = new[] { new { code = FeeError } } }, HttpStatusCode.BadRequest);
             if (Decline) return Json(new { errors = new[] { new { code = "CARD_DECLINED" } } }, HttpStatusCode.BadRequest);
+            _refunded = 0;
             PaymentId = "sqpay-" + Reference;
             LatestPayment = Payment(DifferentAmount ? 50 : 1000);
             if (Timeout) throw new HttpRequestException("No response");
@@ -106,21 +112,35 @@ internal sealed class SquareTestHandler : HttpMessageHandler
         }
         if (path == "/v2/refunds")
         {
+            Assert.Equal(HttpMethod.Post, request.Method);
+            Assert.False(body.TryGetProperty("app_fee_money", out _));
             Interlocked.Increment(ref Refunds);
             Assert.Equal(PaymentId, body.GetProperty("payment_id").GetString());
             var key = body.GetProperty("idempotency_key").GetString();
             Assert.Equal("DineFlow " + key, body.GetProperty("reason").GetString());
             RefundId = "refund-" + key;
+            if (_refunds.TryGetValue(RefundId, out var existing)) return Json(new { refund = existing });
+            // Round the cumulative share so the final refund returns every remaining cent.
+            static long Share(long amount, long fee) => (amount * fee + 500) / 1000;
+            var total = _refunded + body.GetProperty("amount_money").GetProperty("amount").GetInt64();
+            var appFee = Share(total, 25) - Share(_refunded, 25);
+            var adjustment = Share(_refunded, 16) - Share(total, 16);
+            _refunded = total;
             LatestRefund = new
             {
                 id = RefundId, payment_id = PaymentId, location_id = Location, reason = "DineFlow " + key,
                 status = PendingRefund ? "PENDING" : "COMPLETED", amount_money = body.GetProperty("amount_money"),
+                app_fee_money = RefundFeesPending ? null : new { amount = appFee, currency = "AUD" },
+                processing_fee = RefundFeesPending ? null : new[] { new { amount_money = new { amount = adjustment, currency = "AUD" } } },
                 updated_at = DateTime.UtcNow
             };
+            _refunds.Add(RefundId, LatestRefund);
             if (FailRefund) throw new HttpRequestException("No refund response");
             return Json(new { refund = LatestRefund });
         }
         if (path == "/v2/refunds/" + RefundId) return Json(new { refund = LatestRefund });
+        if (path.StartsWith("/v2/refunds/") && _refunds.TryGetValue(path["/v2/refunds/".Length..], out var refund))
+            return Json(new { refund });
         throw new InvalidOperationException("Unexpected Square call " + path);
     }
 

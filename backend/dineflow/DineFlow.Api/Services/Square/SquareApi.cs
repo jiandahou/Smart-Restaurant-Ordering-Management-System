@@ -143,7 +143,8 @@ public sealed class SquareException(int status = 0, string? code = null) : Excep
         or "INVALID_CARD_DATA" or "CARD_TOKEN_EXPIRED" or "CARD_TOKEN_USED" or "CARD_NOT_SUPPORTED"
         or "PAYMENT_LIMIT_EXCEEDED" or "INVALID_LOCATION" or "AMOUNT_TOO_LOW" or "AMOUNT_TOO_HIGH"
         or "PAYMENT_DECLINED" or "INVALID_SOURCE_ID" or "REFUND_AMOUNT_INVALID" or "REFUND_NOT_ALLOWED"
-        or "REFUND_AMOUNT_TOO_HIGH" or "REFUND_DECLINED" or "INVALID_PAYMENT_METHOD";
+        or "REFUND_AMOUNT_TOO_HIGH" or "REFUND_DECLINED" or "INVALID_PAYMENT_METHOD"
+        or "INVALID_FEES" or "APPLICATION_FEE_AMOUNT_TOO_HIGH";
 }
 
 public sealed class SquareResponse
@@ -172,4 +173,5 @@ public sealed record SquarePayment(string Id, string? LocationId, string? Refere
     SquareFee[]? ProcessingFee, string? ReceiptUrl, string[]? RefundIds, DateTimeOffset? UpdatedAt,
     SquareApplication? ApplicationDetails);
 public sealed record SquareRefund(string Id, string? PaymentId, string? LocationId, string? Status,
-    SquareMoney? AmountMoney, string? Reason, DateTimeOffset? UpdatedAt);
+    SquareMoney? AmountMoney, string? Reason, DateTimeOffset? UpdatedAt,
+    SquareMoney? AppFeeMoney, SquareFee[]? ProcessingFee);

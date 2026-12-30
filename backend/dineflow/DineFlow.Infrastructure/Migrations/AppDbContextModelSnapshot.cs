@@ -1329,6 +1329,12 @@ namespace DineFlow.Infrastructure.Migrations
                     b.Property<Guid>("PaymentId")
                         .HasColumnType("uuid");
 
+                    b.Property<long?>("PlatformFeeRefundedCents")
+                        .HasColumnType("bigint");
+
+                    b.Property<long?>("ProcessingFeeAdjustmentCents")
+                        .HasColumnType("bigint");
+
                     b.Property<string>("Provider")
                         .IsRequired()
                         .HasMaxLength(64)
