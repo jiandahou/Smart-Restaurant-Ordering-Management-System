@@ -31,6 +31,34 @@ public sealed class StripeCheckoutSessionExpiry(
     ReportLogWriter reportLogWriter,
     ILogger<StripeCheckoutSessionExpiry> logger)
 {
+    // Unlike cancellation, switching requires positive confirmation that no payment landed.
+    public async Task<bool> CloseForProviderSwitchAsync(Order order, Payment payment, CancellationToken ct)
+    {
+        if (!IsStillChargeable(payment)) return false;
+        var service = new SessionService(stripeClient);
+        var options = new RequestOptions { StripeAccount = payment.StripeAccountId };
+        try
+        {
+            var session = await service.GetAsync(payment.ProviderCheckoutSessionId, new SessionGetOptions(), options, ct);
+            if (session.Id != payment.ProviderCheckoutSessionId) return false;
+            if (session.Status == "open" && session.PaymentStatus != "paid")
+                session = await service.ExpireAsync(payment.ProviderCheckoutSessionId, new SessionExpireOptions(), options, ct);
+            if (session.Id != payment.ProviderCheckoutSessionId || session.Status != "expired" || session.PaymentStatus == "paid")
+                return false;
+        }
+        catch (Exception error) when (error is StripeException or HttpRequestException ||
+                                      error is OperationCanceledException && !ct.IsCancellationRequested)
+        {
+            logger.LogWarning(error, "Cannot confirm Stripe checkout expiry for order {OrderId}", order.Id);
+            return false;
+        }
+
+        payment.Status = PaymentStatus.Expired;
+        payment.UpdatedAt = DateTime.UtcNow;
+        RecordExpiry(order, payment, "provider-switch", "stripe-confirmed");
+        return true;
+    }
+
     /// <summary>Attempts a customer could still pay through. Anything settled is left alone.</summary>
     public static bool IsStillChargeable(Payment payment) =>
         payment.Provider == PaymentProviders.Stripe
@@ -144,7 +172,8 @@ public sealed class StripeCheckoutSessionExpiry(
                 source,
                 reason,
             },
-            actorOverride: ReportActor.Automation("DineFlow order cancellation"));
+            actorOverride: ReportActor.Automation(reason == "provider-switch"
+                ? "DineFlow payment provider switch" : "DineFlow order cancellation"));
 
     /// <summary>Stripe's way of saying it had already expired the page itself.</summary>
     public static bool IsAlreadyExpired(StripeException error) =>

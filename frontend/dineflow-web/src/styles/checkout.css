@@ -54,7 +54,17 @@
 .checkout-lines > div + div { border-top: 1px dashed var(--border); }
 .checkout-supplier { margin-top: 1.125rem; border-top: 1px dashed var(--input); padding-top: 1rem; color: var(--muted-foreground); font-size: .8125rem; line-height: 1.6; }
 
+.checkout-apple-pay[data-slot=button] {
+  appearance: -apple-pay-button;
+  -webkit-appearance: -apple-pay-button;
+  -apple-pay-button-type: buy;
+  -apple-pay-button-style: black;
+  width: 100%;
+  min-height: 2.75rem;
+}
+.checkout-methods:has(iframe) { position: static; }
 .checkout-methods {
+  min-width: 0;
   position: sticky;
   top: calc(1rem + var(--offline-height, 0px));
   display: flex;
@@ -63,21 +73,24 @@
 }
 
 .checkout-methods h2, .checkout-result h2 { font: 550 1.7rem/1.2 var(--serif); letter-spacing: -.03em; }
-.checkout-methods p:last-child { border-top: 1px solid var(--border); padding-top: 1rem; }
+.checkout-methods > p:last-child { border-top: 1px solid var(--border); padding-top: 1rem; }
 .checkout-confirmation { max-width: 35rem; }
 .checkout-result { padding: 0; overflow: hidden; }
 .checkout-result > [data-slot="card"] { border: none; border-radius: 0; }
 .checkout-result h2 { margin-bottom: .75rem; }
 .checkout-result .checkout-scope { display: flex; width: 100%; padding: 1rem; font-size: .9375rem; border: none; background: var(--pine); color: var(--cream); border-radius: 0; }
 
+.checkout-page:has(.checkout-methods) ~ .legal-footer { display: none; }
+
 @media (max-width: 48rem) {
-  .checkout-page { width: min(34rem, 100% - 1.75rem); }
-  .checkout-header { min-height: 4.125rem; }
+  .checkout-page { width: min(34rem, 100% - 1.75rem); padding-bottom: 1.75rem; }
+  .checkout-header { min-height: 3.5rem; }
   .checkout-header .brand-logo { font-size: 1.25rem; }
-  .checkout-grid { grid-template-columns: minmax(0, 1fr); gap: 1rem; }
-  .checkout-heading { flex-direction: column-reverse; align-items: start; margin-block: .75rem 1.375rem; gap: .625rem; }
+  .checkout-grid { grid-template-columns: minmax(0, 1fr); gap: .875rem; }
+  .checkout-heading { flex-direction: column-reverse; align-items: start; margin-block: .5rem .875rem; gap: .375rem; }
+  .checkout-heading h1 { font-size: 1.75rem; }
   .checkout-heading button { margin-left: -.625rem; }
   .checkout-methods { position: static; }
   .checkout-methods h2 { font-size: 1.5rem; }
-  .checkout-receipt [data-slot="card-header"] { padding-block: 1rem; }
+  .checkout-receipt [data-slot="card-header"] { padding-block: .875rem; }
 }

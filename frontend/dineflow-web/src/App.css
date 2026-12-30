@@ -1594,10 +1594,15 @@
 .profile-avatar [data-slot='avatar-fallback'] { color: var(--pine); background: var(--butter); font: 800 1.375rem var(--display); }
 .avatar-copy { min-width: 0; display: grid; gap: .25rem; }
 .avatar-copy strong { font: 550 1.5rem/1.2 var(--serif); letter-spacing: -.03em; overflow-wrap: anywhere; }
-.avatar-copy span { color: #daebe1; font-size: .8125rem; }
+.avatar-copy span { color: #daebe1; font-size: .8125rem; overflow-wrap: anywhere; }
+.avatar-hint { grid-column: 1 / -1; color: #c7dfd0; font-size: .75rem; text-align: center; margin-top: -.375rem; }
+.profile-privacy-card { grid-column: 1 / -1; }
+.profile-privacy-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 1rem; padding-block: .25rem; }
+.profile-privacy-title { margin: 0; font-size: .9375rem; font-weight: 700; color: var(--text-h); line-height: 1.35; }
 
 @media (min-width: 64rem) {
   .profile-page { grid-template-columns: minmax(18rem, 32%) minmax(0, 1fr); }
+  .profile-privacy-card { grid-column: 2; }
 }
 
 @media (min-width: 36rem) and (max-width: 63.999rem) {

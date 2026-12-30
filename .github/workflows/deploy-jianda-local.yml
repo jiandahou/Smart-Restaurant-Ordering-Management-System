@@ -14,76 +14,32 @@ concurrency:
 
 jobs:
   deploy:
+    if: github.ref == 'refs/heads/jianda'
     name: Deploy jianda to Windows test
-    runs-on: [ self-hosted, dineflow ]
+    runs-on: [ self-hosted, Windows, dineflow ]
+    environment: jianda-square-sandbox
     timeout-minutes: 40
+    defaults:
+      run:
+        shell: powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File {0}
 
     steps:
-      - name: Sync and redeploy jianda test
-        shell: powershell -ExecutionPolicy Bypass -NoProfile -File {0}
-        working-directory: 'D:\Smart Restaurant Ordering System\.tmp\jianda-test'
-        run: |
-          $ErrorActionPreference = 'Continue'
+      # Build the triggering commit in the runner's checkout. The shared checkout
+      # and the other stacks on this Windows host must remain untouched.
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
-          $repoPath = 'D:/Smart Restaurant Ordering System/.tmp/jianda-test'
-          $envFile = 'D:\Smart Restaurant Ordering System\.env'
-          $overrideFile = 'docker-compose.jianda-test.yml'
-          $composeArgs = @(
-            '--project-name', 'dineflow-jianda-test',
-            '--env-file', $envFile,
-            '-f', 'docker-compose.yml',
-            '-f', $overrideFile
-          )
+      - name: Build jianda test
+        run: ./deploy/jianda-test.ps1 -Phase Build
 
-          $safeDirectories = git config --global --get-all safe.directory
-          if ($safeDirectories -notcontains $repoPath) {
-            git config --global --add safe.directory $repoPath
-            if ($LASTEXITCODE -ne 0) { throw "git safe.directory failed ($LASTEXITCODE)" }
-          }
+      - name: Start jianda with Square Sandbox
+        env:
+          SQUARE_APPLICATION_ID: ${{ secrets.SQUARE_APPLICATION_ID }}
+          SQUARE_APPLICATION_SECRET: ${{ secrets.SQUARE_APPLICATION_SECRET }}
+          SQUARE_TOKEN_ENCRYPTION_KEY: ${{ secrets.SQUARE_TOKEN_ENCRYPTION_KEY }}
+          SQUARE_WEBHOOK_SIGNATURE_KEY: ${{ secrets.SQUARE_WEBHOOK_SIGNATURE_KEY }}
+        run: ./deploy/jianda-test.ps1 -Phase Start
 
-          Write-Host "==> Syncing test worktree to origin/$env:GITHUB_REF_NAME"
-          git fetch origin --prune
-          if ($LASTEXITCODE -ne 0) { throw "git fetch failed ($LASTEXITCODE)" }
-          git reset --hard "origin/$env:GITHUB_REF_NAME"
-          if ($LASTEXITCODE -ne 0) { throw "git reset failed ($LASTEXITCODE)" }
-
-          Write-Host '==> Building and starting isolated jianda stack'
-          docker compose @composeArgs up -d --build --remove-orphans
-          if ($LASTEXITCODE -ne 0) { throw "docker compose up failed ($LASTEXITCODE)" }
-
-          Write-Host '==> Waiting for local frontend proxy and backend'
-          $localReady = $false
-          for ($attempt = 1; $attempt -le 40; $attempt++) {
-            try {
-              $response = Invoke-WebRequest -UseBasicParsing -Uri 'http://127.0.0.1:5273/health/ready' -TimeoutSec 5
-              if ($response.StatusCode -eq 200) { $localReady = $true; break }
-            } catch { }
-            Start-Sleep -Seconds 5
-          }
-          if (-not $localReady) {
-            docker compose @composeArgs logs --tail=120 backend frontend
-            throw 'Local jianda health check failed'
-          }
-
-          Write-Host '==> Verifying public Cloudflare Tunnel route'
-          $publicReady = $false
-          for ($attempt = 1; $attempt -le 12; $attempt++) {
-            try {
-              $response = Invoke-WebRequest -UseBasicParsing -Uri 'https://api-test-dineflow.theunknownfish.com/health/ready' -TimeoutSec 10
-              if ($response.StatusCode -eq 200) { $publicReady = $true; break }
-            } catch { }
-            Start-Sleep -Seconds 5
-          }
-          if (-not $publicReady) { throw 'Public jianda health check failed' }
-
-          Write-Host '==> Deployed services'
-          docker compose @composeArgs ps
-
-          @(
-            '# Jianda test deployed',
-            '',
-            "- Commit: ``$env:GITHUB_SHA``",
-            '- Customer: https://test-dineflow.theunknownfish.com',
-            '- Control: https://control-test-dineflow.theunknownfish.com/admin',
-            '- API: https://api-test-dineflow.theunknownfish.com/health/ready'
-          ) | Add-Content -Encoding UTF8 -LiteralPath $env:GITHUB_STEP_SUMMARY
+      - name: Verify test site and payment callbacks
+        run: ./deploy/jianda-test.ps1 -Phase Verify

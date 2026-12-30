@@ -551,7 +551,9 @@ public sealed class AdminActivityReportService(AppDbContext dbContext)
         }
 
         if (string.Equals(item.Provider, PaymentProviders.Stripe, StringComparison.OrdinalIgnoreCase) ||
-            string.Equals(item.Source, PaymentProviders.Stripe, StringComparison.OrdinalIgnoreCase))
+            string.Equals(item.Source, PaymentProviders.Stripe, StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(item.Provider, PaymentProviders.Square, StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(item.Source, PaymentProviders.Square, StringComparison.OrdinalIgnoreCase))
         {
             return "Provider";
         }
@@ -841,11 +843,11 @@ public sealed class AdminActivityReportService(AppDbContext dbContext)
         actorType = actorType.Trim();
         if (actorType.Equals("Provider", StringComparison.OrdinalIgnoreCase))
         {
-            return query.Where(log => log.ActorType == "Provider" || (log.ActorType == null && log.ActorUserId == null && log.Provider == PaymentProviders.Stripe));
+            return query.Where(log => log.ActorType == "Provider" || (log.ActorType == null && log.ActorUserId == null && (log.Provider == PaymentProviders.Stripe || log.Provider == PaymentProviders.Square)));
         }
         if (actorType.Equals("System", StringComparison.OrdinalIgnoreCase))
         {
-            return query.Where(log => log.ActorType == "System" || (log.ActorType == null && log.ActorUserId == null && log.Provider != PaymentProviders.Stripe));
+            return query.Where(log => log.ActorType == "System" || (log.ActorType == null && log.ActorUserId == null && log.Provider != PaymentProviders.Stripe && log.Provider != PaymentProviders.Square));
         }
         if (actorType.Equals("User", StringComparison.OrdinalIgnoreCase))
         {

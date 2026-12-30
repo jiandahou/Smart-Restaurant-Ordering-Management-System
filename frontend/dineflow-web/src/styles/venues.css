@@ -249,7 +249,22 @@
   border-top: 1px solid var(--border);
 }
 :is(.venue-import,.venue-billing)[data-slot=dialog-content] { max-width: min(46rem,calc(100% - 1.5rem)); }
-.venue-billing .restaurant-payment-section { border-radius: 1rem; padding: 1rem; }
+.venue-billing .restaurant-payment-stack { gap: 1.25rem; }
+.venue-billing .restaurant-payment-section {
+  background: transparent;
+  border: 0;
+  border-top: 1px solid var(--border);
+  border-radius: 0;
+  padding: 1.125rem 0 0;
+}
+.venue-billing [data-slot=tabs-content] .restaurant-payment-section {
+  border-top: 0;
+  padding-top: .375rem;
+}
+.venue-billing .restaurant-payment-input input:disabled {
+  color: var(--foreground);
+  opacity: .86;
+}
 .venue-billing .restaurant-payment-section-heading, .venue-billing .restaurant-payment-actions { flex-wrap: wrap; }
 .venue-billing .restaurant-payment-fee-grid { grid-template-columns: repeat(auto-fit,minmax(min(100%,15rem),1fr)); }
 .venue-billing .restaurant-payment-capabilities span { color: #4b6157; }

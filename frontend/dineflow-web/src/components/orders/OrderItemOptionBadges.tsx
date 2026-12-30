@@ -1,4 +1,5 @@
 import { ChevronsUp, Plus, ShieldAlert } from 'lucide-react'
+import { describeSnapshotAdjustment } from '../../lib/menuOptionPricing'
 import { Badge } from '../ui/badge'
 import { buildPlateDisclosure, formatAllergenLines } from '../../lib/allergenDisclosure'
 
@@ -8,6 +9,7 @@ export type OrderItemOptionSnapshot = {
   groupNameSnapshot: string
   optionNameSnapshot: string
   priceAdjustmentSnapshot: number
+  adjustmentTypeSnapshot?: number | null
   quantity?: number | null
   /** The modifier's allergen declaration, frozen when the order was placed. */
   allergensSnapshot?: string | null
@@ -33,17 +35,11 @@ type OrderItemOptionBadgesProps = {
   item?: OrderItemDisclosureSnapshot | null
 }
 
-function formatOptionAdjustment(amount: number, currencyCode?: string | null) {
-  if (amount === 0) {
-    return 'Included'
-  }
-
-  const formatted = new Intl.NumberFormat(undefined, {
+function formatOptionAdjustment(option: OrderItemOptionSnapshot, currencyCode?: string | null) {
+  return describeSnapshotAdjustment(option, new Intl.NumberFormat(undefined, {
     style: 'currency',
     currency: (currencyCode || 'AUD').toUpperCase(),
-  }).format(Math.abs(amount))
-
-  return amount > 0 ? `+${formatted}` : `-${formatted}`
+  }))
 }
 
 function groupOptions(options: OrderItemOptionSnapshot[]) {
@@ -94,7 +90,6 @@ export function OrderItemOptionBadges({ options, currency, item }: OrderItemOpti
           <span className="order-item-option-group-name">{group.groupName}</span>
           {group.options.map((option, index) => {
             const quantity = option.quantity ?? 1
-            const adjustment = option.priceAdjustmentSnapshot * quantity
             const optionName = option.optionNameSnapshot?.trim() || 'Option'
 
             return (
@@ -106,7 +101,7 @@ export function OrderItemOptionBadges({ options, currency, item }: OrderItemOpti
                 <span>{optionName}</span>
                 {quantity > 1 ? <span className="order-item-option-quantity">x{quantity}</span> : null}
                 <span className="order-item-option-price">
-                  {formatOptionAdjustment(adjustment, currency)}
+                  {formatOptionAdjustment(option, currency)}
                 </span>
               </Badge>
             )
@@ -154,17 +149,12 @@ export function OrderItemDetails({
       {groupOptions(options ?? []).map((group) => (
         <div key={group.groupName} className="my-order-options">
           <p>{group.groupName}{perItem && ' · per item'}</p>
-          {group.options.map((option) => {
-            const quantity = option.quantity ?? 1
-            return (
-              <div key={option.id}>
-                <OrderOptionName option={option} />
-                {showAdjustments && (
-                  <span>{formatOptionAdjustment(option.priceAdjustmentSnapshot * quantity, currency)}</span>
-                )}
-              </div>
-            )
-          })}
+          {group.options.map((option) => (
+            <div key={option.id}>
+              <OrderOptionName option={option} />
+              {showAdjustments && <span>{formatOptionAdjustment(option, currency)}</span>}
+            </div>
+          ))}
         </div>
       ))}
       {(contains || mayContain || crossContact) && (

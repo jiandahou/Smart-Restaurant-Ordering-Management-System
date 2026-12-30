@@ -86,3 +86,20 @@ export function describeOptionAdjustment(
 
   return `+${formatMoney.format(option.priceAdjustment)}`
 }
+
+/** Set prices apply once. Older snapshots only recorded the signed amount. */
+export function describeSnapshotAdjustment(
+  option: { priceAdjustmentSnapshot: number; adjustmentTypeSnapshot?: number | null; quantity?: number | null },
+  formatMoney: Intl.NumberFormat,
+  showIncluded = true,
+): string | null {
+  const adjustmentType = option.adjustmentTypeSnapshot ?? optionAdjustment.add
+  if (!showIncluded && option.priceAdjustmentSnapshot === 0 && adjustmentType !== optionAdjustment.replace) {
+    return null
+  }
+  const quantity = adjustmentType === optionAdjustment.replace ? 1 : option.quantity ?? 1
+  return describeOptionAdjustment({
+    adjustmentType,
+    priceAdjustment: option.priceAdjustmentSnapshot * quantity,
+  }, formatMoney)
+}

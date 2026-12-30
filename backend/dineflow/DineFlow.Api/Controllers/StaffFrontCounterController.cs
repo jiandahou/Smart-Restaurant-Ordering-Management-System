@@ -1395,6 +1395,7 @@ public sealed class StaffFrontCounterController(
                             MayContainAllergensSnapshot = option.MayContainAllergensSnapshot,
                             CrossContactStatementSnapshot = option.CrossContactStatementSnapshot,
                             PriceAdjustmentSnapshot = option.PriceAdjustmentSnapshot,
+                            AdjustmentTypeSnapshot = (int?)option.AdjustmentTypeSnapshot,
                             Quantity = option.Quantity
                         })
                         .ToList(),

@@ -2,6 +2,7 @@ using System.Reflection;
 using System.Text.Json;
 using DineFlow.Api.Contracts.Order;
 using DineFlow.Api.Controllers;
+using DineFlow.Infrastructure.Menu;
 using DineFlow.Infrastructure.Orders;
 using DineFlow.Infrastructure.Payments;
 using Xunit;
@@ -10,6 +11,62 @@ namespace DineFlow.Tests;
 
 public sealed class AdminOrderPaymentProjectionTests
 {
+    [Theory]
+    [InlineData(PaymentStatus.Failed, 0)]
+    [InlineData(PaymentStatus.Unpaid, 0)]
+    [InlineData(PaymentStatus.Pending, 0)]
+    [InlineData(PaymentStatus.Cancelled, 0)]
+    [InlineData(PaymentStatus.Expired, 0)]
+    [InlineData(PaymentStatus.Refunded, 0)]
+    [InlineData(PaymentStatus.Paid, 1691)]
+    public void OnlySettledAttemptsOfferARefundBalance(PaymentStatus status, long expected)
+    {
+        var payment = new Payment { AmountCents = 1691, Status = status, Provider = PaymentProviders.Square };
+        var response = MapToAdminResponse(new Order { Payments = [payment] });
+        Assert.Equal(expected, response.LatestPayment!.RefundableAmountCents);
+    }
+
+    [Theory]
+    [InlineData(PaymentProviders.Stripe)]
+    [InlineData(PaymentProviders.Square)]
+    [InlineData(PaymentProviders.Counter)]
+    [InlineData(PaymentProviders.CounterCash)]
+    [InlineData(PaymentProviders.CounterCard)]
+    public void PendingRefundReservesMoneyWithoutCountingItAsReturned(string provider)
+    {
+        var payment = new Payment
+        {
+            Provider = provider, AmountCents = 1691, Status = PaymentStatus.PartiallyRefunded,
+            Refunds =
+            [
+                new PaymentRefund { AmountCents = 741, Status = PaymentRefundStatus.Succeeded },
+                new PaymentRefund { AmountCents = 500, Status = PaymentRefundStatus.Pending },
+                new PaymentRefund { AmountCents = 200, Status = PaymentRefundStatus.Failed }
+            ]
+        };
+        var result = MapToAdminResponse(new Order { Payments = [payment] }).LatestPayment!;
+        Assert.True(result.HasPendingRefund);
+        Assert.Equal(741, result.RefundedAmountCents);
+        Assert.Equal(450, result.RefundableAmountCents);
+    }
+
+    [Fact]
+    public void ASizeThatSetsThePriceRetainsItsTypeAlongsideHistoricalUnknowns()
+    {
+        var line = new OrderItem
+        {
+            BasePriceSnapshot = 7m, UnitPrice = 7.41m, Quantity = 1,
+            SelectedOptions =
+            [
+                new OrderItemOption { AdjustmentTypeSnapshot = OptionAdjustmentType.Replace, PriceAdjustmentSnapshot = 7.41m },
+                new OrderItemOption()
+            ]
+        };
+        var result = Assert.Single(MapToAdminResponse(new Order { OrderItems = [line] }).Items);
+        Assert.Contains(result.SelectedOptions, item => item.AdjustmentTypeSnapshot == 2 && item.PriceAdjustmentSnapshot == 7.41m);
+        Assert.Contains(result.SelectedOptions, item => item.AdjustmentTypeSnapshot is null);
+    }
+
     [Fact]
     public void LatestPaymentCarriesItsConnectedStripeAccountIntoTheApiResponse()
     {

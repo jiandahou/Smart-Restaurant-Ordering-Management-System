@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { Banknote, ClipboardList, ListChecks, RefreshCw, SearchX, Wifi, WifiOff } from 'lucide-react'
 import { useSearchParams } from 'react-router-dom'
 import { toast } from 'sonner'
+import { processorMode } from '@/lib/paymentRefunds'
 import {
   ApiError, getPaymentEnvironment, getRestaurants, recordCounterPayment, refundAdminOrder, transitionAdminOrder,
   type AdminOrder, type OrderTransitionAction, type PaymentEnvironment, type RefundOrderRequest, type Restaurant,
@@ -38,7 +39,7 @@ import '@/styles/admin-orders.css'
 const orderFilterOptions = ['all', ...orderStatusOptions] as const
 const paymentFilterOptions = ['all', ...paymentStatusOptions] as const
 const orderTypeFilterOptions = ['all', 'DineIn', 'Takeaway', 'Scheduled'] as const
-const columns = ['orderNumber', 'restaurantName', 'status', 'paymentStatus', 'totalAmount', 'createdAt'] as const
+const columns = ['orderNumber', 'restaurantName', 'status', 'paymentStatus', 'createdAt', 'totalAmount'] as const
 const reasonRequiredActions = new Set<OrderTransitionAction>(['Reject', 'Cancel', 'Reopen'])
 
 const connectionLabels = {
@@ -231,12 +232,13 @@ function OrderDirectory({ platform, managePayments, manageOrders }: {
     try {
       const updated = await refundAdminOrder(pendingRefundOrder.id, payload)
       replaceOrder(updated)
-      toast.success('Refund created', { description: updated.orderNumber })
+      if (updated.latestPayment?.hasPendingRefund) toast.info('Refund awaiting confirmation')
+      else toast.success('Refund created', { description: updated.orderNumber })
       setPendingRefundOrder(null)
       await refresh()
     } catch (error) {
       toast.error('Could not refund order', {
-        description: error instanceof Error ? error.message : 'Stripe refund failed.',
+        description: error instanceof Error ? error.message : 'Refund failed.',
       })
     } finally {
       setBusy(pendingRefundOrder, false)
@@ -248,7 +250,12 @@ function OrderDirectory({ platform, managePayments, manageOrders }: {
     try {
       const updated = await transitionAdminOrder(order.id, action, reason, order.status)
       replaceOrder(updated)
-      toast.success('Order updated', { description: `${order.orderNumber} is now ${updated.status}.` })
+      if (updated.refundOutcome) {
+        const notify = updated.refundOutcome.failed ? toast.error : toast.info
+        notify(`${order.orderNumber} is now ${updated.status}`, { description: updated.refundOutcome.message })
+      } else {
+        toast.success('Order updated', { description: `${order.orderNumber} is now ${updated.status}.` })
+      }
       setPendingTransition(null)
       setTransitionReason('')
       await refresh()
@@ -467,6 +474,7 @@ function OrderDirectory({ platform, managePayments, manageOrders }: {
       <RefundRequestReviewDialog
         onCloseAutoFocus={restoreOrderFocus}
         order={refundReview.order}
+        environmentMode={processorMode(paymentEnvironment, refundReview.order?.latestPayment?.provider)}
         submitting={refundReview.submitting}
         note={refundReview.note}
         onNoteChange={refundReview.setNote}
@@ -479,7 +487,7 @@ function OrderDirectory({ platform, managePayments, manageOrders }: {
       <OrderRefundDialog
         onCloseAutoFocus={restoreOrderFocus}
         order={pendingRefundOrder}
-        environmentMode={paymentEnvironment?.mode ?? null}
+        environmentMode={processorMode(paymentEnvironment, pendingRefundOrder?.latestPayment?.provider)}
         reason={refundReason}
         mode={refundMode}
         amount={refundAmount}

@@ -40,6 +40,7 @@ public sealed class AdminPaymentResponse
 
     /// Null until the payment has been synced — Stripe's fee only exists once the charge settles.
     public long? StripeFeeAmountCents { get; set; }
+    public long? SquareFeeAmountCents { get; set; }
 
     public long? NetAmountCents { get; set; }
 

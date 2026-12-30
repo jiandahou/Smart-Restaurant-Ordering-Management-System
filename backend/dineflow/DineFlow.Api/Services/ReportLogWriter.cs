@@ -113,16 +113,17 @@ public sealed class ReportLogWriter
         string? status,
         string message,
         object? data = null,
-        string provider = PaymentProviders.Stripe,
+        string? provider = null,
         ReportActor? actorOverride = null,
         string? correlationId = null)
     {
+        provider ??= payment?.Provider ?? refund?.Provider ?? PaymentProviders.Stripe;
         var actor = GetActor(actorOverride);
         if (actor.UserId is null &&
             actorOverride is null &&
-            string.Equals(provider, PaymentProviders.Stripe, StringComparison.OrdinalIgnoreCase))
+            PaymentProviders.IsOnline(provider))
         {
-            actor = GetActor(ReportActor.Provider(PaymentProviders.Stripe));
+            actor = GetActor(ReportActor.Provider(provider));
         }
 
         _dbContext.PaymentEventLogs.Add(new PaymentEventLog

@@ -28,6 +28,12 @@ namespace DineFlow.Infrastructure.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uuid");
 
+                    b.Property<Guid?>("CheckoutParticipantId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("CheckoutSelectionVersion")
+                        .HasColumnType("integer");
+
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("timestamp with time zone");
 
@@ -1231,6 +1237,17 @@ namespace DineFlow.Infrastructure.Migrations
                         .HasMaxLength(450)
                         .HasColumnType("character varying(450)");
 
+                    b.Property<long?>("SquareFeeAmountCents")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("SquareLocationId")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)");
+
+                    b.Property<string>("SquareMerchantId")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)");
+
                     b.Property<int>("Status")
                         .HasColumnType("integer");
 
@@ -1272,6 +1289,10 @@ namespace DineFlow.Infrastructure.Migrations
 
                     b.HasIndex("ProviderPaymentIntentId");
 
+                    b.HasIndex("Provider", "ProviderPaymentIntentId")
+                        .IsUnique()
+                        .HasFilter("\"Provider\" = 'Square' AND \"ProviderPaymentIntentId\" IS NOT NULL");
+
                     b.ToTable("Payments");
                 });
 
@@ -1307,6 +1328,12 @@ namespace DineFlow.Infrastructure.Migrations
 
                     b.Property<Guid>("PaymentId")
                         .HasColumnType("uuid");
+
+                    b.Property<long?>("PlatformFeeRefundedCents")
+                        .HasColumnType("bigint");
+
+                    b.Property<long?>("ProcessingFeeAdjustmentCents")
+                        .HasColumnType("bigint");
 
                     b.Property<string>("Provider")
                         .IsRequired()
@@ -1531,6 +1558,53 @@ namespace DineFlow.Infrastructure.Migrations
 
                             t.HasCheckConstraint("CK_PaymentRefundRequestItems_Quantity", "\"Quantity\" > 0");
                         });
+                });
+
+            modelBuilder.Entity("DineFlow.Infrastructure.Payments.SquareConnection", b =>
+                {
+                    b.Property<Guid>("RestaurantId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime?>("ExpiresAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("ProtectedTokens")
+                        .HasColumnType("text");
+
+                    b.Property<DateTime?>("RefreshedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("StartedByUserId")
+                        .HasMaxLength(450)
+                        .HasColumnType("character varying(450)");
+
+                    b.Property<string>("State")
+                        .HasMaxLength(96)
+                        .HasColumnType("character varying(96)");
+
+                    b.Property<DateTime?>("StateExpiresAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("RestaurantId");
+
+                    b.HasIndex("State")
+                        .IsUnique();
+
+                    b.ToTable("SquareConnections");
+                });
+
+            modelBuilder.Entity("DineFlow.Infrastructure.Payments.SquareWebhookEvent", b =>
+                {
+                    b.Property<string>("EventId")
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)");
+
+                    b.Property<DateTime>("ProcessedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("EventId");
+
+                    b.ToTable("SquareWebhookEvents");
                 });
 
             modelBuilder.Entity("DineFlow.Infrastructure.Payments.StripeWebhookEvent", b =>
@@ -2111,6 +2185,13 @@ namespace DineFlow.Infrastructure.Migrations
                     b.Property<int>("OneTimePlatformFeeStatus")
                         .HasColumnType("integer");
 
+                    b.Property<string>("OnlinePaymentProvider")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasDefaultValue("Stripe");
+
                     b.Property<string>("OpeningHoursJson")
                         .IsRequired()
                         .ValueGeneratedOnAdd()
@@ -2190,6 +2271,24 @@ namespace DineFlow.Infrastructure.Migrations
                         .HasColumnType("text")
                         .HasDefaultValue("[]");
 
+                    b.Property<string>("SquareApplicationId")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)");
+
+                    b.Property<bool>("SquareChargesEnabled")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("SquareLocationId")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)");
+
+                    b.Property<string>("SquareLocationName")
+                        .HasColumnType("text");
+
+                    b.Property<string>("SquareMerchantId")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)");
+
                     b.Property<string>("StripeAccountId")
                         .HasMaxLength(255)
                         .HasColumnType("character varying(255)");
@@ -2228,6 +2327,8 @@ namespace DineFlow.Infrastructure.Migrations
 
                     b.HasIndex("PlatformSubscriptionId");
 
+                    b.HasIndex("SquareMerchantId");
+
                     b.HasIndex("StripeAccountId")
                         .IsUnique();
 
@@ -2238,6 +2339,8 @@ namespace DineFlow.Infrastructure.Migrations
                             t.HasCheckConstraint("CK_Restaurants_OneTimePlatformFeeCents", "\"OneTimePlatformFeeCents\" >= 0");
 
                             t.HasCheckConstraint("CK_Restaurants_OneTimePlatformFeeStatus", "\"OneTimePlatformFeeStatus\" IN (0, 1, 2, 3)");
+
+                            t.HasCheckConstraint("CK_Restaurants_OnlinePaymentProvider", "\"OnlinePaymentProvider\" IN ('Stripe', 'Square')");
 
                             t.HasCheckConstraint("CK_Restaurants_OrderPlatformFeeBps", "\"OrderPlatformFeeBps\" >= 0 AND \"OrderPlatformFeeBps\" <= 10000");
 
@@ -2784,6 +2887,15 @@ namespace DineFlow.Infrastructure.Migrations
                         .IsRequired();
 
                     b.Navigation("PaymentRefundRequest");
+                });
+
+            modelBuilder.Entity("DineFlow.Infrastructure.Payments.SquareConnection", b =>
+                {
+                    b.HasOne("DineFlow.Infrastructure.Restaurant.Restaurant", null)
+                        .WithOne()
+                        .HasForeignKey("DineFlow.Infrastructure.Payments.SquareConnection", "RestaurantId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("DineFlow.Infrastructure.Printing.PrintJob", b =>

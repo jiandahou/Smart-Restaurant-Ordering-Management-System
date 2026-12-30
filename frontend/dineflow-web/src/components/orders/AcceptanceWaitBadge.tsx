@@ -20,9 +20,11 @@ import {
 export function AcceptanceWaitBadge({
   order,
   className,
+  label,
 }: {
   order: AdminOrder
   className?: string
+  label?: string
 }) {
   const awaiting = isAwaitingAcceptance(order)
   const [now, setNow] = useState(() => Date.now())
@@ -41,7 +43,8 @@ export function AcceptanceWaitBadge({
   }
 
   const urgency = acceptanceUrgency(order, now)
-  const waited = formatWaitDuration(acceptanceWaitMs(order, now))
+  const elapsed = acceptanceWaitMs(order, now)
+  const waited = elapsed < 60_000 ? '<1m' : formatWaitDuration(elapsed)
   const overdue = urgency === 'overdue'
 
   return (
@@ -60,7 +63,7 @@ export function AcceptanceWaitBadge({
       aria-label={`Paid ${waited} ago and not yet accepted${overdue ? ' — overdue' : ''}`}
     >
       {overdue ? <TriangleAlert className="size-3.5" aria-hidden /> : <Clock3 className="size-3.5" aria-hidden />}
-      {waited}
+      {label && `${label} `}{waited}
     </Badge>
   )
 }

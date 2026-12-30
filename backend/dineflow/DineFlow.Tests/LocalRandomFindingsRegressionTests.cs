@@ -315,8 +315,8 @@ public sealed class LocalRandomFindingsRegressionTests : IAsyncLifetime
     {
         var response = await guest.PostAsJsonAsync($"/api/public/carts/{cartId}/checkout", new
         {
-            acceptedCustomerTermsVersion = "2026-08-08",
-            acknowledgedPrivacyPolicyVersion = "2026-08-08",
+            acceptedCustomerTermsVersion = DineFlow.Api.Compliance.LegalDocumentVersions.CustomerTerms,
+            acknowledgedPrivacyPolicyVersion = DineFlow.Api.Compliance.LegalDocumentVersions.PrivacyPolicy,
             acknowledgedAllergenNoticeVersion = "2026-08-08"
         });
         response.EnsureSuccessStatusCode();

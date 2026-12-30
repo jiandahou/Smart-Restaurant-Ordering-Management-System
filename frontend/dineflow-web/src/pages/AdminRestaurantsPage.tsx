@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Armchair, Building2, CalendarDays, CalendarClock, Pencil, Plus, RefreshCw } from 'lucide-react'
 import { toast } from 'sonner'
-import { deleteRestaurant, getRestaurantPage, getRestaurants, refreshRestaurantStripeStatus, type Restaurant } from '@/api/auth'
+import { completeSquareConnection, deleteRestaurant, getRestaurantPage, getRestaurants, refreshRestaurantStripeStatus, type Restaurant } from '@/api/auth'
 import { useAuth } from '@/auth/AuthContext'
 import { RestaurantTablesPanel } from '@/components/admin/RestaurantTablesPanel'
 import { buildTakeawayPublicUrl } from '@/lib/publicUrls'
@@ -49,6 +49,7 @@ export function AdminRestaurantsPage() {
   const selectedCalendarDate = searchParams.get('date') ?? ''
   const selectedCalendarMonth = searchParams.get('month') ?? ''
   const paymentsId = searchParams.get('payments')
+  const setup = searchParams.get('setup')
   const [modal, setModal] = useState<Modal | null>(null)
   const previousTrigger = useRef<HTMLButtonElement | null>(null)
   const [hoursDirty, setHoursDirty] = useState(false)
@@ -103,6 +104,29 @@ export function AdminRestaurantsPage() {
   }, [loadRestaurantOptions, loadRestaurants])
 
   useEffect(() => {
+    const squareState = searchParams.get('state')
+    if (squareState?.startsWith('df_sq_')) {
+      if (paymentReturnHandledRef.current === squareState) return
+      paymentReturnHandledRef.current = squareState
+      const code = searchParams.get('code')
+      const clear = { state: null, code: null, error: null, error_description: null, response_type: null }
+      updateUrlState(clear, true)
+      if (!code || searchParams.has('error')) {
+        toast.info('Square connection cancelled. Your payment settings are unchanged.')
+        return
+      }
+      void completeSquareConnection(squareState, code).then(async settings => {
+        updateUrlState({ ...clear, payments: settings.restaurantId, setup: 'Square' }, true)
+        publishOperationalStatusInvalidated(settings.restaurantId)
+        toast.success('Square connected', { description: 'Review the location for online payments.' })
+        await refreshRestaurantData()
+      }).catch((error: unknown) => {
+        toast.error('Could not connect Square', {
+          description: error instanceof Error ? error.message : 'Open Payments to start again.',
+        })
+      })
+      return
+    }
     const stripeConnectResult = searchParams.get('stripeConnect')
     const platformFeeResult = searchParams.get('platformFee')
     const restaurantId = searchParams.get('restaurantId')
@@ -149,7 +173,7 @@ export function AdminRestaurantsPage() {
   }
 
   function close() {
-    if (paymentsId) updateUrlState({ payments: null })
+    if (paymentsId) updateUrlState({ payments: null, setup: null })
     setModal(null)
     const trigger = previousTrigger.current
     previousTrigger.current = null
@@ -193,7 +217,7 @@ export function AdminRestaurantsPage() {
       <Tabs value={activeRestaurantTabValue} onValueChange={(value) => changeRestaurantSection(value as RestaurantAdminTab)}
         className="dir-tabs" activationMode="manual">
         <div className="dir-navigation" tabIndex={-1} data-directory-start>
-          <TabsList className="dir-views" aria-label="Restaurant management sections">
+          <TabsList className="dir-views" variant="line" aria-label="Restaurant management sections">
             {restaurantTabOrder.map(({ value, label, icon: Icon }) => (
               <TabsTrigger key={value} value={value}><Icon /><span>{label}</span></TabsTrigger>
             ))}
@@ -290,6 +314,9 @@ export function AdminRestaurantsPage() {
         </TabsContent>
       </Tabs>
       {payments && <RestaurantPaymentsDialog key={payments.id} restaurant={payments} isPlatformOwner={isPlatformOwner}
+        canChooseProvider={isPlatformOwner || !!user?.roles.includes('RestaurantOwner')}
+        setupProvider={setup === 'Square' || setup === 'Stripe' ? setup : undefined}
+        onSetupChange={provider => updateUrlState({ setup: provider }, true)}
         open onOpenChange={(next) => { if (!next) close() }} onUpdated={async () => {
           await refreshRestaurantData()
           publishOperationalStatusInvalidated(payments.id)

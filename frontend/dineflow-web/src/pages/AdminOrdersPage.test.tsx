@@ -13,7 +13,7 @@ const api = vi.hoisted(() => ({
 }))
 const session = vi.hoisted(() => ({ id: 'user', roles: ['PlatformOwner'] }))
 const printing = vi.hoisted(() => ({ orderEventRevision: 0, orderRealtimeState: 'connected' }))
-const toast = vi.hoisted(() => ({ error: vi.fn(), success: vi.fn() }))
+const toast = vi.hoisted(() => ({ error: vi.fn(), success: vi.fn(), info: vi.fn() }))
 
 vi.mock('@/api/auth', async (original) => ({ ...await original<typeof import('@/api/auth')>(), ...api }))
 vi.mock('@/auth/AuthContext', () => ({ useAuth: () => ({ user: session }) }))
@@ -313,6 +313,26 @@ describe('Order decisions', () => {
     expect(api.refundAdminOrder).toHaveBeenCalledExactlyOnceWith('one', {
       amountCents: 750, items: [{ orderItemId: 'spritz', amountCents: 750, quantity: 2 }],
     })
+  })
+
+  it('uses the original Square live mode even if Stripe is in test mode and leaves processing refunds pending', async () => {
+    const user = userEvent.setup()
+    api.getPaymentEnvironment.mockResolvedValue({ mode: 'Test', squareMode: 'Live' })
+    api.getAdminOrders.mockResolvedValue(page([order({
+      paymentMethod: 'Online', paymentStatus: 'Paid', pendingRefundRequest: request,
+      latestPayment: { provider: 'Square', currency: 'AUD' } as AdminOrder['latestPayment'],
+    })]))
+    api.approveAdminRefundRequest.mockResolvedValue({ status: 'Processing' })
+    render(orders())
+    await loaded()
+    await user.click(button('Review refund request for ORD-1'))
+    const confirm = button('Approve refund')
+    expect(confirm).toBeDisabled()
+    await user.type(await screen.findByLabelText('Type ORD-1 to confirm this live Square refund'), 'ORD-1')
+    expect(confirm).toBeEnabled()
+    await user.click(confirm)
+    expect(toast.info).toHaveBeenCalledWith('Refund awaiting confirmation', expect.anything())
+    expect(toast.success).not.toHaveBeenCalledWith('Refund approved', expect.anything())
   })
 
   it('ties the order cancellation warning to the amount being approved', async () => {

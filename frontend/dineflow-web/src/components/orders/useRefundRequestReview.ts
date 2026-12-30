@@ -40,11 +40,15 @@ export function useRefundRequestReview(onReviewed: () => Promise<void> | void) {
       const payload = { note: reviewNote.trim() || undefined }
 
       if (decision === 'approve') {
-        await approveAdminRefundRequest(requestId, {
+        const result = await approveAdminRefundRequest(requestId, {
           ...payload,
           ...(approvedCents === null ? {} : { amountCents: approvedCents }),
         })
-        toast.success('Refund approved', {
+        if (result?.status === 'Processing') {
+          toast.info('Refund awaiting confirmation', {
+            description: `Check Payments for ${order.orderNumber} before retrying.`,
+          })
+        } else toast.success('Refund approved', {
           // Said out loud. Approving can also call the order off, and staff should not have to
           // infer that from the order quietly changing colour behind the dialog.
           description: order.pendingRefundRequest?.fullRefundWouldCancelOrder

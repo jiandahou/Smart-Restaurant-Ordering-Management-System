@@ -6,6 +6,7 @@ using DineFlow.Api.Contracts.Restaurant;
 using DineFlow.Api.Extensions;
 using DineFlow.Api.Options;
 using DineFlow.Api.Services;
+using DineFlow.Api.Services.Square;
 using DineFlow.Application.Authorization;
 using DineFlow.Infrastructure.Identity;
 using DineFlow.Infrastructure.Payments;
@@ -26,7 +27,7 @@ namespace DineFlow.Api.Controllers;
 [ApiController]
 [Route("api/[controller]")]
 [Authorize(Policy = AuthorizationPolicies.AdminApi)]
-public class RestaurantController : ControllerBase
+public partial class RestaurantController : ControllerBase
 {
     private const int MaximumImageUrlLength = 2_048;
 
@@ -64,6 +65,8 @@ public class RestaurantController : ControllerBase
     private readonly PlatformBillingPresenter _platformBillingPresenter;
     private readonly IStripeClient _stripeClient;
     private readonly StripeOptions _stripeOptions;
+    private readonly SquareOptions _squareOptions;
+    private readonly SquareSellerService _square;
     private readonly ILogger<RestaurantController> _logger;
 
     public RestaurantController(
@@ -74,6 +77,8 @@ public class RestaurantController : ControllerBase
         PlatformBillingPresenter platformBillingPresenter,
         IStripeClient stripeClient,
         IOptions<StripeOptions> stripeOptions,
+        IOptions<SquareOptions> squareOptions,
+        SquareSellerService square,
         ILogger<RestaurantController> logger)
     {
         _dbContext = dbContext;
@@ -83,6 +88,8 @@ public class RestaurantController : ControllerBase
         _platformBillingPresenter = platformBillingPresenter;
         _stripeClient = stripeClient;
         _stripeOptions = stripeOptions.Value;
+        _squareOptions = squareOptions.Value;
+        _square = square;
         _logger = logger;
     }
 
@@ -148,6 +155,7 @@ public class RestaurantController : ControllerBase
             });
         }
 
+        var squareApplicationId = _squareOptions.Configured ? _squareOptions.ApplicationId : null;
         var responseQuery = sortedQuery.Select(restaurant => new RestaurantResponse
         {
             Id = restaurant.Id,
@@ -171,9 +179,12 @@ public class RestaurantController : ControllerBase
                 : restaurant.StripeChargesEnabled && restaurant.StripePayoutsEnabled
                     ? "Ready"
                     : restaurant.StripeDetailsSubmitted ? "Restricted" : "Onboarding",
-            OnlinePaymentsEnabled = restaurant.StripeChargesEnabled &&
-                restaurant.StripeAccountId != null &&
-                restaurant.StripeAccountId != "",
+            OnlinePaymentProvider = restaurant.OnlinePaymentProvider,
+            OnlinePaymentsEnabled = restaurant.OnlinePaymentProvider == PaymentProviders.Square
+                ? squareApplicationId != null && restaurant.SquareApplicationId == squareApplicationId
+                    && restaurant.SquareMerchantId != null && restaurant.SquareLocationId != null
+                    && restaurant.SquareChargesEnabled && restaurant.CountryCode.ToUpper() == "AU" && restaurant.Currency.ToUpper() == "AUD"
+                : restaurant.StripeChargesEnabled && !string.IsNullOrWhiteSpace(restaurant.StripeAccountId),
             // Scoped on the request's own RestaurantId, matching how the admin refund list scopes
             // itself, so the number on the bell is the number of rows that page opens with.
             PendingRefundRequestCount = _dbContext.PaymentRefundRequests.Count(request =>
@@ -966,6 +977,10 @@ public class RestaurantController : ControllerBase
             return NotFound(new { message = "Restaurant not found." });
         }
 
+        if (restaurant.OnlinePaymentProvider == PaymentProviders.Square &&
+            (NormalizeCountryCode(request.CountryCode) != "AU" || request.Currency.Trim().ToUpperInvariant() != "AUD"))
+            return Conflict(new { message = "Switch online payments to Stripe before changing the Square country or currency." });
+
         var beforeRestaurant = SnapshotRestaurant(restaurant);
 
         restaurant.Name = request.Name.Trim();
@@ -1412,8 +1427,8 @@ public class RestaurantController : ControllerBase
             Currency = restaurant.Currency,
             PaymentPolicy = restaurant.PaymentPolicy.ToString(),
             StripeConnectStatus = GetStripeConnectStatus(restaurant),
-            OnlinePaymentsEnabled = restaurant.StripeChargesEnabled &&
-                !string.IsNullOrWhiteSpace(restaurant.StripeAccountId),
+            OnlinePaymentProvider = restaurant.OnlinePaymentProvider,
+            OnlinePaymentsEnabled = _squareOptions.AllowsOnlinePayment(restaurant),
             OrderPlatformFeePercent = restaurant.OrderPlatformFeeBps / 100m,
             OneTimePlatformFeeCents = restaurant.OneTimePlatformFeeCents,
             OneTimePlatformFeeStatus = restaurant.OneTimePlatformFeeStatus.ToString(),
@@ -1494,6 +1509,13 @@ public class RestaurantController : ControllerBase
             RestaurantId = restaurant.Id,
             RestaurantName = restaurant.Name,
             Currency = restaurant.Currency,
+            SquareConfigured = _squareOptions.Configured,
+            SquareSupported = DineFlow.Infrastructure.Orders.OrderPaymentMethodPolicy.SupportsSquare(restaurant),
+            SquareConnected = _squareOptions.IsConnected(restaurant),
+            SquareChargesEnabled = restaurant.SquareChargesEnabled && _squareOptions.IsConnected(restaurant),
+            SquareLocationId = restaurant.SquareLocationId,
+            SquareLocationName = restaurant.SquareLocationName,
+            SquareEnvironment = _squareOptions.Configured ? _squareOptions.Environment : null,
             StripeAccountId = restaurant.StripeAccountId,
             StripeConnectStatus = GetStripeConnectStatus(restaurant),
             StripeDetailsSubmitted = restaurant.StripeDetailsSubmitted,
@@ -1515,8 +1537,8 @@ public class RestaurantController : ControllerBase
             OneTimePlatformFeeCents = restaurant.OneTimePlatformFeeCents,
             OneTimePlatformFeeStatus = restaurant.OneTimePlatformFeeStatus.ToString(),
             OneTimePlatformFeePaidAt = restaurant.OneTimePlatformFeePaidAt,
-            OnlinePaymentsEnabled = restaurant.StripeChargesEnabled &&
-                !string.IsNullOrWhiteSpace(restaurant.StripeAccountId)
+            OnlinePaymentProvider = restaurant.OnlinePaymentProvider,
+            OnlinePaymentsEnabled = _squareOptions.AllowsOnlinePayment(restaurant)
         };
     }
 

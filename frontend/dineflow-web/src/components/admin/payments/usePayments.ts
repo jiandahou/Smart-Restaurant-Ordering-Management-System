@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { toast } from 'sonner'
 import {
@@ -71,7 +71,7 @@ async function fetchPayments(query: PaymentQuery, signal: AbortSignal) {
     const [page, summary] = await Promise.all([
       getAdminOrders(input.params, { signal }), getAdminOrderSummary(input.params, { signal }),
     ])
-    return { view: input.view, page, summary } as const
+    return { view: input.view, page, summary, loadedAt: Date.now() } as const
   }
   if (input.view === 'history') {
     const [page, summary] = await Promise.all([
@@ -84,6 +84,66 @@ async function fetchPayments(query: PaymentQuery, signal: AbortSignal) {
 }
 
 export type PaymentResults = Awaited<ReturnType<typeof fetchPayments>>
+
+// A provider can accept a refund and settle it later, after the first list reload.
+// Only re-read this page. Never replay the charge or refund to check its status.
+const followUpDelays = [3_000, 7_000, 15_000, 30_000, 60_000]
+
+function pendingRecords(result?: PaymentResults) {
+  if (!result) return ''
+  switch (result.view) {
+    case 'orders':
+      return result.page.items.filter(row => {
+        const payment = row.latestPayment
+        if (payment?.hasPendingRefund || row.paymentStatus === 'Pending') return true
+        // Square can confirm the fee after an immediate refund. Only watch recent
+        // charges, so browsing historical payments never starts a fee poll.
+        return payment?.provider === 'Square' && payment.squareFeeAmountCents == null
+          && ['Paid', 'PartiallyRefunded', 'Refunded'].includes(payment.status)
+          && Date.parse(payment.paidAt ?? payment.createdAt) >= result.loadedAt - 5 * 60_000
+      })
+        .map(row => [row.id, row.latestPayment?.id, row.latestPayment?.refundCount].join(':')).join(',')
+    case 'history':
+      return result.page.items.filter(row => row.status === 'Pending').map(row => row.id).join(',')
+    case 'requests':
+      return result.page.items.filter(row => row.status === 'Processing').map(row => row.id).join(',')
+  }
+}
+
+export function usePaymentUpdates(
+  result: PaymentResults | undefined, orderRevision: number, paused: boolean, refresh: () => void,
+) {
+  const seen = useRef(orderRevision)
+  const pending = pendingRecords(result)
+  const retry = useRef({ pending, count: 0 })
+  useEffect(() => {
+    if (retry.current.pending !== pending) retry.current = { pending, count: 0 }
+    if (paused) return
+    const changed = seen.current !== orderRevision
+    if (!changed && !pending) return
+
+    // A short debounce combines related order/payment events. A bounded fallback
+    // covers missed messages, including a webhook arriving during reconnection.
+    const delay = changed ? 250 : followUpDelays[retry.current.count]
+    let timer: number | undefined
+    const schedule = (wait: number | undefined) => {
+      window.clearTimeout(timer)
+      if (document.hidden || wait === undefined) return
+      timer = window.setTimeout(() => {
+        seen.current = orderRevision
+        if (!changed) retry.current.count++
+        refresh()
+      }, wait)
+    }
+    const onVisibility = () => schedule(250)
+    schedule(delay)
+    document.addEventListener('visibilitychange', onVisibility)
+    return () => {
+      window.clearTimeout(timer)
+      document.removeEventListener('visibilitychange', onVisibility)
+    }
+  }, [pending, orderRevision, paused, refresh])
+}
 
 type Snapshot = {
   query: PaymentQuery

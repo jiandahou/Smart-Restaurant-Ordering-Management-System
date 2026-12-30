@@ -85,10 +85,13 @@ public sealed class DineFlowApiFactory : WebApplicationFactory<Program>, IAsyncL
     /// <summary>Set before the host boots to answer for Stripe instead of the real thing.</summary>
     public StubStripeClient? Stripe { get; set; }
 
+    public Action<IServiceCollection>? ConfigureServices { get; set; }
+
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder.ConfigureTestServices(services =>
         {
+            ConfigureServices?.Invoke(services);
             if (Stripe is not null)
             {
                 services.RemoveAll<IStripeClient>();

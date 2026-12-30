@@ -19,26 +19,36 @@ export async function exportPayments(query: PaymentQuery) {
     const rows = await fetchAllExportRows((exportPage) => getAdminOrders({ ...input.params, page: exportPage, pageSize: 100 }))
     downloadCsv(
       `dineflow-payment-orders-${exportDate}.csv`,
-      ['Order', 'Restaurant', 'Customer', 'Order status', 'Payment status', 'Method', 'Amount', 'Currency', 'Created', 'Payment intent', 'Checkout session'],
-      rows.map((order) => [
-        order.orderNumber,
-        order.restaurantName,
-        order.customerName || order.customerEmail,
-        order.status,
-        order.paymentStatus,
-        order.paymentMethod,
-        order.totalAmount,
-        order.currency,
-        order.createdAt,
-        order.latestPayment?.providerPaymentIntentId,
-        order.latestPayment?.providerCheckoutSessionId,
-      ]),
+      ['Order', 'Restaurant', 'Customer', 'Order status', 'Payment status', 'Method', 'Amount', 'Platform fee', 'Provider fee', 'Net before refunds', 'Currency', 'Created', 'Payment reference', 'Checkout session', 'Provider'],
+      rows.map((order) => {
+        const payment = order.latestPayment
+        const providerFeeCents = payment?.provider === 'Square'
+          ? payment.squareFeeAmountCents
+          : payment?.stripeFeeAmountCents
+        return [
+          order.orderNumber,
+          order.restaurantName,
+          order.customerName || order.customerEmail,
+          order.status,
+          order.paymentStatus,
+          order.paymentMethod,
+          order.totalAmount,
+          payment?.platformFeeAmountCents != null ? payment.platformFeeAmountCents / 100 : null,
+          providerFeeCents != null ? providerFeeCents / 100 : null,
+          payment?.netAmountCents != null ? payment.netAmountCents / 100 : null,
+          order.currency,
+          order.createdAt,
+          payment?.providerPaymentIntentId,
+          payment?.providerCheckoutSessionId,
+          payment?.provider,
+        ]
+      }),
     )
   } else if (input.view === 'requests') {
     const rows = await fetchAllExportRows((exportPage) => getAdminRefundRequests({ ...input.params, page: exportPage, pageSize: 100 }))
     downloadCsv(
       `dineflow-refund-requests-${exportDate}.csv`,
-      ['Request', 'Order', 'Restaurant', 'Customer', 'Status', 'Requested amount', 'Original payment', 'Already refunded', 'Refundable balance', 'Currency', 'Reason', 'Admin note', 'Created', 'Reviewed', 'Payment intent'],
+      ['Request', 'Order', 'Restaurant', 'Customer', 'Status', 'Requested amount', 'Original payment', 'Already refunded', 'Refundable balance', 'Currency', 'Reason', 'Admin note', 'Created', 'Reviewed', 'Payment reference', 'Provider'],
       rows.map((request) => [
         request.id,
         request.orderNumber,
@@ -55,13 +65,14 @@ export async function exportPayments(query: PaymentQuery) {
         request.createdAt,
         request.reviewedAt,
         request.providerPaymentIntentId,
+        request.provider,
       ]),
     )
   } else {
     const rows = await fetchAllExportRows((exportPage) => getAdminRefunds({ ...input.params, page: exportPage, pageSize: 100 }))
     downloadCsv(
       `dineflow-refund-history-${exportDate}.csv`,
-      ['Refund', 'Payment intent', 'Order', 'Restaurant', 'Customer', 'Status', 'Amount', 'Currency', 'Reason', 'Failure reason', 'Created', 'Updated'],
+      ['Refund', 'Payment reference', 'Order', 'Restaurant', 'Customer', 'Status', 'Amount', 'Platform fee returned', 'Provider fee adjustment', 'Currency', 'Reason', 'Failure reason', 'Created', 'Updated', 'Provider'],
       rows.map((refund) => [
         refund.providerRefundId || refund.id,
         refund.providerPaymentIntentId,
@@ -70,11 +81,14 @@ export async function exportPayments(query: PaymentQuery) {
         refund.customerName || refund.customerEmail,
         refund.status,
         refund.amountCents / 100,
+        refund.platformFeeRefundedCents != null ? refund.platformFeeRefundedCents / 100 : null,
+        refund.processingFeeAdjustmentCents != null ? refund.processingFeeAdjustmentCents / 100 : null,
         refund.currency,
         refund.reason,
         refund.failureReason,
         refund.createdAt,
         refund.refundedAt || refund.failedAt || refund.updatedAt,
+        refund.provider,
       ]),
     )
   }

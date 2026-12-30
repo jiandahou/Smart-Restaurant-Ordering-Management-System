@@ -13,6 +13,8 @@
  * null and simply does not print.
  */
 
+import { describeSnapshotAdjustment, optionAdjustment } from './menuOptionPricing'
+
 export type ReceiptSupplier = {
   restaurantName: string
   legalBusinessName: string | null
@@ -45,7 +47,7 @@ export type ReceiptLine = {
   baseAmount: number | null
   /** Priced modifiers. Empty whenever `baseAmount` is null. */
   modifiers: ReceiptModifier[]
-  /** Options that cost nothing, kept grouped and compact. */
+  /** Grouped options, including set prices when there is no additive breakdown. */
   optionGroups: ReceiptOptionGroup[]
   totalPrice: number
   note: string | null
@@ -77,11 +79,15 @@ export type ReceiptDocument = {
   refundContactEmail: string | null
 }
 
-export function formatReceiptMoney(amount: number, currencyCode?: string | null): string {
+function receiptMoneyFormatter(currencyCode?: string | null) {
   return new Intl.NumberFormat('en-AU', {
     style: 'currency',
     currency: (currencyCode || 'AUD').toUpperCase(),
-  }).format(amount)
+  })
+}
+
+export function formatReceiptMoney(amount: number, currencyCode?: string | null): string {
+  return receiptMoneyFormatter(currencyCode).format(amount)
 }
 
 export function formatReceiptDateTime(value: string | Date | null): string {
@@ -115,15 +121,11 @@ export function gstIncludedInTotal(totalAmount: number, gstRegistered: boolean):
   return Math.round((totalAmount / 11) * 100) / 100
 }
 
-export function formatReceiptAdjustment(amount: number, currency: string): string {
-  const formatted = formatReceiptMoney(Math.abs(amount), currency)
-  return amount > 0 ? `+${formatted}` : `-${formatted}`
-}
-
 type SelectedOptionLike = {
   groupNameSnapshot: string
   optionNameSnapshot: string
   priceAdjustmentSnapshot: number
+  adjustmentTypeSnapshot?: number | null
   quantity?: number | null
   allergensSnapshot?: string | null
   mayContainAllergensSnapshot?: string | null
@@ -134,8 +136,10 @@ type SelectedOptionLike = {
 export function buildReceiptOptionGroups(
   options: readonly SelectedOptionLike[],
   currency: string,
+  hideUnclassifiedPrices = false,
 ): ReceiptOptionGroup[] {
   const groups = new Map<string, SelectedOptionLike[]>()
+  const money = receiptMoneyFormatter(currency)
 
   for (const option of options) {
     const groupName = option.groupNameSnapshot || 'Options'
@@ -146,10 +150,11 @@ export function buildReceiptOptionGroups(
     groupName,
     options: groupedOptions.map((option) => {
       const quantity = option.quantity ?? 1
-      const adjustment = option.priceAdjustmentSnapshot === 0
-        ? ''
-        : ` ${formatReceiptAdjustment(option.priceAdjustmentSnapshot, currency)}`
-      return `${option.optionNameSnapshot}${quantity > 1 ? ` x${quantity}` : ''}${adjustment}`
+      // Grouped prices are per option, with the selected quantity printed alongside.
+      const adjustment = hideUnclassifiedPrices && option.adjustmentTypeSnapshot == null
+        ? null
+        : describeSnapshotAdjustment({ ...option, quantity: 1 }, money, false)
+      return `${option.optionNameSnapshot}${quantity > 1 ? ` x${quantity}` : ''}${adjustment ? ` ${adjustment}` : ''}`
     }),
   }))
 }
@@ -166,10 +171,8 @@ function toCents(amount: number): number {
  * Splits an order line into "what the dish cost" plus "what each extra added", so a receipt can
  * show the menu price rather than only the with-everything total.
  *
- * Options are snapshotted without their adjustment type, so an option that *replaces* the price
- * cannot be told apart from one that adds to it. Rather than guess, the breakdown is only
- * produced when base + recorded adjustments reconciles exactly to the charged unit price;
- * otherwise callers fall back to the line total alone.
+ * A set price overrides the base, including when that base was zero. Legacy snapshots
+ * can only be itemised when their adjustments reconcile to the charged unit price.
  */
 export function buildReceiptLinePricing(input: {
   quantity: number
@@ -182,6 +185,9 @@ export function buildReceiptLinePricing(input: {
 
   const reconciles = basePrice !== null
     && basePrice !== undefined
+    && options.every(option => option.adjustmentTypeSnapshot == null
+      || option.adjustmentTypeSnapshot === optionAdjustment.add
+      || option.adjustmentTypeSnapshot === optionAdjustment.remove)
     && toCents(basePrice)
       + options.reduce(
         (total, option) => total + toCents(option.priceAdjustmentSnapshot) * (option.quantity ?? 1),
@@ -192,7 +198,7 @@ export function buildReceiptLinePricing(input: {
     return {
       baseAmount: null,
       modifiers: [],
-      optionGroups: buildReceiptOptionGroups(options, currency),
+      optionGroups: buildReceiptOptionGroups(options, currency, true),
     }
   }
 

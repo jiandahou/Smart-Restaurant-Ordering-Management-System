@@ -45,6 +45,7 @@ function order(overrides: Partial<CustomerOrder> = {}): CustomerOrder {
             groupNameSnapshot: 'Sauce',
             optionNameSnapshot: 'Buffalo',
             priceAdjustmentSnapshot: 0,
+            adjustmentTypeSnapshot: 0,
           },
         ],
       },
@@ -87,6 +88,7 @@ describe('reopening checkout from an order alone', () => {
     expect(line.totalPrice).toBe(32)
     expect(line.note).toBe('No coriander')
     expect(line.selectedOptions[0].optionNameSnapshot).toBe('Buffalo')
+    expect(line.selectedOptions[0].adjustmentTypeSnapshot).toBe(0)
   })
 
   it('sends the back button to the menu the order came from', () => {

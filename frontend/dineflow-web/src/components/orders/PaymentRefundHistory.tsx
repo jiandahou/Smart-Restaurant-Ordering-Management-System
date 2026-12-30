@@ -71,7 +71,7 @@ export function PaymentRefundHistory({
               <div className="order-refund-meta">
                 <ProviderIdentifier
                   value={refund.providerRefundId}
-                  fallback="No Stripe refund id yet"
+                  fallback="No refund ID yet"
                   label="refund id"
                 />
                 <span>{formatDate(refund.refundedAt || refund.failedAt || refund.updatedAt || refund.createdAt)}</span>
@@ -95,6 +95,22 @@ export function PaymentRefundHistory({
                     <div className="flex justify-between gap-3 text-amber-700">
                       <span>General / unattributed adjustment</span>
                       <span>{formatPaymentAmount(refund.unattributedAmountCents, refund.currency || currency)}</span>
+                    </div>
+                  )}
+                </div>
+              )}
+              {(refund.platformFeeRefundedCents != null || refund.processingFeeAdjustmentCents != null) && (
+                <div className="mt-2 rounded-md border bg-muted/30 p-2 text-xs">
+                  {refund.platformFeeRefundedCents != null && (
+                    <div className="flex justify-between gap-3">
+                      <span>Platform fee returned</span>
+                      <span>{formatPaymentAmount(refund.platformFeeRefundedCents, refund.currency || currency)}</span>
+                    </div>
+                  )}
+                  {refund.processingFeeAdjustmentCents != null && (
+                    <div className="flex justify-between gap-3">
+                      <span>{refund.provider || 'Provider'} fee adjustment</span>
+                      <span>{formatPaymentAmount(refund.processingFeeAdjustmentCents, refund.currency || currency)}</span>
                     </div>
                   )}
                 </div>

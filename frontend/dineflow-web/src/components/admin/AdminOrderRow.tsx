@@ -209,10 +209,10 @@ export function AdminOrderRow(props: RowProps) {
             </Button>
           ) : <small>{counter ? 'Pay at counter' : 'Online'}</small>}
         </td>
-        <td role="cell" className="orders-amount">{formatMoney(order.totalAmount, order.currency)}</td>
         <td role="cell" className="orders-created">
           <time dateTime={order.createdAt}><strong>{time.format(created)}</strong> <span>{date.format(created)}</span></time>
         </td>
+        <td role="cell" className="orders-amount">{formatMoney(order.totalAmount, order.currency)}</td>
         <td role="cell" className="orders-next">
           <OrderNotice order={order} onReview={onReview} busy={busy} />
           <OrderActions {...props} />

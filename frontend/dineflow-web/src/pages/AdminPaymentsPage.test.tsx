@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -7,11 +7,13 @@ import { formatMoney } from '@/lib/formatMoney'
 import { AdminPaymentsPage } from './AdminPaymentsPage'
 
 const api = vi.hoisted(() => ({
-  getAdminOrders: vi.fn(), getAdminOrderSummary: vi.fn(), getRestaurants: vi.fn(),
+  createOrderCheckoutSession: vi.fn(), getAdminOrders: vi.fn(), getAdminOrderSummary: vi.fn(), getRestaurants: vi.fn(),
   getPaymentEnvironment: vi.fn(), getAdminRefundRequests: vi.fn(), getAdminRefunds: vi.fn(),
   getAdminRefundSummary: vi.fn(), approveAdminRefundRequest: vi.fn(), rejectAdminRefundRequest: vi.fn(),
 }))
 const session = vi.hoisted(() => ({ roles: ['PlatformOwner'] }))
+const realtime = vi.hoisted(() => ({ orderEventRevision: 0 }))
+vi.mock('@/printing/RestaurantPrintingContext', () => ({ useRestaurantPrinting: () => realtime }))
 vi.mock('@/api/auth', async (original) => ({ ...await original<typeof import('@/api/auth')>(), ...api }))
 vi.mock('@/auth/AuthContext', () => ({ useAuth: () => ({ user: session }) }))
 vi.mock('@/lib/operationalNotifications', () => ({ publishOperationalStatusInvalidated: vi.fn() }))
@@ -52,6 +54,7 @@ const scroll = HTMLElement.prototype.scrollIntoView
 
 beforeEach(() => {
   vi.resetAllMocks()
+  realtime.orderEventRevision = 0
   session.roles = ['PlatformOwner']
   api.getPaymentEnvironment.mockResolvedValue({ mode: 'Test' })
   api.getRestaurants.mockResolvedValue([{ id: 'venue', name: shared.restaurantName }])
@@ -72,11 +75,106 @@ beforeEach(() => {
 })
 
 afterEach(() => {
+  vi.useRealTimers()
+  vi.restoreAllMocks()
   HTMLElement.prototype.scrollIntoView = scroll
   vi.unstubAllGlobals()
 })
 
 describe('Admin payments', () => {
+  it('fills a late Square fee after a full refund and labels the original net without a second sync', async () => {
+    const payment = {
+      id: 'square', status: 'Refunded', provider: 'Square', amountCents: 741, createdAt: new Date().toISOString(),
+      platformFeeAmountCents: 0, refundedAmountCents: 741, refundableAmountCents: 0, squareFeeAmountCents: null,
+    }
+    const refunded = { ...order, status: 'Cancelled', paymentStatus: 'Refunded', totalAmount: 7.41, latestPayment: payment }
+    api.getAdminOrders.mockResolvedValueOnce(page([refunded])).mockResolvedValue(page([{
+      ...refunded, latestPayment: { ...payment, squareFeeAmountCents: 16, netAmountCents: 725 },
+    }]))
+    vi.useFakeTimers()
+    await act(async () => { payments() })
+    fireEvent.click(button('Expand payment for ORD-11'))
+    expect(screen.getByText('Net before refunds')).toBeVisible()
+    expect(screen.queryByText('Net to restaurant')).not.toBeInTheDocument()
+    expect(screen.queryByText('-A$0.00')).not.toBeInTheDocument()
+    expect(screen.getAllByText('Not synced')).toHaveLength(2)
+    await act(() => vi.advanceTimersByTimeAsync(3_500))
+    expect(screen.getByText('-A$0.16')).toBeVisible()
+    expect(screen.getByText('A$7.25')).toBeVisible()
+    expect(screen.queryByText('Not synced')).not.toBeInTheDocument()
+    await act(() => vi.advanceTimersByTimeAsync(120_000))
+    expect(api.getAdminOrders).toHaveBeenCalledTimes(2)
+  })
+
+  it('never describes a declined attempt as charged and leaves historical fees alone', async () => {
+    const payment = { id: 'attempt', status: 'Failed', provider: 'Square', amountCents: 741, createdAt: shared.createdAt }
+    api.getAdminOrders.mockResolvedValue(page([
+      { ...order, paymentStatus: 'Failed', latestPayment: payment },
+      { ...order, id: 'older', orderNumber: 'ORD-12', paymentStatus: 'Paid',
+        latestPayment: { ...payment, id: 'settled', status: 'Paid', createdAt: '2020-01-01T00:00:00Z' } },
+    ]))
+    vi.useFakeTimers()
+    await act(async () => { payments() })
+    fireEvent.click(button('Expand payment for ORD-11'))
+    expect(screen.getByText('Attempted amount')).toBeVisible()
+    expect(screen.queryByText('Charged')).not.toBeInTheDocument()
+    expect(screen.queryByText('Square fee')).not.toBeInTheDocument()
+    await act(() => vi.advanceTimersByTimeAsync(120_000))
+    expect(api.getAdminOrders).toHaveBeenCalledTimes(1)
+  })
+
+  it('coalesces provider updates and refreshes the current order without another refund', async () => {
+    const paid = { ...order, paymentStatus: 'Paid', latestPayment: { id: 'sq1', provider: 'Square', hasPendingRefund: true } }
+    api.getAdminOrders.mockResolvedValueOnce(page([paid])).mockResolvedValue(page([{
+      ...paid, status: 'Cancelled', paymentStatus: 'Refunded', latestPayment: { ...paid.latestPayment, hasPendingRefund: false },
+    }]))
+    const view = payments('?q=ORD-11')
+    expect(await screen.findByText('Refund pending')).toBeVisible()
+    vi.useFakeTimers()
+    for (let i = 0; i < 2; i++) {
+      realtime.orderEventRevision++
+      view.rerender(<MemoryRouter><AdminPaymentsPage /></MemoryRouter>)
+    }
+    await act(() => vi.advanceTimersByTimeAsync(300))
+    expect(screen.getByLabelText('Payment status: Refunded')).toBeVisible()
+    expect(api.getAdminOrders).toHaveBeenCalledTimes(2)
+    expect(api.getAdminOrders.mock.calls[1][0].search).toBe('ORD-11')
+    expect(api.getAdminOrderSummary).toHaveBeenCalledTimes(2)
+    await act(() => vi.advanceTimersByTimeAsync(120_000))
+    expect(api.getAdminOrders).toHaveBeenCalledTimes(2)
+  })
+
+  it('recovers a missed refund event when returning to a hidden tab and stops after settlement', async () => {
+    const processing = { ...request, status: 'Processing' }
+    api.getAdminRefundRequests.mockResolvedValueOnce(page([processing])).mockResolvedValue(page([]))
+    const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true)
+    vi.useFakeTimers()
+    await act(async () => { payments('?view=requests&requestStatus=all') })
+    await act(() => vi.advanceTimersByTimeAsync(15_000))
+    expect(api.getAdminRefundRequests).toHaveBeenCalledTimes(1)
+    hidden.mockReturnValue(false)
+    document.dispatchEvent(new Event('visibilitychange'))
+    await act(() => vi.advanceTimersByTimeAsync(300))
+    expect(api.getAdminRefundRequests).toHaveBeenCalledTimes(2)
+    await act(() => vi.advanceTimersByTimeAsync(120_000))
+    expect(api.getAdminRefundRequests).toHaveBeenCalledTimes(2)
+  })
+
+  it('bounds fallback checks on an outstanding refund and cancels them when leaving the page', async () => {
+    api.getAdminRefunds.mockResolvedValue(page([{ ...shared, id: 'one', status: 'Pending',
+      provider: 'Square', amountCents: 741, items: [], unattributedAmountCents: 0 }]))
+    vi.useFakeTimers()
+    const view = payments('?view=history')
+    await act(async () => {})
+    for (let i = 0; i < 7; i++) await act(() => vi.advanceTimersByTimeAsync(65_000))
+    expect(api.getAdminRefunds).toHaveBeenCalledTimes(6)
+    expect(api.getAdminRefundSummary).toHaveBeenCalledTimes(6)
+    view.unmount()
+    document.dispatchEvent(new Event('visibilitychange'))
+    await act(() => vi.advanceTimersByTimeAsync(65_000))
+    expect(api.getAdminRefunds).toHaveBeenCalledTimes(6)
+  })
+
   it('uses the same venue, search and inclusive local dates for the active list and its totals', async () => {
     const user = userEvent.setup()
     payments('?view=history&restaurant=venue&q=Sam&from=2026-09-01&to=2026-09-20&refundStatus=Succeeded')
@@ -132,6 +230,35 @@ describe('Admin payments', () => {
     expect(screen.queryByText('Checkout')).not.toBeInTheDocument()
   })
 
+  it('opens the selected payment form in the admin checkout dialog', async () => {
+    const user = userEvent.setup()
+    const checkoutPage = { mount: vi.fn(), destroy: vi.fn() }
+    const Stripe = vi.fn(() => ({ createEmbeddedCheckoutPage: async () => checkoutPage }))
+    vi.stubGlobal('Stripe', Stripe)
+    api.createOrderCheckoutSession.mockResolvedValue({
+      orderId: order.id, provider: 'Stripe', mode: 'stripeEmbedded',
+      stripe: { accountId: 'acct_venue', publishableKey: 'pk_test', clientSecret: 'session' },
+    })
+    payments('?view=orders')
+    await user.click(await checkout())
+    expect(api.createOrderCheckoutSession).toHaveBeenCalledWith({ orderId: order.id, checkout: { embedded: true } })
+    expect(await screen.findByRole('dialog')).toHaveTextContent('Secure checkout with Stripe')
+    expect(Stripe).toHaveBeenCalledWith('pk_test', { stripeAccount: 'acct_venue' })
+    expect(checkoutPage.mount).toHaveBeenCalledTimes(1)
+    await user.keyboard('{Escape}')
+    await waitFor(() => expect(checkoutPage.destroy).toHaveBeenCalledTimes(1))
+  })
+
+  it('requires the original Square environment for a refund request after switching to Stripe', async () => {
+    api.getPaymentEnvironment.mockResolvedValue({ mode: 'Live', squareMode: 'Test' })
+    api.getAdminRefundRequests.mockResolvedValue(page([{ ...request, provider: 'Square' }]))
+    const user = userEvent.setup()
+    payments('?view=requests')
+    await user.click(await approve())
+    expect(button('Confirm Square refund')).toBeEnabled()
+    expect(screen.queryByLabelText(/Type ORD-11/)).not.toBeInTheDocument()
+  })
+
   it('requires the live order number and validates each selection even when the sum fits', async () => {
     api.getPaymentEnvironment.mockResolvedValue({ mode: 'Live' })
     const user = userEvent.setup()
@@ -185,6 +312,85 @@ describe('Admin payments', () => {
     await user.keyboard('{Escape}')
     await waitFor(() => expect(trigger).toHaveFocus())
     expect(api.approveAdminRefundRequest).not.toHaveBeenCalled()
+  })
+
+  it('displays refunded platform fees and provider fee adjustments in refund history and order refund details', async () => {
+    const user = userEvent.setup()
+    const squareRefund = {
+      ...shared,
+      id: 'ref-sq-1',
+      paymentId: 'pay-sq-1',
+      orderId: order.id,
+      provider: 'Square',
+      providerRefundId: 'sq_ref_1',
+      providerPaymentIntentId: 'sq_pay_1',
+      amountCents: 300,
+      platformFeeRefundedCents: 8,
+      processingFeeAdjustmentCents: -5,
+      status: 'Succeeded' as const,
+      reason: 'Partial refund',
+      failureReason: null,
+      requestedByUserId: null,
+      unattributedAmountCents: 0,
+      items: [],
+      refundedAt: shared.createdAt,
+      failedAt: null,
+    }
+    api.getAdminOrders.mockResolvedValue(page([{
+      ...order,
+      paymentStatus: 'PartiallyRefunded',
+      totalAmount: 10,
+      latestPayment: {
+        id: 'pay-sq-1',
+        provider: 'Square',
+        status: 'PartiallyRefunded',
+        amountCents: 1000,
+        currency: 'AUD',
+        providerCheckoutSessionId: null,
+        providerPaymentIntentId: 'sq_pay_1',
+        providerChargeId: null,
+        stripeAccountId: null,
+        platformFeeAmountCents: 25,
+        stripeFeeAmountCents: null,
+        squareFeeAmountCents: 16,
+        netAmountCents: 959,
+        providerReceiptUrl: null,
+        receiptEmail: null,
+        disputeId: null,
+        disputeStatus: null,
+        disputeAmountCents: null,
+        disputeEvidenceDueBy: null,
+        disputeReason: null,
+        disputedAt: null,
+        lastProviderEventCreatedAt: null,
+        lastSyncedAt: null,
+        failureReason: null,
+        refundCount: 1,
+        refundedAmountCents: 300,
+        refundableAmountCents: 700,
+        hasPendingRefund: false,
+        refunds: [squareRefund],
+        createdAt: shared.createdAt,
+        updatedAt: null,
+        paidAt: shared.createdAt,
+        failedAt: null,
+      },
+    }]))
+    api.getAdminRefunds.mockResolvedValue(page([squareRefund]))
+
+    payments('?view=orders')
+    await user.click(await screen.findByRole('button', { name: 'Expand payment for ORD-11' }))
+    expect(screen.getByText('Platform fee returned')).toBeVisible()
+    expect(screen.getByText('A$0.08')).toBeVisible()
+    expect(screen.getByText('Square fee adjustment')).toBeVisible()
+    expect(screen.getByText('-A$0.05')).toBeVisible()
+
+    await user.click(screen.getByRole('tab', { name: 'Refund history' }))
+    await user.click(await screen.findByRole('button', { name: 'Expand refund for ORD-11' }))
+    expect(screen.getByText('Platform fee returned')).toBeVisible()
+    expect(screen.getByText('A$0.08')).toBeVisible()
+    expect(screen.getByText('Square fee adjustment')).toBeVisible()
+    expect(screen.getByText('-A$0.05')).toBeVisible()
   })
 
   it('requires a non-empty customer explanation before rejecting a request', async () => {

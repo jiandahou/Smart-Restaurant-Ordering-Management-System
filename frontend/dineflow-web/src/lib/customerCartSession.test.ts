@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { checkoutCart, getCart, joinCart, type Cart, type CheckoutCartResponse } from '@/api/carts'
 import type { PublicOrderingContext } from '@/api/publicMenu'
 import { rememberGuestOrder } from './guestOrders'
-import { cartStorageKey, loadOrJoinCart, ownsCheckout, submitMenuCart } from './customerCartSession'
+import { canApplyCartSnapshot, cartStorageKey, loadOrJoinCart, ownsCheckout, submitMenuCart } from './customerCartSession'
 
 vi.mock('@/api/carts', () => ({ checkoutCart: vi.fn(), getCart: vi.fn(), joinCart: vi.fn() }))
 vi.mock('./guestOrders', () => ({ rememberGuestOrder: vi.fn() }))
@@ -13,6 +13,27 @@ const active = { ...submitted, status: 'Active' }
 const answer = { order: { id: 'my-order' }, guestAccessToken: 'new' } as CheckoutCartResponse
 const key = cartStorageKey('store', 'DineIn', 'table-one')
 const stored = { cartId: 'a', participantId: 'diner', participantToken: 'mine', identity: 'guest' }
+
+describe('updates arriving at the same table out of order', () => {
+  const tableCheckout = { version: 3, participantId: 'diner', diners: [] }
+  const current = { ...active, updatedAt: '2026-12-01T05:00:00Z', tableCheckout }
+
+  it('ignores an older choice, older items and all replies for another cart', () => {
+    expect(canApplyCartSnapshot(current, { ...current, tableCheckout: { ...tableCheckout, version: 2 } })).toBe(false)
+    expect(canApplyCartSnapshot(current, { ...current, updatedAt: '2026-12-01T04:59:59Z' })).toBe(false)
+    expect(canApplyCartSnapshot(current, { ...current, id: 'b' })).toBe(false)
+    expect(canApplyCartSnapshot(null, current)).toBe(false)
+  })
+
+  it('accepts presence updates at the same timestamp but never reopens a submitted cart', () => {
+    const completed = { ...current, status: 'Submitted' }
+    expect(canApplyCartSnapshot(current, { ...current, tableCheckout: { ...tableCheckout, diners: [
+      { participantId: 'diner', number: 1, isActive: true },
+    ] } })).toBe(true)
+    expect(canApplyCartSnapshot(current, completed)).toBe(true)
+    expect(canApplyCartSnapshot(completed, current)).toBe(false)
+  })
+})
 
 describe('returning to a menu after checkout', () => {
   beforeEach(() => {
@@ -29,6 +50,23 @@ describe('returning to a menu after checkout', () => {
     expect(result.cart.id).toBe('new')
     expect(joinCart).toHaveBeenCalledWith({ tableQrToken: 'table-one' })
     expect(checkoutCart).not.toHaveBeenCalled()
+    expect(rememberGuestOrder).not.toHaveBeenCalled()
+  })
+
+  it('sends the reviewed version and skips recovery after another diner takes over', async () => {
+    const tableCheckout = { version: 4, participantId: 'diner', diners: [] }
+    const updatedAt = '2026-12-01T04:59:00.123456Z'
+    vi.mocked(checkoutCart).mockRejectedValueOnce(new TypeError('offline'))
+    await expect(submitMenuCart({ ...active, tableCheckout, updatedAt }, 'mine', 'table-one')).rejects.toThrow('offline')
+    expect(checkoutCart).toHaveBeenCalledWith('a', 'mine', expect.objectContaining({
+      expectedCheckoutVersion: 4, expectedCartUpdatedAt: updatedAt,
+    }))
+    vi.mocked(getCart).mockResolvedValueOnce({
+      ...submitted, tableCheckout: { ...tableCheckout, version: 5, participantId: 'someone-else' },
+    })
+    const result = await loadOrJoinCart(venue, 'DineIn', 'guest', 'table-one')
+    expect(result.cart.id).toBe('new')
+    expect(checkoutCart).toHaveBeenCalledOnce()
     expect(rememberGuestOrder).not.toHaveBeenCalled()
   })
 

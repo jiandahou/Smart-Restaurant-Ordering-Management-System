@@ -1,6 +1,9 @@
 import { Loader2, Undo2 } from 'lucide-react'
 
-import type { AdminOrder } from '@/api/auth'
+import { useEffect, useState } from 'react'
+import { getPaymentEnvironment, type AdminOrder, type PaymentEnvironment } from '@/api/auth'
+import { processorMode } from '@/lib/paymentRefunds'
+import { canConfirmDirectRefund } from './directRefundConfirmation'
 import { buildPendingRefundNotice } from '@/lib/pendingRefundNotice'
 import { approvalCancelsOrder, resolveRefundReviewAmount } from '@/lib/refundReviewAmount'
 import { Button } from '../ui/button'
@@ -32,6 +35,7 @@ export type RefundRequestReviewDialogProps = {
   /** The order under review, or null when the dialog is closed. */
   order: AdminOrder | null
   submitting: boolean
+  environmentMode?: PaymentEnvironment['mode'] | null
   blockedReason?: string
   onCloseAutoFocus?: (event: Event) => void
   onClose: () => void
@@ -43,8 +47,13 @@ export type RefundRequestReviewDialogProps = {
   onAmountChange: (amount: string) => void
 }
 
-export function RefundRequestReviewDialog({
+export function RefundRequestReviewDialog(props: RefundRequestReviewDialogProps) {
+  return <ReviewDialog key={props.order?.pendingRefundRequest?.id} {...props} />
+}
+
+function ReviewDialog({
   order,
+  environmentMode,
   submitting,
   blockedReason,
   onCloseAutoFocus,
@@ -55,7 +64,21 @@ export function RefundRequestReviewDialog({
   amount,
   onAmountChange,
 }: RefundRequestReviewDialogProps) {
+  const provider = order?.latestPayment?.provider ?? 'Stripe'
+  const [confirmation, setConfirmation] = useState('')
+  const [lookedUpMode, setLookedUpMode] = useState<PaymentEnvironment['mode'] | null>(null)
+  const mode = environmentMode === undefined ? lookedUpMode : environmentMode
   const request = order?.pendingRefundRequest
+  useEffect(() => {
+    if (environmentMode !== undefined || !request || blockedReason) return
+    let active = true
+    void getPaymentEnvironment().then(value => {
+      if (active) setLookedUpMode(processorMode(value, provider))
+    }).catch(() => {
+      if (active) setLookedUpMode('Unconfigured')
+    })
+    return () => { active = false }
+  }, [blockedReason, environmentMode, provider, request])
   const notice = buildPendingRefundNotice(request)
   const resolved = resolveRefundReviewAmount(amount, request?.requestedAmountCents ?? 0)
   const cancelsOrder = approvalCancelsOrder(resolved, request?.fullRefundWouldCancelOrder ?? false)
@@ -74,7 +97,7 @@ export function RefundRequestReviewDialog({
       <DialogContent className="order-decision" showCloseButton={!submitting} onCloseAutoFocus={onCloseAutoFocus}>
         <DialogHeader>
           <DialogTitle><Undo2 aria-hidden="true" />Refund requested</DialogTitle>
-          <DialogDescription>{order?.orderNumber}</DialogDescription>
+          <DialogDescription>{order?.orderNumber} · {provider} {mode ?? ''}</DialogDescription>
         </DialogHeader>
         {notice && (
           <div className="order-decision-balance">
@@ -128,6 +151,16 @@ export function RefundRequestReviewDialog({
           />
         </div>
 
+        {mode === 'Live' && (
+          <div className="order-decision-field">
+            <label htmlFor="review-refund-confirmation">Type {order?.orderNumber} to confirm this live {provider} refund</label>
+            <Input id="review-refund-confirmation" autoComplete="off" disabled={submitting}
+              value={confirmation} onChange={event => setConfirmation(event.target.value)} />
+          </div>
+        )}
+        {mode === 'Unconfigured' && <p role="alert" className="order-decision-help">
+          Check the {provider} connection before approving this refund.
+        </p>}
         {blockedReason && !submitting && <p role="alert" className="order-decision-help">{blockedReason}</p>}
         <DialogFooter>
           <div className="order-decision-total" aria-live="polite">
@@ -144,7 +177,8 @@ export function RefundRequestReviewDialog({
           </Button>
           <Button
             type="button"
-            disabled={submitting || !!blockedReason || resolved.approvedCents === null}
+            disabled={submitting || !!blockedReason || resolved.approvedCents === null
+              || !canConfirmDirectRefund(order?.orderNumber, mode, confirmation)}
             onClick={() => onDecide('approve', note, resolved.approvedCents)}
           >
             {submitting ? <Loader2 className="animate-spin" size={16} /> : null}

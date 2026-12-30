@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { transitionLabels } from '@/lib/adminOrderManagement'
 import { formatMoney } from '@/lib/formatMoney'
+import { kitchenTiming } from '@/lib/kitchenTiming'
 import { isAwaitingAcceptance } from '@/lib/orderAcceptance'
 import {
   getStaffDestructiveActions, getStaffPaymentMessage, getStaffPaymentState, getStaffPrimaryAction,
@@ -19,13 +20,6 @@ export type StaffAction = OrderTransitionAction | 'Settle'
 const icons = {
   Accept: Check, StartPreparing: ChefHat, MarkReady: BellRing, Complete: CircleCheck,
   Reopen: RotateCcw, Reject: CircleX, Cancel: Ban,
-}
-
-function elapsedTime(minutes: number) {
-  if (minutes < 1) return '<1 min'
-  if (minutes < 60) return `${minutes} min`
-  const hours = Math.floor(minutes / 60)
-  return minutes % 60 ? `${hours}h ${minutes % 60}m` : `${hours}h`
 }
 
 type StaffTicketProps = {
@@ -52,8 +46,7 @@ export function StaffTicket({
   const state = getStaffPaymentState(order)
   const owed = state === 'unsettledClosure'
   const notice = !closed || owed ? getStaffPaymentMessage(order) : null
-  const minutes = Math.max(0, Math.floor((now.getTime() - Date.parse(order.createdAt)) / 60_000))
-  const late = !hold && !closed && !carried && minutes >= 20
+  const timing = !hold && !closed && !carried ? kitchenTiming(order, now) : null
   const primary = !hold && getStaffPrimaryAction(order)
   const destructive = getStaffDestructiveActions(order)
   const recover = getStaffRecoveryAction(order)
@@ -75,17 +68,20 @@ export function StaffTicket({
   return (
     <article
       className="service-ticket staff-ticket" data-status={order.status} data-kitchen={kitchen}
-      data-held={hold && (!closed || owed)} data-late={late} aria-labelledby={`ticket-${order.id}`}
+      data-held={hold && (!closed || owed)} data-late={timing?.late ?? false} aria-labelledby={`ticket-${order.id}`}
       aria-busy={busy}
     >
       <TicketHeading
         order={order} kitchen={kitchen} restaurant={showRestaurant} showDate={closed || carried}
         context={carried && <b>Carried over</b>}
         tools={<>
-          {!closed && !carried && !hold && (
-            isAwaitingAcceptance(order)
-              ? <AcceptanceWaitBadge order={order} className="ticket-wait" />
-              : <span className="ticket-age"><Clock3 aria-hidden="true" />{elapsedTime(minutes)}</span>
+          {timing && (
+            <div className="ticket-timing">
+              {isAwaitingAcceptance(order)
+                ? <AcceptanceWaitBadge order={order} className="ticket-wait" label="Waiting" />
+                : <span className="ticket-age"><Clock3 aria-hidden="true" />{timing.stage ?? timing.total}</span>}
+              {timing.stage && <span className="ticket-total-time">{timing.total}</span>}
+            </div>
           )}
           <Tooltip>
             <TooltipTrigger asChild>

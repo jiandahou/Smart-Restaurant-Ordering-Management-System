@@ -16,6 +16,12 @@ public class Payment
 
     public string? StripeAccountId { get; set; }
 
+    // Bound at authorisation. Changing the restaurant's preferred processor or location
+    // must never change the seller used to reconcile or refund this transaction.
+    public string? SquareMerchantId { get; set; }
+    public string? SquareLocationId { get; set; }
+    public long? SquareFeeAmountCents { get; set; }
+
     public string? CheckoutUrl { get; set; }
 
     public string? IdempotencyKey { get; set; }
@@ -123,6 +129,10 @@ public class PaymentRefund
     public string? ProviderRefundId { get; set; }
 
     public string? ProviderPaymentIntentId { get; set; }
+
+    public long? PlatformFeeRefundedCents { get; set; }
+
+    public long? ProcessingFeeAdjustmentCents { get; set; }
 
     public long AmountCents { get; set; }
 
@@ -341,6 +351,10 @@ public enum PaymentMethod
 public static class PaymentProviders
 {
     public const string Stripe = "Stripe";
+    public const string Square = "Square";
+
+    public static bool IsOnline(string? provider) => provider is Stripe or Square;
+
     public const string Counter = "Counter";
     public const string CounterCash = "CounterCash";
     public const string CounterCard = "CounterCard";

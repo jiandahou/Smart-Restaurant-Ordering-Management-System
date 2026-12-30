@@ -16,6 +16,11 @@ public class Cart
 
     public Guid? OrderId { get; set; }
 
+    // A table can change its choice until the selected diner personally submits.
+    public Guid? CheckoutParticipantId { get; set; }
+
+    public int CheckoutSelectionVersion { get; set; }
+
     // The participant that committed checkout. A shared cart can have several guests,
     // but only the submitter may recover the order credential after a lost response.
     public Guid? SubmittedByParticipantId { get; set; }

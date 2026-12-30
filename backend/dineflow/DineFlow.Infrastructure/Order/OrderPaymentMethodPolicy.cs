@@ -93,7 +93,22 @@ public static class OrderPaymentMethodPolicy
 
     /// <summary>Whether the restaurant can actually take a card right now.</summary>
     public static bool AllowsOnlinePayment(RestaurantEntity? restaurant) =>
-        restaurant is not null
-        && !string.IsNullOrWhiteSpace(restaurant.StripeAccountId)
-        && restaurant.StripeChargesEnabled;
+        restaurant is not null && IsReady(restaurant, restaurant.OnlinePaymentProvider);
+
+    public static bool SupportsSquare(RestaurantEntity venue) =>
+        string.Equals(venue.CountryCode, "AU", StringComparison.OrdinalIgnoreCase)
+        && string.Equals(venue.Currency, "AUD", StringComparison.OrdinalIgnoreCase);
+
+    public static bool IsReady(RestaurantEntity restaurant, string provider) =>
+        provider switch
+        {
+            PaymentProviders.Stripe => restaurant.StripeChargesEnabled
+                && !string.IsNullOrWhiteSpace(restaurant.StripeAccountId),
+            PaymentProviders.Square => restaurant.SquareChargesEnabled
+                && !string.IsNullOrWhiteSpace(restaurant.SquareApplicationId)
+                && !string.IsNullOrWhiteSpace(restaurant.SquareMerchantId)
+                && !string.IsNullOrWhiteSpace(restaurant.SquareLocationId)
+                && SupportsSquare(restaurant),
+            _ => false
+        };
 }

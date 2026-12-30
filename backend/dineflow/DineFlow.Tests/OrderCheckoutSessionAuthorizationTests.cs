@@ -70,7 +70,12 @@ public sealed class OrderCheckoutSessionAuthorizationTests
         var source = File.ReadAllText(ControllerPath());
         var calls = source.Split("CanStartCheckoutSessionForOrderAsync(").Length - 1;
 
-        Assert.True(calls >= 3, "Expected the definition and at least two call sites.");
+        // The legacy, non-action checkout implementation was removed. Both payment
+        // processors now share the same authorised order endpoint.
+        Assert.Equal(2, calls);
+        var gate = source.IndexOf("CanStartCheckoutSessionForOrderAsync(order, request.GuestAccessToken)", StringComparison.Ordinal);
+        var charge = source.IndexOf("_orderPaymentService.StartAsync(", StringComparison.Ordinal);
+        Assert.True(gate >= 0 && charge > gate, "The payment service must run after authorisation.");
         Assert.Equal(
             calls,
             source.Split("CanStartCheckoutSessionForOrderAsync(order, request.GuestAccessToken)").Length - 1

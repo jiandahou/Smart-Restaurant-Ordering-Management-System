@@ -38,6 +38,8 @@ public sealed class PublicOrderingRestaurantResponse
 
     public required string PaymentPolicy { get; init; }
 
+    public string OnlinePaymentProvider { get; init; } = "Stripe";
+
     public bool OnlinePaymentsEnabled { get; init; }
 
     public bool AcceptingOrders { get; init; }

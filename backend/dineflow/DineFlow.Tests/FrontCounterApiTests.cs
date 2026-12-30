@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Json;
+using DineFlow.Api.Contracts.Order;
 using DineFlow.Application.Authorization;
 using DineFlow.Infrastructure.Identity;
 using DineFlow.Infrastructure.Orders;
@@ -128,6 +129,49 @@ public sealed class FrontCounterApiTests : IAsyncLifetime
 
     private Task<HttpResponseMessage> CompleteFromKitchenAsync() =>
         _staff.PostAsJsonAsync($"/api/admin/orders/{_readyOrderId}/transitions", new { action = "Complete" });
+
+    [RequiresPostgresFact]
+    public async Task KitchenClockUsesTheLatestEntryIntoReadyAcrossBothListsAndCounterPayment()
+    {
+        const string staff = "/api/staff/orders?queue=active";
+        const string admin = "/api/admin/orders?queue=active";
+        async Task<AdminOrderResponse> Ticket(string path) =>
+            Assert.Single((await _staff.GetFromJsonAsync<StaffOrderPageResponse>(path))!.Items);
+
+        Assert.Null((await Ticket(staff)).StatusStartedAt);
+        var reopened = DateTime.UtcNow.AddMinutes(-2);
+        reopened = reopened.AddTicks(-(reopened.Ticks % 10));
+        await _api.UseDbAsync(async db =>
+        {
+            db.OrderStatusHistories.AddRange(
+                new OrderStatusHistory
+                {
+                    OrderId = _readyOrderId, PreviousStatus = OrderStatus.Preparing, NewStatus = OrderStatus.Ready,
+                    Action = "MarkReady", CreatedAt = reopened.AddMinutes(-6)
+                },
+                new OrderStatusHistory
+                {
+                    OrderId = _readyOrderId, PreviousStatus = OrderStatus.Ready, NewStatus = OrderStatus.Completed,
+                    Action = "Complete", CreatedAt = reopened.AddMinutes(-4)
+                },
+                new OrderStatusHistory
+                {
+                    OrderId = _readyOrderId, PreviousStatus = OrderStatus.Completed, NewStatus = OrderStatus.Ready,
+                    Action = "Reopen", CreatedAt = reopened
+                });
+            await db.SaveChangesAsync();
+        });
+
+        Assert.Equal(reopened, (await Ticket(staff)).StatusStartedAt);
+        (await _staff.PostAsJsonAsync($"/api/staff/front-counter/orders/{_readyOrderId}/record-payment",
+            CashPayment(20m))).EnsureSuccessStatusCode();
+        Assert.Equal(reopened, (await Ticket(admin)).StatusStartedAt);
+        Assert.Equal(reopened, (await Ticket(staff)).StatusStartedAt);
+        var complete = await CompleteFromKitchenAsync();
+        complete.EnsureSuccessStatusCode();
+        var completed = await complete.Content.ReadFromJsonAsync<AdminOrderResponse>();
+        Assert.True(completed!.StatusStartedAt > reopened);
+    }
 
     [RequiresPostgresFact]
     public async Task KeepsPickupAtTheTillUntilPaidEvenWhenCompletedFromTheKitchen()

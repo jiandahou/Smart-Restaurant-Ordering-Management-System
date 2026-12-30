@@ -29,6 +29,12 @@ function RefundDetails({ entry }: { entry: Entry }) {
           {!request && entry.unattributedAmountCents > 0 && (
             <div><dt>General refund</dt><dd>{money(entry.unattributedAmountCents)}</dd></div>
           )}
+          {!request && entry.platformFeeRefundedCents != null && (
+            <div><dt>Platform fee returned</dt><dd>{money(entry.platformFeeRefundedCents)}</dd></div>
+          )}
+          {!request && entry.processingFeeAdjustmentCents != null && (
+            <div><dt>{entry.provider ?? 'Provider'} fee adjustment</dt><dd>{money(entry.processingFeeAdjustmentCents)}</dd></div>
+          )}
           {request && <>
             <div><dt>Original payment</dt><dd>{money(entry.originalPaymentAmountCents)}</dd></div>
             <div><dt>Already refunded</dt><dd>{money(entry.alreadyRefundedAmountCents)}</dd></div>
@@ -51,8 +57,8 @@ function RefundDetails({ entry }: { entry: Entry }) {
           <div><dt>Refund ID</dt><dd>
             <ProviderIdentifier value={request ? entry.paymentRefundId : entry.providerRefundId || entry.id} fallback="No refund yet" label="refund id" />
           </dd></div>
-          <div><dt>Payment intent</dt><dd>
-            <ProviderIdentifier value={entry.providerPaymentIntentId} fallback="No payment intent" label="payment intent id" />
+          <div><dt>{entry.provider ?? 'Stripe'} payment</dt><dd>
+            <ProviderIdentifier value={entry.providerPaymentIntentId} fallback="No payment reference" label="payment reference" />
           </dd></div>
           {entry.restaurantId && <div><dt>Restaurant ID</dt><dd>
             <ProviderIdentifier value={entry.restaurantId} fallback="Unavailable" label="restaurant id" />

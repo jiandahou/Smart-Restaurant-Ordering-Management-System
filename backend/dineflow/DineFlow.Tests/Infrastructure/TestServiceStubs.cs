@@ -31,8 +31,8 @@ public static class TestServiceStubs
     public static RefundedOrderCloser CreateRefundedOrderCloser(AppDbContext context) =>
         new(context, CreateStockLedger(context), CreateReportLogWriter(context));
 
-    public static OrderRealtimeNotifier CreateOrderRealtimeNotifier() =>
-        new(new NoOpHubContext(), NullLogger<OrderRealtimeNotifier>.Instance);
+    public static OrderRealtimeNotifier CreateOrderRealtimeNotifier(Action<string>? onEvent = null) =>
+        new(new StubHubContext(onEvent), NullLogger<OrderRealtimeNotifier>.Instance);
 
     public static ReportLogWriter CreateReportLogWriter(AppDbContext context) =>
         new(context, new HttpContextAccessor());
@@ -91,16 +91,16 @@ public static class TestServiceStubs
             CancellationToken cancellationToken = default) => Task.CompletedTask;
     }
 
-    private sealed class NoOpHubContext : IHubContext<OrderHub>
+    private sealed class StubHubContext(Action<string>? onEvent) : IHubContext<OrderHub>
     {
-        public IHubClients Clients { get; } = new NoOpHubClients();
+        public IHubClients Clients { get; } = new StubHubClients(onEvent);
 
         public IGroupManager Groups { get; } = new NoOpGroupManager();
     }
 
-    private sealed class NoOpHubClients : IHubClients
+    private sealed class StubHubClients(Action<string>? onEvent) : IHubClients
     {
-        public IClientProxy All { get; } = new NoOpClientProxy();
+        public IClientProxy All { get; } = new StubClientProxy(onEvent);
 
         public IClientProxy AllExcept(IReadOnlyList<string> excludedConnectionIds) => All;
 
@@ -119,12 +119,16 @@ public static class TestServiceStubs
         public IClientProxy Users(IReadOnlyList<string> userIds) => All;
     }
 
-    private sealed class NoOpClientProxy : IClientProxy
+    private sealed class StubClientProxy(Action<string>? onEvent) : IClientProxy
     {
         public Task SendCoreAsync(
             string method,
             object?[] args,
-            CancellationToken cancellationToken = default) => Task.CompletedTask;
+            CancellationToken cancellationToken = default)
+        {
+            onEvent?.Invoke(method);
+            return Task.CompletedTask;
+        }
     }
 
     private sealed class NoOpGroupManager : IGroupManager

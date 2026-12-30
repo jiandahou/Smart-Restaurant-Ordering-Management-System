@@ -32,6 +32,8 @@ public sealed class AdminRefundRequestResponse
 
     public int PreviousRefundCount { get; set; }
 
+    public string? Provider { get; set; }
+
     public string? ProviderPaymentIntentId { get; set; }
 
     public string Currency { get; set; } = string.Empty;

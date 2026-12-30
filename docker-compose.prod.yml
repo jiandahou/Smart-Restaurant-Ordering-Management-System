@@ -92,6 +92,15 @@ services:
       Authentication__Google__ClientSecret: ${GOOGLE_CLIENT_SECRET:-}
       Authentication__Google__CallbackPath: ${GOOGLE_CALLBACK_PATH:-/api/auth/google/signin}
 
+      # Optional Square seller connections for customer orders
+      Square__Environment: ${SQUARE_ENVIRONMENT:-Production}
+      Square__ApplicationId: ${SQUARE_APPLICATION_ID:-}
+      Square__ApplicationSecret: ${SQUARE_APPLICATION_SECRET:-}
+      Square__TokenEncryptionKey: ${SQUARE_TOKEN_ENCRYPTION_KEY:-}
+      Square__RedirectUrl: ${SQUARE_REDIRECT_URL:-}
+      Square__WebhookUrl: ${SQUARE_WEBHOOK_URL:-}
+      Square__WebhookSignatureKey: ${SQUARE_WEBHOOK_SIGNATURE_KEY:-}
+
       # --- Stripe ---
       Stripe__SecretKey: ${STRIPE_SECRET_KEY:?set the live Stripe secret key in .env.prod}
       Stripe__PublishableKey: ${STRIPE_PUBLISHABLE_KEY:?set the live Stripe publishable key in .env.prod}

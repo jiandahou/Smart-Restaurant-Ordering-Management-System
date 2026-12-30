@@ -224,6 +224,7 @@ export type Restaurant = {
   openingHoursJson: string
   specialOpeningDaysJson: string
   availability: RestaurantAvailability | null
+  onlinePaymentProvider?: OnlinePaymentProvider
   stripeConnectStatus?: StripeConnectStatus
   onlinePaymentsEnabled?: boolean
   /** Refund requests waiting on a decision here. */
@@ -250,10 +251,20 @@ export type Restaurant = {
   updatedAt: string | null
 }
 
+export type OnlinePaymentProvider = 'Stripe' | 'Square'
+export type SquareLocation = { id: string; name: string }
 export type StripeConnectStatus = 'NotConnected' | 'OnboardingIncomplete' | 'Restricted' | 'Ready'
 export type PlatformFeeStatus = 'NotRequired' | 'Pending' | 'Paid' | 'Failed'
 
 export type RestaurantPaymentSettings = {
+  onlinePaymentProvider: OnlinePaymentProvider
+  squareConfigured: boolean
+  squareSupported: boolean
+  squareConnected: boolean
+  squareChargesEnabled: boolean
+  squareLocationId: string | null
+  squareLocationName: string | null
+  squareEnvironment: 'Sandbox' | 'Production' | null
   restaurantId: string
   restaurantName: string
   currency: string
@@ -432,6 +443,7 @@ export type RestaurantOperations = {
   id: string
   name: string
   autoAcceptOrders: boolean
+  onlinePaymentProvider?: OnlinePaymentProvider
   stripeConnectStatus: StripeConnectStatus
   onlinePaymentsEnabled: boolean
   /** Refund requests still waiting on a decision at this restaurant. */
@@ -823,6 +835,7 @@ export type AdminOrderItemOption = {
   groupNameSnapshot: string
   optionNameSnapshot: string
   priceAdjustmentSnapshot: number
+  adjustmentTypeSnapshot?: number | null
   allergensSnapshot?: string | null
   mayContainAllergensSnapshot?: string | null
   crossContactStatementSnapshot?: string | null
@@ -842,6 +855,7 @@ export type AdminOrderPayment = {
   platformFeeAmountCents: number
   /** Null until the payment is synced — Stripe's fee only exists once the charge settles. */
   stripeFeeAmountCents: number | null
+  squareFeeAmountCents?: number | null
   netAmountCents: number | null
   providerReceiptUrl: string | null
   receiptEmail: string | null
@@ -872,6 +886,8 @@ export type AdminPaymentRefund = {
   providerRefundId: string | null
   providerPaymentIntentId: string | null
   amountCents: number
+  platformFeeRefundedCents?: number | null
+  processingFeeAdjustmentCents?: number | null
   currency: string
   status: AdminPaymentRefundStatus
   reason: string | null
@@ -906,8 +922,11 @@ export type AdminOrderPendingRefundRequest = {
   fullRefundWouldCancelOrder: boolean
 }
 
+type TransitionRefund = { failed: boolean; pending?: boolean; message: string; amountCents: number }
+
 export type AdminOrder = {
   id: string
+  refundOutcome?: TransitionRefund
   pendingRefundRequest: AdminOrderPendingRefundRequest | null
   restaurantId: string | null
   restaurantName: string | null
@@ -947,6 +966,8 @@ export type AdminOrder = {
   customerNote: string | null
   scheduledTime: string | null
   createdAt: string
+  /** Latest transition into this status, if the kitchen has a recorded start. */
+  statusStartedAt?: string | null
   updatedAt: string | null
   paymentAttempts: number
   latestPayment: AdminOrderPayment | null
@@ -1114,6 +1135,7 @@ export type CustomerOrderItemOption = {
   groupNameSnapshot: string
   optionNameSnapshot: string
   priceAdjustmentSnapshot: number
+  adjustmentTypeSnapshot?: number | null
   /** What this extra added to the line, with both quantities already applied. */
   contributionCents: number
   refundedAmountCents: number
@@ -1138,6 +1160,7 @@ export type CustomerOrder = {
   restaurantPricesIncludeGst: boolean
   /** What the restaurant allows, and whether it can take a card right now. */
   restaurantPaymentPolicy: RestaurantPaymentPolicy
+  restaurantOnlinePaymentProvider?: OnlinePaymentProvider | null
   restaurantOnlinePaymentsEnabled: boolean
   restaurantAddress: string | null
   restaurantPhone: string | null
@@ -1180,6 +1203,7 @@ export type CustomerOrder = {
 }
 
 export type OrderRefundBalance = {
+  hasPendingRefund?: boolean
   alreadyRefundedAmountCents: number
   refundableAmountCents: number
   unattributedRefundedAmountCents: number
@@ -1479,6 +1503,7 @@ export type AdminRefund = AdminPaymentRefund & {
 }
 
 export type AdminRefundRequest = {
+  provider?: string | null
   id: string
   orderId: string
   paymentId: string
@@ -1564,7 +1589,25 @@ export type AdminOrderStatusHistory = {
   createdAt: string
 }
 
+export type CheckoutOptions = {
+  embedded: boolean
+  squareToken?: string
+  locationId?: string
+  amountCents?: number
+}
+
+export type SquareCheckoutForm = {
+  applicationId: string
+  locationId: string
+  sandbox: boolean
+  amountCents: number
+  currency: string
+  countryCode: string
+}
+export type StripeCheckoutForm = { publishableKey: string; accountId: string; clientSecret: string }
+
 export type CreateOrderCheckoutSessionRequest = {
+  checkout?: CheckoutOptions
   orderId: string
   returnTo?: string
   /** Proof that a guest owns this order. Staff and signed-in customers are identified without it. */
@@ -1572,11 +1615,16 @@ export type CreateOrderCheckoutSessionRequest = {
 }
 
 export type CreateCheckoutSessionResponse = {
+  provider: OnlinePaymentProvider
+  mode: 'hosted' | 'square' | 'stripeEmbedded' | 'pending' | 'complete'
+  square?: SquareCheckoutForm | null
+  stripe?: StripeCheckoutForm | null
   message: string
   sessionId: string
   checkoutUrl: string
   orderId: string
-  paymentId: string
+  paymentId: string | null
+  paymentStatus?: string | null
 }
 
 export type ConfirmCheckoutSessionResponse = {
@@ -2647,6 +2695,30 @@ export function getRestaurantPaymentSettings(restaurantId: string) {
   return request<RestaurantPaymentSettings>(`/api/restaurant/${restaurantId}/payment-settings`)
 }
 
+export function selectPaymentProvider(restaurantId: string, provider: OnlinePaymentProvider, locationId?: string) {
+  return request<RestaurantPaymentSettings>(`/api/restaurant/${restaurantId}/payment-provider`, {
+    method: 'PUT', body: JSON.stringify({ provider, locationId }),
+  })
+}
+
+export function createSquareConnectLink(restaurantId: string) {
+  return request<{ url: string }>(`/api/restaurant/${restaurantId}/square/connect-link`, { method: 'POST' })
+}
+
+export function completeSquareConnection(state: string, code: string) {
+  return request<RestaurantPaymentSettings>('/api/restaurant/square/callback', {
+    method: 'POST', body: JSON.stringify({ state, code }),
+  })
+}
+
+export function getSquareLocations(restaurantId: string) {
+  return request<SquareLocation[]>(`/api/restaurant/${restaurantId}/square/locations`)
+}
+
+export function disconnectSquare(restaurantId: string) {
+  return request<RestaurantPaymentSettings>(`/api/restaurant/${restaurantId}/square/connection`, { method: 'DELETE' })
+}
+
 export function updateRestaurantPlatformFees(
   restaurantId: string,
   payload: Pick<RestaurantPaymentSettings, 'orderPlatformFeePercent' | 'oneTimePlatformFeeCents'>,
@@ -2717,6 +2789,7 @@ export function createRestaurantPlatformFeeCheckout(restaurantId: string) {
 }
 
 export type PaymentEnvironment = {
+  squareMode?: 'Live' | 'Test' | 'Unconfigured'
   provider: 'Stripe'
   mode: 'Live' | 'Test' | 'Unconfigured'
   destructiveActionsRequireConfirmation: boolean
@@ -3083,16 +3156,17 @@ export function cancelCustomerOrder(orderId: string, payload: CancelCustomerOrde
   })
 }
 
-export function transitionAdminOrder(
+export async function transitionAdminOrder(
   orderId: string,
   action: OrderTransitionAction,
   reason?: string,
   expectedStatus?: AdminOrderStatus,
 ) {
-  return request<AdminOrder>(`/api/admin/orders/${orderId}/transitions`, {
+  const response = await request<AdminOrder | { order: AdminOrder; refund: TransitionRefund }>(`/api/admin/orders/${orderId}/transitions`, {
     method: 'POST',
     body: JSON.stringify({ action, reason, expectedStatus }),
   })
+  return 'order' in response ? { ...response.order, refundOutcome: response.refund } : response
 }
 
 export function getMyOrders() {

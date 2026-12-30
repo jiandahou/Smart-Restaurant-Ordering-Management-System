@@ -10,6 +10,15 @@ public sealed class RestaurantPaymentSettingsResponse
 
     public string Currency { get; set; } = string.Empty;
 
+    public string OnlinePaymentProvider { get; set; } = "Stripe";
+    public bool SquareConfigured { get; set; }
+    public bool SquareSupported { get; set; }
+    public bool SquareConnected { get; set; }
+    public bool SquareChargesEnabled { get; set; }
+    public string? SquareLocationId { get; set; }
+    public string? SquareLocationName { get; set; }
+    public string? SquareEnvironment { get; set; }
+
     public string? StripeAccountId { get; set; }
 
     public string StripeConnectStatus { get; set; } = "NotConnected";

@@ -33,6 +33,43 @@ describe('CustomerOrderCard', () => {
     expect(card.queryByText('Pickup')).not.toBeInTheDocument()
   })
 
+  it('gives a seated diner their table and service instructions when ready', () => {
+    const card = show({ status: 3, tableNumber: 'B12', tableId: 'table-12' })
+    expect(card.getByText('Table').parentElement).toHaveTextContent('B12')
+    expect(card.queryByText('#039')).not.toBeInTheDocument()
+    expect(card.getByRole('status')).toHaveTextContent(/stay at your table/i)
+  })
+
+  it.each([
+    ['Paid', 'Show #039 at the counter to collect your order.'],
+    ['Unpaid', 'Show #039 and pay at the counter to collect your order.'],
+  ] as const)('guides a %s takeaway order to the counter', (paymentStatus, message) => {
+    const card = show({ status: 3, orderType: 1, paymentStatus })
+    expect(card.getByText('Pickup').parentElement).toHaveTextContent('#039')
+    expect(card.getByRole('status')).toHaveTextContent(message)
+  })
+
+  it('gives a collection fallback for an order without a table or pickup code', () => {
+    const card = show({ status: 3, pickupCode: '', paymentStatus: 'Paid' })
+    expect(card.getByRole('status')).toHaveTextContent(/show your order number/i)
+  })
+
+  it('never sends a fully refunded order to the counter', () => {
+    const card = show({ status: 3, orderType: 1, paymentStatus: 'Refunded' })
+    expect(card.queryByText(/collect your order/)).not.toBeInTheDocument()
+    expect(card.queryByText('Pickup')).not.toBeInTheDocument()
+  })
+
+  it('explains the cancellation option after payment when the restaurant is late', () => {
+    const card = show({ status: 0, paymentMethod: 'Online', paymentStatus: 'Paid', canCancelForRefund: true })
+    expect(card.getByRole('status')).toHaveTextContent(/cancel now for a full refund/i)
+  })
+
+  it('warns about a pending payment before suggesting another attempt', () => {
+    const card = show({ status: 0, paymentMethod: 'Online', paymentStatus: 'Pending' })
+    expect(card.getByRole('status')).toHaveTextContent(/wait for confirmation/i)
+  })
+
   it('separates the price of each dish and its options from the full line total', () => {
     const line = show().getByRole('list', { name: 'Order items' })
     expect(line).toHaveTextContent('2 × A$8.50')

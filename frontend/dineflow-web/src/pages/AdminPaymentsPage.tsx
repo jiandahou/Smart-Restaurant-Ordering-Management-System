@@ -8,7 +8,8 @@ import { PaymentToolbar } from '@/components/admin/payments/PaymentToolbar'
 import { RefundList } from '@/components/admin/payments/RefundList'
 import { defaults, views, type PaymentView } from '@/components/admin/payments/paymentQuery'
 import { usePaymentActions } from '@/components/admin/payments/usePaymentActions'
-import { usePaymentContext, usePaymentExport, usePaymentQuery, usePaymentResults } from '@/components/admin/payments/usePayments'
+import { usePaymentContext, usePaymentExport, usePaymentQuery, usePaymentResults, usePaymentUpdates } from '@/components/admin/payments/usePayments'
+import { useRestaurantPrinting } from '@/printing/RestaurantPrintingContext'
 import { Button } from '@/components/ui/button'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import type { AdminOrderSortKey } from '@/lib/adminOrderManagement'
@@ -34,6 +35,8 @@ export function AdminPaymentsPage() {
   const disabled = loading || !!error || pendingSearch
   const directory = useRef<HTMLDivElement>(null)
   const actions = usePaymentActions(environment, refresh, disabled, directory)
+  const { orderEventRevision } = useRestaurantPrinting()
+  usePaymentUpdates(result, orderEventRevision, disabled || actions.transactionBusy || actions.dialogOpen, refresh)
   const paginate = (next: { page: number } | { pageSize: number }) => {
     change(next)
     directory.current?.focus({ preventScroll: true })
@@ -52,6 +55,8 @@ export function AdminPaymentsPage() {
         <div className="ledger-title">
           <h1>Payments</h1>
           <span data-mode={mode}>Stripe {mode}</span>
+          {environment?.squareMode && environment.squareMode !== 'Unconfigured' &&
+            <span data-mode={environment.squareMode}>Square {environment.squareMode}</span>}
         </div>
         <div className="workspace-heading-actions">
           <Button variant="outline" disabled={exporting || disabled || actions.transactionBusy} onClick={() => void exportCsv()}>

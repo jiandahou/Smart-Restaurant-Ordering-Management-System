@@ -178,6 +178,7 @@ public class AdminOrdersController : ControllerBase
 
         // Only now the related data, and only for the rows that will be returned.
         query = query
+            .WithLatestStatusChange()
             .Include(order => order.OrderItems)
                 .ThenInclude(item => item.SelectedOptions)
             .Include(order => order.Payments)
@@ -380,6 +381,7 @@ public class AdminOrdersController : ControllerBase
         }
 
         var order = await _dbContext.Orders
+            .WithLatestStatusChange()
             .Include(item => item.OrderItems)
                 .ThenInclude(item => item.SelectedOptions)
             .Include(item => item.Payments)
@@ -520,6 +522,7 @@ public class AdminOrdersController : ControllerBase
         }
 
         var order = await _dbContext.Orders
+            .WithLatestStatusChange()
             .Include(item => item.OrderItems)
                 .ThenInclude(item => item.SelectedOptions)
             .Include(item => item.Payments)
@@ -615,6 +618,9 @@ public class AdminOrdersController : ControllerBase
             cancellationToken,
             requestedAmountCents: requestedAmountCents,
             itemAllocations: allocations);
+        if (result.StatusCode == StatusCodes.Status202Accepted && result.Refund != null)
+            return Accepted(MapToAdminResponse(order));
+
         if (!result.IsSuccess)
         {
             return StatusCode(result.StatusCode, new
@@ -677,6 +683,7 @@ public class AdminOrdersController : ControllerBase
         }
 
         var order = await _dbContext.Orders
+            .WithLatestStatusChange()
             .Include(item => item.OrderItems)
                 .ThenInclude(item => item.SelectedOptions)
             .Include(item => item.Payments)
@@ -887,7 +894,7 @@ public class AdminOrdersController : ControllerBase
     /// Gives back what a customer paid for an order the restaurant has turned away.
     /// </summary>
     /// <returns>
-    /// A description of the failure for staff to act on, or null when there was nothing to refund
+    /// A pending or failed refund for staff to follow up, or null when there was nothing to refund
     /// or the refund succeeded.
     /// </returns>
     private async Task<object?> RefundTurnedAwayOrderAsync(
@@ -938,6 +945,17 @@ public class AdminOrdersController : ControllerBase
         {
             await _dbContext.SaveChangesAsync(cancellationToken);
             return null;
+        }
+
+        if (result.Refund?.Status == PaymentRefundStatus.Pending)
+        {
+            return new
+            {
+                failed = false,
+                pending = true,
+                amountCents = owed.Value,
+                message = $"Refund awaiting confirmation from {result.Refund.Provider}. Check Payments before retrying."
+            };
         }
 
         _reportLogWriter.AddAudit(
@@ -1111,6 +1129,8 @@ public class AdminOrdersController : ControllerBase
             ProviderRefundId = refund.ProviderRefundId,
             ProviderPaymentIntentId = refund.ProviderPaymentIntentId,
             AmountCents = refund.AmountCents,
+            PlatformFeeRefundedCents = refund.PlatformFeeRefundedCents,
+            ProcessingFeeAdjustmentCents = refund.ProcessingFeeAdjustmentCents,
             Currency = refund.Currency,
             Status = refund.Status.ToString(),
             Reason = refund.Reason,
@@ -1182,9 +1202,6 @@ public class AdminOrdersController : ControllerBase
             .ThenByDescending(payment => payment.Id)
             .FirstOrDefault();
         var latestRefundedAmountCents = latestPayment is null ? 0 : GetSucceededRefundedAmount(latestPayment);
-        var latestRefundableAmountCents = latestPayment is null
-            ? 0
-            : Math.Max(0, latestPayment.AmountCents - latestRefundedAmountCents);
         var orderedItems = order.OrderItems
             .OrderBy(item => item.CreatedAt)
             .ThenBy(item => item.Id)
@@ -1227,6 +1244,9 @@ public class AdminOrdersController : ControllerBase
             CustomerNote = order.CustomerNote,
             ScheduledTime = order.ScheduledTime,
             CreatedAt = order.CreatedAt,
+            StatusStartedAt = order.StatusHistory
+                .Where(change => change.NewStatus == order.Status && change.PreviousStatus != change.NewStatus)
+                .Max(change => (DateTime?)change.CreatedAt),
             UpdatedAt = order.UpdatedAt,
             PaymentAttempts = order.Payments.Count,
             LatestPayment = latestPayment is null
@@ -1244,6 +1264,7 @@ public class AdminOrdersController : ControllerBase
                     StripeAccountId = latestPayment.StripeAccountId,
                     PlatformFeeAmountCents = latestPayment.PlatformFeeAmountCents,
                     StripeFeeAmountCents = latestPayment.StripeFeeAmountCents,
+                    SquareFeeAmountCents = latestPayment.SquareFeeAmountCents,
                     NetAmountCents = latestPayment.NetAmountCents,
                     ProviderReceiptUrl = latestPayment.ProviderReceiptUrl,
                     ReceiptEmail = latestPayment.ReceiptEmail,
@@ -1258,7 +1279,7 @@ public class AdminOrdersController : ControllerBase
                     FailureReason = latestPayment.FailureReason,
                     RefundCount = latestPayment.Refunds.Count,
                     RefundedAmountCents = latestRefundedAmountCents,
-                    RefundableAmountCents = latestRefundableAmountCents,
+                    RefundableAmountCents = PaymentStatePolicy.RefundableAmountCents(latestPayment),
                     HasPendingRefund = latestPayment.Refunds.Any(refund => refund.Status == PaymentRefundStatus.Pending),
                     Refunds = latestPayment.Refunds
                         .OrderByDescending(refund => refund.CreatedAt)
@@ -1315,6 +1336,7 @@ public class AdminOrdersController : ControllerBase
                             MayContainAllergensSnapshot = option.MayContainAllergensSnapshot,
                             CrossContactStatementSnapshot = option.CrossContactStatementSnapshot,
                             PriceAdjustmentSnapshot = option.PriceAdjustmentSnapshot,
+                            AdjustmentTypeSnapshot = (int?)option.AdjustmentTypeSnapshot,
                             Quantity = option.Quantity
                         })
                         .ToList()

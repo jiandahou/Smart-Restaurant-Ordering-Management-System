@@ -4,12 +4,13 @@ import { toast } from 'sonner'
 import { getAdminOrders, getStaffOrders, type AdminOrder, type StaffOrderPage, type StaffOrderQueue } from '@/api/auth'
 import { getAdminOrderArrayValue, getAdminOrderPage } from '@/lib/adminOrderManagement'
 import { compareByAcceptanceUrgency } from '@/lib/orderAcceptance'
+import { compareKitchenWait } from '@/lib/kitchenTiming'
 import { canStaffProcessOrder, isCarriedOverOrder } from '@/lib/staffOrderManagement'
 import { useOverdueAcceptanceAlert } from '@/components/orders/useOverdueAcceptanceAlert'
 
 export const queueLabels = {
   active: 'Active', new: 'New', kitchen: 'Cooking', ready: 'Ready',
-  late: 'Over 20 min', payment: 'Payment holds', carried: 'Carried over', closed: 'Closed',
+  late: '20+ min total', payment: 'Payment holds', carried: 'Carried over', closed: 'Closed',
 } satisfies Record<StaffOrderQueue, string>
 export const queues = Object.keys(queueLabels) as StaffOrderQueue[]
 export const stageLabels = { new: 'New', preparing: 'Preparing', ready: 'Ready' }
@@ -75,10 +76,9 @@ function groupKitchenOrders(active: AdminOrder[], now: Date) {
     if (order.status === 'Accepted' || order.status === 'Preparing') lanes.preparing.push(order)
     if (order.status === 'Ready') lanes.ready.push(order)
   }
-  const oldest = (a: AdminOrder, b: AdminOrder) => Date.parse(a.createdAt) - Date.parse(b.createdAt)
-  lanes.new.sort((a, b) => compareByAcceptanceUrgency(a, b, now.getTime()) || oldest(a, b))
-  lanes.preparing.sort(oldest)
-  lanes.ready.sort(oldest)
+  lanes.new.sort((a, b) => compareByAcceptanceUrgency(a, b, now.getTime()) || compareKitchenWait(a, b))
+  lanes.preparing.sort(compareKitchenWait)
+  lanes.ready.sort(compareKitchenWait)
   return lanes
 }
 

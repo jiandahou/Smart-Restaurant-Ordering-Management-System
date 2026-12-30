@@ -12,11 +12,17 @@ describe('OrderProgressStepper', () => {
 
   it.each([
     ['Unpaid', 'Awaiting payment'],
+    ['NotRequired', 'Awaiting acceptance'],
     ['Paid', 'Awaiting acceptance'],
     ['PartiallyRefunded', 'Awaiting acceptance'],
   ] as const)('explains a pending order with payment status %s', (paymentStatus, label) => {
     render(<OrderProgressStepper status={0} paymentStatus={paymentStatus} />)
     expect(screen.getByText(label).closest('li')).toHaveAttribute('aria-current', 'step')
+  })
+
+  it('does not ask a diner paying at the counter to pay online before acceptance', () => {
+    render(<OrderProgressStepper status={0} paymentStatus="Unpaid" paymentMethod="PayAtCounter" />)
+    expect(screen.getByText('Awaiting acceptance').closest('li')).toHaveAttribute('aria-current', 'step')
   })
 
   it('moves the only current step when the order updates', () => {

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   applyOptionAdjustment,
   describeOptionAdjustment,
+  describeSnapshotAdjustment,
   hasKnownAdjustmentType,
   optionAdjustment,
 } from './menuOptionPricing'
@@ -9,6 +10,21 @@ import {
 const money = new Intl.NumberFormat('en-AU', { style: 'currency', currency: 'AUD' })
 
 const option = (adjustmentType: number, priceAdjustment: number) => ({ adjustmentType, priceAdjustment })
+
+describe('option prices after cart submission', () => {
+  it('applies quantities to extras but never multiplies a set price', () => {
+    const snapshot = { priceAdjustmentSnapshot: 7.41, quantity: 2 }
+    expect(describeSnapshotAdjustment({ ...snapshot, adjustmentTypeSnapshot: 2 }, money)).toBe('Set $7.41')
+    expect(describeSnapshotAdjustment({ ...snapshot, adjustmentTypeSnapshot: 0 }, money)).toBe('+$14.82')
+    expect(describeSnapshotAdjustment({ ...snapshot, adjustmentTypeSnapshot: 99 }, money)).toBeNull()
+    expect(describeSnapshotAdjustment({ priceAdjustmentSnapshot: -1, adjustmentTypeSnapshot: null }, money)).toBe('-$1.00')
+  })
+
+  it('does not hide a zero set price when included extras are hidden', () => {
+    expect(describeSnapshotAdjustment({ priceAdjustmentSnapshot: 0 }, money, false)).toBeNull()
+    expect(describeSnapshotAdjustment({ priceAdjustmentSnapshot: 0, adjustmentTypeSnapshot: 2 }, money, false)).toBe('Set $0.00')
+  })
+})
 
 describe('the three adjustment types', () => {
   it('adds a surcharge once per selected quantity', () => {

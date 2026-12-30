@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import {
@@ -14,6 +14,7 @@ import {
   type CustomerOrderItem,
 } from '../api/auth'
 import { CustomerOrderCard } from '../components/orders/CustomerOrderCard'
+import { isCurrentOrder, paymentActionLabel } from '../lib/customerOrderGuidance'
 import { formatMoney } from '../lib/formatMoney'
 import { DishArtwork } from '../components/ordering/MenuArtwork'
 import { useAuth } from '../auth/AuthContext'
@@ -78,11 +79,8 @@ import {
 } from '../lib/receipt'
 
 const orderTypeLabels = ['Dine in', 'Takeaway', 'Scheduled']
-// Matches the server's payable set. Cancelling the Stripe page leaves the order Cancelled, which
-// is still owed and still payable — omitting it hid the button on exactly the orders that need it.
-const payablePaymentStatuses = new Set(['Unpaid', 'Pending', 'Failed', 'Cancelled', 'Expired'])
 const refundablePaymentStatuses = new Set(['Paid', 'PartiallyRefunded'])
-const closedOrderStatuses = new Set([5, 6])
+const guestExpiryWarningMs = 24 * 60 * 60 * 1_000
 
 function getOrderScope(order: CustomerOrder) {
   return order.tableNumber ? `Table ${order.tableNumber}` : orderTypeLabels[order.orderType] ?? 'Order'
@@ -206,30 +204,14 @@ function buildFullRefundSelection(order: CustomerOrder): RefundItemSelection {
   return selection
 }
 
-function canContinuePayment(order: CustomerOrder) {
-  return order.paymentMethod === 'Online'
-    && payablePaymentStatuses.has(order.paymentStatus)
-    && !closedOrderStatuses.has(order.status)
-}
-
 function canRequestRefund(order: CustomerOrder) {
   return order.paymentMethod === 'Online'
     && refundablePaymentStatuses.has(order.paymentStatus)
+    && order.refundBalance.refundableAmountCents > 0
+    && !order.refundBalance.hasPendingRefund
     // One request at a time, which the server enforces. Asked of the list rather than of its
     // newest entry, so the answer does not depend on which one happens to sort first.
-    && !order.refundRequests.some((request) => request.status === 'Pending')
-}
-
-function getContinuePaymentLabel(order: CustomerOrder) {
-  if (order.paymentStatus === 'Failed' || order.paymentStatus === 'Expired') {
-    return 'Retry payment'
-  }
-
-  if (order.paymentStatus === 'Unpaid') {
-    return 'Pay now'
-  }
-
-  return 'Continue payment'
+    && !order.refundRequests.some((request) => request.status === 'Pending' || request.status === 'Processing')
 }
 
 const ORDER_POLL_INTERVAL_MS = 20_000
@@ -239,8 +221,13 @@ export function MyOrdersPage() {
   const { user, token, loading: authLoading } = useAuth()
   const navigate = useNavigate()
   const [orders, setOrders] = useState<CustomerOrder[]>([])
+  // Stable sorting keeps the server's newest-first order within each group,
+  // including when cancel moves a card to history between polls.
+  const orderedCards = useMemo(() => [...orders].sort(
+    (a, b) => Number(isCurrentOrder(b)) - Number(isCurrentOrder(a)),
+  ), [orders])
   const [loading, setLoading] = useState(true)
-  const [guestExpiresAt, setGuestExpiresAt] = useState<number | null>(null)
+  const [guestExpiry, setGuestExpiry] = useState<{ at: number; soon: boolean } | null>(null)
   const latestLoad = useRef<symbol | null>(null)
   const [reorderingOrderId, setReorderingOrderId] = useState<string | null>(null)
   const [searchParams] = useSearchParams()
@@ -320,7 +307,8 @@ export function MyOrdersPage() {
         : access.orders.length ? await getGuestOrders(access.orders) : []
       if (request !== latestLoad.current) return
 
-      setGuestExpiresAt(visibleOrders.length ? access?.expiresAt ?? null : null)
+      const expiry = visibleOrders.length ? access?.expiresAt : null
+      setGuestExpiry(expiry ? { at: expiry, soon: expiry - Date.now() <= guestExpiryWarningMs } : null)
       setOrders(visibleOrders)
 
       if (mode === 'manual') toast.success('Orders refreshed')
@@ -578,6 +566,26 @@ export function MyOrdersPage() {
   const exceedsRefundable = refundSelectedCents > refundableCents
   const canSubmitRefundRequest = isValidRefundSelection(refundSelection) && !exceedsRefundable
 
+  const guestNotice = isGuestView && !authLoading && (!loading || orders.length > 0) && (
+    <aside className="guest-order-note" aria-label="Guest order access" data-soon={guestExpiry?.soon}>
+      <span className="guest-order-icon"><CalendarClock aria-hidden="true" /></span>
+      <div>
+        <p className="guest-order-expiry">
+          {guestExpiry ? (
+            <>
+              Guest access expires{' '}
+              <time dateTime={new Date(guestExpiry.at).toISOString()}>{dateTime.format(guestExpiry.at)}</time>
+            </>
+          ) : `Guest access lasts up to ${guestOrderRetentionDays} days`}
+        </p>
+        <p>{guestExpiry?.soon
+          ? 'Save your receipts before access ends.'
+          : 'Clearing cookies or closing a private window can end access sooner.'}</p>
+      </div>
+      <Link to="/login">Log in <ArrowRight aria-hidden="true" /></Link>
+    </aside>
+  )
+
   return (
     <main className="content-grid my-orders-page">
       <header className="workspace-heading">
@@ -597,25 +605,7 @@ export function MyOrdersPage() {
           </Button>
         </div>
       </header>
-      {isGuestView && !authLoading && (!loading || orders.length > 0) && (
-        <aside className="guest-order-note" aria-label="Guest order access">
-          <span className="guest-order-icon"><CalendarClock aria-hidden="true" /></span>
-          <div>
-            <p className="guest-order-expiry">
-              {guestExpiresAt ? (
-                <>
-                  Guest access expires{' '}
-                  <time dateTime={new Date(guestExpiresAt).toISOString()}>
-                    {dateTime.format(guestExpiresAt)}
-                  </time>
-                </>
-              ) : `Guest access lasts up to ${guestOrderRetentionDays} days`}
-            </p>
-            <p>Clearing cookies or closing a private window can end access sooner.</p>
-          </div>
-          <Link to="/login">Log in <ArrowRight aria-hidden="true" /></Link>
-        </aside>
-      )}
+      {guestExpiry?.soon && guestNotice}
 
       {loading && orders.length === 0 ? (
         <div className="flex items-center justify-center py-10">
@@ -630,20 +620,30 @@ export function MyOrdersPage() {
         </div>
       ) : (
         <div className="my-orders-list">
-          {orders.map((order) => {
-            const showContinuePayment = canContinuePayment(order)
+          {orderedCards.map((order) => {
+            const paymentLabel = paymentActionLabel(order)
             const showRequestRefund = canRequestRefund(order)
             const showCancelOrder = canCustomerCancelOrder(order)
             // A paid order the restaurant never accepted: the customer can take their money
             // back rather than keep waiting on a kitchen that may not be watching.
-            const showCancelForRefund = canCustomerCancelForRefund(order)
+            const showCancelForRefund = canCustomerCancelForRefund(order) && !order.refundBalance.hasPendingRefund
             const canReorder = getOrderMenuPath(order) !== null && order.orderItems.length > 0
             const isRequestingRefund = requestingRefundOrderId === order.id
             const isReordering = reorderingOrderId === order.id
             const isCancelling = cancellingOrderId === order.id
 
             return (
-              <CustomerOrderCard key={order.id} order={order} scope={getOrderScope(order)}>
+              <CustomerOrderCard
+                key={order.id}
+                order={order}
+                scope={getOrderScope(order)}
+                paymentAction={paymentLabel && (
+                  <Button type="button" className="my-order-continue-payment" onClick={() => handleContinuePayment(order)}>
+                    {order.restaurantOnlinePaymentsEnabled === false ? <ArrowRight /> : <CreditCard />}
+                    {paymentLabel}
+                  </Button>
+                )}
+              >
                 <Button
                   type="button"
                   variant="outline"
@@ -658,16 +658,6 @@ export function MyOrdersPage() {
                   <ReceiptText />
                   Receipt
                 </Button>
-                {showContinuePayment ? (
-                  <Button
-                    type="button"
-                    className="my-order-continue-payment"
-                    onClick={() => void handleContinuePayment(order)}
-                  >
-                    <CreditCard />
-                    {getContinuePaymentLabel(order)}
-                  </Button>
-                ) : null}
                 {showRequestRefund ? (
                   <Button
                     type="button"
@@ -708,7 +698,7 @@ export function MyOrdersPage() {
                 {canReorder ? (
                   <Button
                     type="button"
-                    variant={showContinuePayment ? 'outline' : 'default'}
+                    variant={isCurrentOrder(order) ? 'outline' : 'default'}
                     className="my-order-reorder-button"
                     disabled={isReordering}
                     onClick={(event) => {
@@ -725,6 +715,8 @@ export function MyOrdersPage() {
           })}
         </div>
       )}
+
+      {!guestExpiry?.soon && guestNotice}
 
       <Dialog
         open={receiptOrder !== null}

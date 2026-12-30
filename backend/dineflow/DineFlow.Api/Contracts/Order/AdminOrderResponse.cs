@@ -81,6 +81,9 @@ public sealed class AdminOrderResponse
 
     public DateTime CreatedAt { get; set; }
 
+    /// <summary>Latest transition into the current status. Older tickets may have no history.</summary>
+    public DateTime? StatusStartedAt { get; set; }
+
     public DateTime? UpdatedAt { get; set; }
 
     public int PaymentAttempts { get; set; }
@@ -140,6 +143,7 @@ public sealed class AdminOrderItemOptionResponse
     public string OptionNameSnapshot { get; set; } = string.Empty;
 
     public decimal PriceAdjustmentSnapshot { get; set; }
+    public int? AdjustmentTypeSnapshot { get; set; }
 
     /// <summary>
     /// The modifier's allergen declaration as it read when the order was placed. Carried into the
@@ -178,6 +182,7 @@ public sealed class AdminOrderPaymentResponse
     public long PlatformFeeAmountCents { get; set; }
 
     public long? StripeFeeAmountCents { get; set; }
+    public long? SquareFeeAmountCents { get; set; }
 
     public long? NetAmountCents { get; set; }
 

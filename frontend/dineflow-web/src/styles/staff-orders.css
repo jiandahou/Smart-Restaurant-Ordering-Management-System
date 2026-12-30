@@ -67,6 +67,13 @@
 }
 .staff-ticket :is(.ticket-request, .ticket-message) { margin-block: .75rem 0; }
 .staff-ticket :is(.ticket-request, .ticket-message) + .ticket-items { margin-top: .125rem; }
+.ticket-timing {
+  display: grid;
+  justify-items: end;
+  gap: .125rem;
+  font-variant-numeric: tabular-nums;
+}
+.ticket-total-time { padding-right: .375rem; color: var(--muted-foreground); font-size: .75rem; }
 .staff-ticket .ticket-wait, .staff-ticket .ticket-age {
   border: none;
   padding: .25rem .5rem;
@@ -159,9 +166,13 @@
 @container service (width >= 56rem) {
   .kitchen-column .staff-ticket { --rail: color-mix(in srgb, var(--stage) 6%, var(--background)); }
 }
-@container ticket (width < 22rem) {
+/* Leave the service code intact next to longer waits such as "Ready 1h 15m". */
+@container ticket (width < 24rem) {
   .staff-ticket .ticket-id h2:not([data-fallback="true"]) { font-size: 1.5rem; }
   .staff-ticket .ticket-age, .staff-ticket .ticket-wait { font-size: .8125rem; padding-inline: .3125rem; }
+}
+@container ticket (width < 22rem) {
+  .staff-ticket .ticket-heading:has(.ticket-timing) .ticket-art { display: none; }
 }
 .kitchen-column .ticket-quantity { font-size: 1.0625rem; }
 .kitchen-column :is(.ticket-note, .my-order-options, .my-order-allergens) { font-size: .9375rem; }

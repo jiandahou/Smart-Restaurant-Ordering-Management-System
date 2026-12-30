@@ -57,6 +57,7 @@ export function AppLayout() {
           .map((restaurant) => ({
             id: restaurant.id,
             name: restaurant.name,
+            provider: restaurant.onlinePaymentProvider ?? 'Stripe',
             stripeConnectStatus: restaurant.stripeConnectStatus ?? 'NotConnected',
             onlinePaymentsEnabled: restaurant.onlinePaymentsEnabled === true,
           }))
@@ -64,6 +65,7 @@ export function AppLayout() {
         ? [{
             id: printing.activeRestaurantOperations.id,
             name: printing.activeRestaurantOperations.name,
+            provider: printing.activeRestaurantOperations.onlinePaymentProvider ?? 'Stripe',
             stripeConnectStatus: printing.activeRestaurantOperations.stripeConnectStatus,
             onlinePaymentsEnabled: printing.activeRestaurantOperations.onlinePaymentsEnabled,
           }]
@@ -71,15 +73,17 @@ export function AppLayout() {
 
     paymentRestaurants.forEach((restaurant) => {
       if (restaurant.onlinePaymentsEnabled) return
-      const statusMessage = restaurant.stripeConnectStatus === 'Restricted'
+      const statusMessage = restaurant.provider === 'Square'
+        ? 'Square cannot accept online payments. Check the connected seller and location in payment settings.'
+        : restaurant.stripeConnectStatus === 'Restricted'
         ? 'Stripe has restricted this account, so Online payment is disabled until the required details are resolved.'
         : restaurant.stripeConnectStatus === 'OnboardingIncomplete'
           ? 'Stripe setup is incomplete, so Online payment is disabled until onboarding is finished.'
-          : 'Stripe is not connected, so Online payment is disabled. Customers can still pay at the counter.'
+          : 'Connect Stripe or Square to enable online payments.'
       const canOpenPaymentSettings = canUseAdminTools
 
       notices.push({
-        id: `stripe-${restaurant.id}`,
+        id: `payment-setup-${restaurant.id}`,
         severity: 'error',
         title: `${restaurant.name}: Online payment unavailable`,
         message: statusMessage,

@@ -2,6 +2,8 @@ using System.Security.Claims;
 using DineFlow.Api.Authorization;
 using DineFlow.Api.Contracts.Order;
 using DineFlow.Api.Services;
+using DineFlow.Api.Options;
+using Microsoft.Extensions.Options;
 using DineFlow.Application.Authorization;
 using DineFlow.Infrastructure.Identity;
 using DineFlow.Infrastructure.Menu;
@@ -36,6 +38,7 @@ public class OrderController : ControllerBase
     private readonly OrderStockLedger _orderStockLedger;
     private readonly OrderAutoAcceptanceService _orderAutoAcceptanceService;
     private readonly OrderRefundProcessor _orderRefundProcessor;
+    private readonly SquareOptions _squareOptions;
     private readonly StripeCheckoutSessionExpiry _checkoutSessionExpiry;
     private readonly ReportLogWriter _reportLogWriter;
     private readonly TableSessionService _tableSessionService;
@@ -50,6 +53,7 @@ public class OrderController : ControllerBase
         OrderStockLedger orderStockLedger,
         OrderAutoAcceptanceService orderAutoAcceptanceService,
         OrderRefundProcessor orderRefundProcessor,
+        IOptions<SquareOptions> squareOptions,
         StripeCheckoutSessionExpiry checkoutSessionExpiry,
         ReportLogWriter reportLogWriter,
         TableSessionService tableSessionService,
@@ -64,6 +68,7 @@ public class OrderController : ControllerBase
         _orderAutoAcceptanceService = orderAutoAcceptanceService;
         _orderRefundProcessor = orderRefundProcessor;
         _checkoutSessionExpiry = checkoutSessionExpiry;
+        _squareOptions = squareOptions.Value;
         _reportLogWriter = reportLogWriter;
         _tableSessionService = tableSessionService;
         _userManager = userManager;
@@ -285,6 +290,8 @@ public class OrderController : ControllerBase
         }
 
         var currentUserId = User.FindFirstValue(ClaimTypes.NameIdentifier);
+        await using var choice = await _dbContext.Database.BeginTransactionAsync(cancellationToken);
+        await _dbContext.OrderForPayment(id).AsNoTracking().ToListAsync(cancellationToken);
         var order = await _dbContext.Orders
             .Include(item => item.OrderItems)
                 .ThenInclude(item => item.SelectedOptions)
@@ -310,6 +317,9 @@ public class OrderController : ControllerBase
             return Forbid();
         }
 
+        if (paymentMethod == PaymentMethod.Online && !_squareOptions.AllowsOnlinePayment(order.Restaurant))
+            return Conflict(new { message = "Online payment is unavailable for this restaurant." });
+
         var refusal = OrderPaymentMethodPolicy.Refuse(order, paymentMethod);
 
         if (refusal is not null)
@@ -324,6 +334,7 @@ public class OrderController : ControllerBase
 
         await _orderAutoAcceptanceService.TryAcceptAsync(order, cancellationToken);
         await _dbContext.SaveChangesAsync(cancellationToken);
+        await choice.CommitAsync(cancellationToken);
         await _orderRealtimeNotifier.OrderPaymentUpdatedAsync(order, cancellationToken);
 
         return Ok(MapToResponse(order));
@@ -455,7 +466,10 @@ public class OrderController : ControllerBase
 
             if (!refundResult.IsSuccess)
             {
-                return StatusCode(refundResult.StatusCode, new
+                // Keep the reserved refund and its idempotency key even if confirmation
+                // arrives after this cancellation request finishes.
+                if (refundResult.Refund != null) await transaction.CommitAsync(cancellationToken);
+                return StatusCode(refundResult.StatusCode == 202 ? 409 : refundResult.StatusCode, new
                 {
                     message = refundResult.Message,
                     detail = refundResult.Detail
@@ -737,7 +751,7 @@ public class OrderController : ControllerBase
 
         if (payment is null)
         {
-            return Conflict(new { message = "No refundable Stripe payment was found for this order." });
+            return Conflict(new { message = "No refundable online payment was found for this order." });
         }
 
         if (payment.ProviderPaymentIntentId!.StartsWith("pi_demo_", StringComparison.OrdinalIgnoreCase))
@@ -750,8 +764,7 @@ public class OrderController : ControllerBase
             return Conflict(new { message = "A refund is already pending for this payment." });
         }
 
-        var refundedAmountCents = GetSucceededRefundedAmount(payment);
-        var refundableAmountCents = payment.AmountCents - refundedAmountCents;
+        var refundableAmountCents = PaymentStatePolicy.RefundableAmountCents(payment);
         if (refundableAmountCents <= 0)
         {
             return Conflict(new { message = "This payment has already been fully refunded." });
@@ -842,6 +855,7 @@ public class OrderController : ControllerBase
                 reason
             });
         await _dbContext.SaveChangesAsync(cancellationToken);
+        await _orderRealtimeNotifier.OrderUpdatedAsync(order, cancellationToken);
 
         return Ok(MapToCustomerRefundRequestResponse(refundRequest));
     }
@@ -1150,9 +1164,9 @@ public class OrderController : ControllerBase
         };
     }
 
-    private static OrderResponse MapToResponse(Order order) => MapToResponse(order, null);
+    private OrderResponse MapToResponse(Order order) => MapToResponse(order, null);
 
-    private static OrderResponse MapToResponse(
+    private OrderResponse MapToResponse(
         Order order,
         IReadOnlyDictionary<Guid, string?>? menuImageUrls) => MapToResponse(
             order,
@@ -1161,7 +1175,7 @@ public class OrderController : ControllerBase
             RefundRequestItemPolicy.BuildAttributedModifierAmounts(order),
             RefundRequestItemPolicy.BuildSettledGranularity(order));
 
-    private static OrderResponse MapToResponse(
+    private OrderResponse MapToResponse(
         Order order,
         IReadOnlyDictionary<Guid, string?>? menuImageUrls,
         IReadOnlyDictionary<Guid, long> refundedAmounts,
@@ -1176,7 +1190,10 @@ public class OrderController : ControllerBase
         RestaurantGstRegistered = order.Restaurant?.GstRegistered ?? false,
         RestaurantPricesIncludeGst = order.Restaurant?.PricesIncludeGst ?? false,
         RestaurantPaymentPolicy = (order.Restaurant?.PaymentPolicy ?? RestaurantPaymentPolicy.PrepayRequired).ToString(),
-        RestaurantOnlinePaymentsEnabled = OrderPaymentMethodPolicy.AllowsOnlinePayment(order.Restaurant),
+        RestaurantOnlinePaymentProvider = order.Payments.FirstOrDefault(p => p.Status == PaymentStatus.Pending)?.Provider
+            ?? order.Restaurant?.OnlinePaymentProvider,
+        RestaurantOnlinePaymentsEnabled = _squareOptions.AllowsOnlinePayment(order.Restaurant)
+            || order.Payments.Any(p => p.Status == PaymentStatus.Pending && PaymentProviders.IsOnline(p.Provider)),
         RestaurantAddress = order.Restaurant?.Address,
         RestaurantPhone = order.Restaurant?.Phone,
         RestaurantRefundContactEmail = order.Restaurant?.RefundContactEmail,
@@ -1291,6 +1308,7 @@ public class OrderController : ControllerBase
                         MayContainAllergensSnapshot = option.MayContainAllergensSnapshot,
                         CrossContactStatementSnapshot = option.CrossContactStatementSnapshot,
                         PriceAdjustmentSnapshot = option.PriceAdjustmentSnapshot,
+                        AdjustmentTypeSnapshot = (int?)option.AdjustmentTypeSnapshot,
                         Quantity = option.Quantity
                     })
                     .ToList()
@@ -1354,7 +1372,7 @@ public class OrderController : ControllerBase
     private static Payment? FindRefundablePayment(Order order) =>
         order.Payments
             .Where(item =>
-                item.Provider == PaymentProviders.Stripe &&
+                PaymentProviders.IsOnline(item.Provider) &&
                 item.Status is PaymentStatus.Paid or PaymentStatus.PartiallyRefunded &&
                 !string.IsNullOrWhiteSpace(item.ProviderPaymentIntentId))
             .OrderByDescending(item => item.PaidAt ?? item.CreatedAt)
@@ -1380,19 +1398,17 @@ public class OrderController : ControllerBase
     private static OrderRefundBalance BuildRefundBalance(Order order)
     {
         var payment = FindRefundablePayment(order);
-        if (payment is null)
-        {
-            return new OrderRefundBalance();
-        }
-
-        var refunded = GetSucceededRefundedAmount(payment);
+        // A fully refunded payment is no longer eligible for another request,
+        // but its settled refunds still belong on the customer's receipt.
+        var refunded = order.Payments.Sum(GetSucceededRefundedAmount);
         var attributed = RefundRequestItemPolicy.EnumerateAttributedRefundAllocations(order)
             .Sum(allocation => allocation.AmountCents);
 
         return new OrderRefundBalance
         {
             AlreadyRefundedAmountCents = refunded,
-            RefundableAmountCents = Math.Max(0, payment.AmountCents - refunded),
+            HasPendingRefund = payment?.Refunds.Any(refund => refund.Status == PaymentRefundStatus.Pending) == true,
+            RefundableAmountCents = PaymentStatePolicy.RefundableAmountCents(payment),
             UnattributedRefundedAmountCents = Math.Max(0, refunded - attributed)
         };
     }

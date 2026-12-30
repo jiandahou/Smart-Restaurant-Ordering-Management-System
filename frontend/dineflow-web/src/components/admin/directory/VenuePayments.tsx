@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { CircleCheck, ExternalLink, Info, RefreshCw, TestTube2, TriangleAlert } from 'lucide-react'
 import { toast } from 'sonner'
-import { createRestaurantPlatformFeeCheckout, createRestaurantStripeConnectLink, getPaymentEnvironment, getRestaurantPaymentSettings, refreshRestaurantStripeStatus, runRestaurantStripeDiagnostics, updateRestaurantPlatformFees, type Restaurant, type StripeConnectDiagnostic, type RestaurantPaymentSettings } from '@/api/auth'
+import { createRestaurantPlatformFeeCheckout, createRestaurantStripeConnectLink, getPaymentEnvironment, getRestaurantPaymentSettings, refreshRestaurantStripeStatus, runRestaurantStripeDiagnostics, updateRestaurantPlatformFees, type OnlinePaymentProvider, type Restaurant, type StripeConnectDiagnostic, type RestaurantPaymentSettings } from '@/api/auth'
 import { buildFeePreview } from '@/lib/platformFee'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -9,15 +9,22 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { Input } from '@/components/ui/input'
 import { DirectoryError } from './DirectoryControls'
 import { formatDate } from './directoryDate'
+import { PaymentProviderSettings } from './PaymentProviderSettings'
 
 export function RestaurantPaymentsDialog({
   restaurant,
+  setupProvider,
+  onSetupChange,
+  canChooseProvider,
   isPlatformOwner,
   onUpdated,
   open,
   onOpenChange,
 }: {
   restaurant: Restaurant
+  setupProvider?: OnlinePaymentProvider
+  onSetupChange: (provider: OnlinePaymentProvider) => void
+  canChooseProvider?: boolean
   isPlatformOwner: boolean
   onUpdated: () => Promise<void> | void
   open: boolean
@@ -180,7 +187,7 @@ export function RestaurantPaymentsDialog({
         <DialogHeader>
           <DialogTitle>{restaurant.name} payments</DialogTitle>
           <DialogDescription>
-            {isPlatformOwner ? 'Manage Stripe, order fees and one-time setup charges.' : 'Manage Stripe and review the fees for this restaurant.'}
+            Choose how this restaurant accepts online payments and review platform fees.
           </DialogDescription>
         </DialogHeader>
 
@@ -191,11 +198,17 @@ export function RestaurantPaymentsDialog({
           </div>
         ) : settings ? (
           <div className="restaurant-payment-stack">
+            <PaymentProviderSettings settings={settings} setupProvider={setupProvider} onSetupChange={onSetupChange}
+              canChoose={canChooseProvider ?? isPlatformOwner}
+              disabled={loading || workingAction !== null} runAction={runAction} onUpdate={async next => {
+                setSettings(next)
+                await onUpdated()
+              }}>
             <section className="restaurant-payment-section">
               <div className="restaurant-payment-section-heading">
                 <div>
                   <strong>Stripe Connect</strong>
-                  <span>Customer payments settle directly into this restaurant's Stripe account.</span>
+                  <span>Stripe payments settle in this restaurant’s connected account.</span>
                 </div>
                 <Badge variant={statusVariant}>{statusLabel.replace(/([a-z])([A-Z])/g, '$1 $2')}</Badge>
               </div>
@@ -305,12 +318,12 @@ export function RestaurantPaymentsDialog({
                 ) : null}
               </div>
             </section>
-
+            </PaymentProviderSettings>
             <section className="restaurant-payment-section">
               <div className="restaurant-payment-section-heading">
                 <div>
                   <strong>Platform pricing</strong>
-                  <span>These are platform fees, separate from Stripe's processing fees.</span>
+                  <span>Per-order fees apply to both providers. Setup fees are billed through Stripe.</span>
                 </div>
                 <Badge variant="outline">{settings.currency}</Badge>
               </div>
@@ -331,6 +344,9 @@ export function RestaurantPaymentsDialog({
                     <span>%</span>
                   </div>
                   <small>Default 0%. Collected automatically from each successful online order.</small>
+                  {settings.squareSupported && (settings.onlinePaymentProvider === 'Square' || setupProvider === 'Square') && (
+                    <small>Square AU caps per-order fees at 60% under A$8 and 90% at A$8 or more.</small>
+                  )}
                   {/* A bare "0.1" reads as ten cents; showing the worked amounts removes the doubt. */}
                   {orderFeePreview && (
                     <small className="restaurant-fee-preview">{orderFeePreview}</small>

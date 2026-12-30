@@ -55,7 +55,7 @@ public sealed class CartAddConcurrencyTests
         // tracking query here would hand back the pre-lock instance and discard the locked row —
         // the exact trap that made the checkout lock useless.
         var source = File.ReadAllText(ControllerPath());
-        var lockMethod = source.IndexOf("private Task LockCartAsync", StringComparison.Ordinal);
+        var lockMethod = source.IndexOf("private async Task<IActionResult?> LockCartAsync", StringComparison.Ordinal);
 
         Assert.True(lockMethod >= 0);
 
@@ -63,6 +63,7 @@ public sealed class CartAddConcurrencyTests
 
         Assert.Contains("FOR UPDATE", body, StringComparison.Ordinal);
         Assert.Contains("AsNoTracking", body, StringComparison.Ordinal);
+        Assert.Contains("locked.Status", body, StringComparison.Ordinal);
     }
 
     [Fact]

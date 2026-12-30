@@ -76,6 +76,7 @@ export function ApproveRefundRequestDialog({
   onCloseAutoFocus?: (event: Event) => void
   onConfirm: () => void
 }) {
+  const provider = request?.provider ?? 'Stripe'
   const isLive = environmentMode === 'Live'
   const ceiling = request ? Math.min(request.requestedAmountCents, request.refundableAmountCents) : 0
   const total = mode === 'full'
@@ -108,7 +109,7 @@ export function ApproveRefundRequestDialog({
               <div>Requested<strong>{money(request.requestedAmountCents)}</strong></div>
               <div>Refundable<strong>{money(request.refundableAmountCents)}</strong></div>
               <Badge variant={isLive ? 'destructive' : 'outline'} data-environment={environmentMode}>
-                Stripe {environmentMode ?? 'Checking'}
+                {provider} {environmentMode ?? 'Checking'}
               </Badge>
               <p><b>{request.customerName || request.customerEmail || 'Guest'}</b> · {request.reason || 'No customer reason provided'}</p>
             </div>
@@ -197,12 +198,12 @@ export function ApproveRefundRequestDialog({
                 <div><dt>Original payment</dt><dd>{money(request.originalPaymentAmountCents)}</dd></div>
                 <div><dt>Already refunded</dt><dd>{money(request.alreadyRefundedAmountCents)}</dd></div>
                 <div>
-                  <dt>Payment intent</dt>
+                  <dt>{provider} payment</dt>
                   <dd>
                     <ProviderIdentifier
                       value={request.providerPaymentIntentId}
-                      fallback="No Stripe payment intent"
-                      label="payment intent id"
+                      fallback="No payment reference"
+                      label="payment reference"
                     />
                   </dd>
                 </div>
@@ -244,15 +245,15 @@ export function ApproveRefundRequestDialog({
           <p className="ledger-approval-warning">
             <AlertTriangle aria-hidden="true" />
             {environmentMode === 'Unconfigured'
-              ? 'Stripe is not configured. Refund approval is disabled.'
-              : 'Stripe processes this refund immediately. A successful refund cannot be undone.'}
+              ? `${provider} is not configured. Refund approval is disabled.`
+              : `${provider} will process this refund. A successful refund cannot be undone.`}
           </p>
           <Button type="button" variant="outline" disabled={submitting} onClick={() => onOpenChange(false)}>
             Keep pending
           </Button>
           <Button type="button" variant="destructive" disabled={submitting || !canConfirm} onClick={onConfirm}>
             <ShieldCheck size={16} />
-            {submitting ? 'Submitting refund' : 'Confirm Stripe refund'}
+            {submitting ? 'Submitting refund' : `Confirm ${provider} refund`}
           </Button>
         </DialogFooter>
       </DialogContent>

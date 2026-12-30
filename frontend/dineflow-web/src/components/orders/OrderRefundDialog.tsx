@@ -77,6 +77,7 @@ export function OrderRefundDialog({
     setConfirmation('')
   }, [order])
 
+  const provider = order?.latestPayment?.provider ?? 'Stripe'
   const isLive = environmentMode === 'Live'
   const environmentAllowsConfirmation = canConfirmDirectRefund(
     order?.orderNumber,
@@ -170,7 +171,7 @@ export function OrderRefundDialog({
             <strong>{formatPaymentAmount(refundableAmountCents, currency)}</strong>
           </div>
           <Badge variant={isLive ? 'destructive' : 'outline'} data-environment={environmentMode}>
-            Stripe {environmentMode ?? 'Checking'}
+            {provider} {environmentMode ?? 'Checking'}
           </Badge>
         </div>
 
@@ -179,7 +180,7 @@ export function OrderRefundDialog({
             <AlertTriangle className="mt-0.5 shrink-0 text-destructive" size={18} />
             <div className="space-y-1">
               <strong className="block">This sends real money back immediately</strong>
-              <span>A successful live Stripe refund is irreversible. Verify the order and amount before continuing.</span>
+              <span>A successful live {provider} refund is irreversible. Verify the order and amount before continuing.</span>
             </div>
           </div>
         ) : null}
@@ -290,7 +291,7 @@ export function OrderRefundDialog({
         <div className="space-y-2">
           <label className="text-sm font-semibold" htmlFor="refund-reason">Refund reason</label>
           <Textarea id="refund-reason" rows={3} value={reason} onChange={(event) => onReasonChange(event.target.value)} placeholder="Optional note for the refund record" disabled={submitting} maxLength={1000} />
-          <p className="text-xs text-muted-foreground">Stripe receives the total. DineFlow keeps the item breakdown for your records.</p>
+          <p className="text-xs text-muted-foreground">{provider} receives the total. DineFlow keeps the item breakdown for your records.</p>
         </div>
 
         {isLive && order ? (
@@ -309,7 +310,7 @@ export function OrderRefundDialog({
         ) : null}
 
         {environmentMode === 'Unconfigured' ? (
-          <p className="text-sm text-destructive">Stripe is not configured. Direct refunds are disabled.</p>
+          <p className="text-sm text-destructive">{provider} is not configured. Direct refunds are disabled.</p>
         ) : null}
 
         <DialogFooter>
