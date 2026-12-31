@@ -4,14 +4,21 @@ import { useSearchParams } from 'react-router-dom'
 import { toast } from 'sonner'
 import { processorMode } from '@/lib/paymentRefunds'
 import {
-  ApiError, getPaymentEnvironment, getRestaurants, recordCounterPayment, refundAdminOrder, transitionAdminOrder,
-  type AdminOrder, type OrderTransitionAction, type PaymentEnvironment, type RefundOrderRequest, type Restaurant,
+  ApiError, getPaymentEnvironment, getRestaurants, recordCounterPayment, refundAdminOrder, refundAdminPayment,
+  refundCounterPayment, transitionAdminOrder,
+  type AdminOrder, type AdminOrderPaymentContribution, type OrderTransitionAction, type PaymentEnvironment,
+  type RefundOrderRequest, type Restaurant,
 } from '@/api/auth'
 import { useAuth } from '@/auth/AuthContext'
 import { AdminOrderOverview } from '@/components/admin/AdminOrderOverview'
 import { AdminOrderRow } from '@/components/admin/AdminOrderRow'
 import { AdminOrderToolbar, OrderPagination, SortButton, type OrderFilters } from '@/components/admin/AdminOrderToolbar'
 import { useAdminOrders } from '@/components/admin/useAdminOrders'
+import { clearContributionRefundKey } from '@/components/orders/contributionRefundHelpers'
+import {
+  ContributionRefundDialog,
+  type ContributionRefundSubmission,
+} from '@/components/orders/ContributionRefundDialog'
 import { OrderRefundDialog, type RefundMode } from '@/components/orders/OrderRefundDialog'
 import { orderStatusOptions } from '@/components/orders/OrderStatusBadge'
 import { OrderTransitionReasonField } from '@/components/orders/OrderTransitionReasonField'
@@ -106,6 +113,13 @@ function OrderDirectory({ platform, managePayments, manageOrders }: {
   } | null>(null)
   const [transitionReason, setTransitionReason] = useState('')
   const [pendingRefundOrder, setPendingRefundOrder] = useState<AdminOrder | null>(null)
+  const [pendingContributionTarget, setPendingContributionTarget] = useState<{
+    orderId: string
+    paymentId: string
+    fallbackOrder: AdminOrder
+    fallbackContribution: AdminOrderPaymentContribution
+  } | null>(null)
+  const contributionRefundInFlightRef = useRef(false)
   const [refundReason, setRefundReason] = useState('')
   const [refundMode, setRefundMode] = useState<RefundMode>('full')
   const [refundAmount, setRefundAmount] = useState('')
@@ -242,6 +256,76 @@ function OrderDirectory({ platform, managePayments, manageOrders }: {
       })
     } finally {
       setBusy(pendingRefundOrder, false)
+    }
+  }
+
+  const activeContributionRefund = pendingContributionTarget
+    ? (() => {
+        const freshOrder = orders?.items.find((item) => item.id === pendingContributionTarget.orderId)
+          ?? pendingContributionTarget.fallbackOrder
+        const freshContribution = freshOrder.payments?.find((entry) => entry.id === pendingContributionTarget.paymentId)
+          ?? pendingContributionTarget.fallbackContribution
+        return { order: freshOrder, contribution: freshContribution }
+      })()
+    : null
+
+  const submitContributionRefund = async (payload: ContributionRefundSubmission) => {
+    if (!activeContributionRefund || contributionRefundInFlightRef.current) return
+    contributionRefundInFlightRef.current = true
+    const { order } = activeContributionRefund
+    setBusy(order, true)
+    try {
+      if (payload.isOnline) {
+        const result = await refundAdminPayment(
+          payload.paymentId,
+          { amountCents: payload.amountCents, reason: payload.reason || undefined },
+          payload.idempotencyKey,
+        )
+        clearContributionRefundKey(payload.paymentId, payload.amountCents, payload.reason)
+        if (result.status === 'Pending') {
+          toast.info('Refund awaiting confirmation', {
+            description: `${order.orderNumber} · ${formatMoney(result.amountCents / 100, order.currency)}`,
+          })
+        } else {
+          toast.success('Refund created', {
+            description: `${order.orderNumber} · ${formatMoney(result.amountCents / 100, order.currency)}`,
+          })
+        }
+      } else {
+        if (platform && !order.restaurantId) {
+          throw new Error('Order restaurant scope is missing for offline refund.')
+        }
+        const updated = await refundCounterPayment(
+          payload.paymentId,
+          { reason: payload.reason, amountCents: payload.amountCents },
+          { restaurantId: order.restaurantId ?? undefined },
+        )
+        replaceOrder(updated.order)
+        toast.success('Offline refund recorded', {
+          description: `${order.orderNumber} · ${formatMoney(payload.amountCents / 100, order.currency)}`,
+        })
+      }
+      setPendingContributionTarget(null)
+      await refresh()
+    } catch (error) {
+      if (payload.isOnline && error instanceof ApiError && error.status >= 400 && error.status < 500) {
+        clearContributionRefundKey(payload.paymentId, payload.amountCents, payload.reason)
+      }
+      if (!payload.isOnline && !(error instanceof ApiError && error.status >= 400 && error.status < 500)) {
+        // Ambiguous offline failure: refresh so staff inspect whether the refund already landed before retrying.
+        setPendingContributionTarget(null)
+        toast.error('Offline refund outcome could not be confirmed', {
+          description: 'Orders refreshed — check this contribution balance before retrying.',
+        })
+        await refresh()
+      } else {
+        toast.error(payload.isOnline ? 'Could not refund payment' : 'Could not record offline refund', {
+          description: error instanceof Error ? error.message : 'Refund failed.',
+        })
+      }
+    } finally {
+      contributionRefundInFlightRef.current = false
+      setBusy(order, false)
     }
   }
 
@@ -397,6 +481,14 @@ function OrderDirectory({ platform, managePayments, manageOrders }: {
                   onSettle={manageOrders && canSettleAtCounter(order)
                     ? () => setPendingConfirmation({ kind: 'counter-payment', order }) : undefined}
                   onRefund={managePayments ? () => openRefund(order) : undefined}
+                  onRefundContribution={manageOrders ? (contribution) => setPendingContributionTarget({
+                    orderId: order.id,
+                    paymentId: contribution.id,
+                    fallbackOrder: order,
+                    fallbackContribution: contribution,
+                  }) : undefined}
+                  canRefundOnline={managePayments}
+                  canRefundOffline={manageOrders}
                   onReview={managePayments ? () => refundReview.open(order) : undefined}
                   onTransition={manageOrders ? (action) => handleTransition(order, action) : undefined}
                 />
@@ -504,6 +596,15 @@ function OrderDirectory({ platform, managePayments, manageOrders }: {
           }
         }}
         onConfirm={(payload) => void submitRefund(payload)}
+      />
+
+      <ContributionRefundDialog
+        onCloseAutoFocus={restoreOrderFocus}
+        target={activeContributionRefund}
+        environmentMode={processorMode(paymentEnvironment, activeContributionRefund?.contribution.provider)}
+        submitting={Boolean(activeContributionRefund && busyIds.has(activeContributionRefund.order.id))}
+        onClose={() => setPendingContributionTarget(null)}
+        onConfirm={(payload) => void submitContributionRefund(payload)}
       />
 
       <Dialog

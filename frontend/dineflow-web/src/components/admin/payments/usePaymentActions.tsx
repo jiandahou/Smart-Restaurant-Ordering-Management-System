@@ -2,11 +2,17 @@ import { useRef, useState, type RefObject } from 'react'
 import { CheckCircle2, CircleX, ExternalLink, RefreshCw, Undo2, X } from 'lucide-react'
 import { toast } from 'sonner'
 import {
-  approveAdminRefundRequest, createOrderCheckoutSession, refundAdminOrder, rejectAdminRefundRequest,
-  resendAdminPaymentReceipt, syncAdminPayment, type AdminOrder, type AdminRefundRequest,
+  ApiError, approveAdminRefundRequest, createOrderCheckoutSession, refundAdminOrder, refundAdminPayment,
+  refundCounterPayment, rejectAdminRefundRequest, resendAdminPaymentReceipt, syncAdminPayment,
+  type AdminOrder, type AdminOrderPaymentContribution, type AdminRefundRequest,
   type PaymentEnvironment, type RefundOrderRequest, type CreateCheckoutSessionResponse,
 } from '@/api/auth'
 import { ApproveRefundRequestDialog, type RefundMode as RefundApprovalMode } from '@/components/orders/ApproveRefundRequestDialog'
+import { clearContributionRefundKey } from '@/components/orders/contributionRefundHelpers'
+import {
+  ContributionRefundDialog,
+  type ContributionRefundSubmission,
+} from '@/components/orders/ContributionRefundDialog'
 import { OrderRefundDialog, type RefundMode } from '@/components/orders/OrderRefundDialog'
 import { getPaymentStatusLabel } from '@/components/orders/PaymentStatusBadge'
 import { formatMoney } from '@/lib/formatMoney'
@@ -45,6 +51,11 @@ export function usePaymentActions(
   const [resendingReceiptPaymentId, setResendingReceiptPaymentId] = useState<string | null>(null)
   const [reviewingRefundRequestId, setReviewingRefundRequestId] = useState<string | null>(null)
   const [pendingRefundOrder, setPendingRefundOrder] = useState<AdminOrder | null>(null)
+  const [pendingContributionRefund, setPendingContributionRefund] = useState<{
+    order: AdminOrder
+    contribution: AdminOrderPaymentContribution
+  } | null>(null)
+  const contributionRefundInFlightRef = useRef(false)
   const [approvingRefundRequest, setApprovingRefundRequest] = useState<AdminRefundRequest | null>(null)
   const [rejectingRefundRequest, setRejectingRefundRequest] = useState<AdminRefundRequest | null>(null)
   const [refundReason, setRefundReason] = useState('')
@@ -479,13 +490,85 @@ export function usePaymentActions(
         }}
         onConfirm={(payload) => void submitRefund(payload)}
       />
+
+      <ContributionRefundDialog
+        onCloseAutoFocus={restoreFocus}
+        target={pendingContributionRefund}
+        environmentMode={processorMode(paymentEnvironment, pendingContributionRefund?.contribution.provider)}
+        submitting={refundingOrderId !== null}
+        onClose={() => setPendingContributionRefund(null)}
+        onConfirm={async (payload: ContributionRefundSubmission) => {
+          if (!pendingContributionRefund || contributionRefundInFlightRef.current) return
+          contributionRefundInFlightRef.current = true
+          const { order } = pendingContributionRefund
+          setRefundingOrderId(order.id)
+          try {
+            if (payload.isOnline) {
+              const result = await refundAdminPayment(
+                payload.paymentId,
+                { amountCents: payload.amountCents, reason: payload.reason || undefined },
+                payload.idempotencyKey,
+              )
+              clearContributionRefundKey(payload.paymentId, payload.amountCents, payload.reason)
+              if (result.status === 'Pending') {
+                toast.info('Refund awaiting confirmation', {
+                  description: `${order.orderNumber} · ${formatMoney(result.amountCents / 100, order.currency)}`,
+                })
+              } else {
+                toast.success('Refund created', {
+                  description: `${order.orderNumber} · ${formatMoney(result.amountCents / 100, order.currency)}`,
+                })
+              }
+            } else {
+              await refundCounterPayment(
+                payload.paymentId,
+                { reason: payload.reason, amountCents: payload.amountCents },
+                { restaurantId: order.restaurantId ?? undefined },
+              )
+              toast.success('Offline refund recorded', {
+                description: `${order.orderNumber} · ${formatMoney(payload.amountCents / 100, order.currency)}`,
+              })
+            }
+            publishOperationalStatusInvalidated('payments-contribution-refund')
+            setPendingContributionRefund(null)
+            refresh()
+          } catch (error) {
+            if (payload.isOnline && error instanceof ApiError && error.status >= 400 && error.status < 500) {
+              clearContributionRefundKey(payload.paymentId, payload.amountCents, payload.reason)
+            }
+            if (!payload.isOnline && !(error instanceof ApiError && error.status >= 400 && error.status < 500)) {
+              setPendingContributionRefund(null)
+              toast.error('Offline refund outcome could not be confirmed', {
+                description: 'Payments refreshed — check this contribution balance before retrying.',
+              })
+              refresh()
+            } else {
+              toast.error(payload.isOnline ? 'Could not refund payment' : 'Could not record offline refund', {
+                description: error instanceof Error ? error.message : 'Refund failed.',
+              })
+            }
+          } finally {
+            contributionRefundInFlightRef.current = false
+            setRefundingOrderId(null)
+          }
+        }}
+      />
     </>
   )
 
+  const openContributionRefund = (
+    order: AdminOrder,
+    contribution: AdminOrderPaymentContribution,
+    trigger?: HTMLButtonElement | null,
+  ) => {
+    origin.current = trigger ?? null
+    setPendingContributionRefund({ order, contribution })
+  }
+
   return {
     renderPaymentAction, renderRefundRequestActions, dialogs,
-    dialogOpen: !!(checkout || pendingRefundOrder || approvingRefundRequest || rejectingRefundRequest),
-    syncingPaymentId, resendingReceiptPaymentId, syncPayment, resendReceipt, transactionBusy,
+    dialogOpen: !!(checkout || pendingRefundOrder || pendingContributionRefund || approvingRefundRequest || rejectingRefundRequest),
+    syncingPaymentId, resendingReceiptPaymentId, syncPayment, resendReceipt, transactionBusy, openContributionRefund,
   }
 }
 
