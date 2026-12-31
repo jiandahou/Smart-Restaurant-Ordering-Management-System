@@ -140,7 +140,8 @@ describe('PrintBridgePanel', () => {
       ttlMinutes: 10,
     })
     expect(await screen.findByText('DF-7K9M-2P4X')).toBeInTheDocument()
-    expect(screen.getByText(/DineFlow\.PrintBridgeAgent pair/)).toBeInTheDocument()
+    const pairCommands = screen.getAllByText(/DineFlow\.PrintBridgeAgent(?:\.exe)? pair --server .* --code DF-7K9M-2P4X/)
+    expect(pairCommands.length).toBeGreaterThanOrEqual(1)
   })
 
   it('queues a test ticket for a configured station', async () => {
