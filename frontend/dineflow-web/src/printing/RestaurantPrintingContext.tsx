@@ -20,12 +20,14 @@ import {
 } from '@/api/auth'
 import {
   claimPrintJobs,
+  getCloudPrntOverview,
   getPrintBridgeOverview,
   getPrintJobs,
   requestOrderReprint,
   resolvePrintJob,
   retryPrintJob,
   sendBridgeTestTicket,
+  sendCloudPrntTestTicket,
   updatePrintJobStatus,
   upsertPrintStation,
   type PrintJobList,
@@ -90,6 +92,7 @@ const staffRoles = new Set(['PlatformOwner', 'RestaurantOwner', 'Admin', 'Staff'
 
 export const printerModeLabels: Record<ThermalPrinterMode, string> = {
   browser: 'Browser',
+  'star-cloudprnt': 'Star CloudPRNT',
   'print-bridge': 'Print Bridge',
   'qz-tray': 'QZ Tray',
   'web-serial': 'Web Serial',
@@ -868,7 +871,7 @@ export function RestaurantPrintingProvider({ children }: { children: ReactNode }
 
   useEffect(() => {
     if (!canUseRestaurantPrinting || !activeRestaurantId) return
-    if (settings.mode === 'print-bridge') {
+    if (settings.mode === 'print-bridge' || settings.mode === 'star-cloudprnt') {
       const initialTimer = window.setTimeout(() => void refreshPrintJobs(), 0)
       const interval = window.setInterval(() => {
         if (document.visibilityState === 'visible') void refreshPrintJobs()
@@ -1124,6 +1127,53 @@ export function RestaurantPrintingProvider({ children }: { children: ReactNode }
     const currentSettings = settingsRef.current
     if (currentSettings.mode === 'browser') return 'browser'
 
+    if (currentSettings.mode === 'star-cloudprnt') {
+      if (!activeRestaurantId) {
+        toast.error('Choose a restaurant before sending to Star CloudPRNT')
+        return 'failed'
+      }
+      if (manualPrintInFlightRef.current.has(order.id)) {
+        return 'queued'
+      }
+      manualPrintInFlightRef.current.add(order.id)
+      setPrintingOrderId(order.id)
+      try {
+        const overview = await getCloudPrntOverview(activeRestaurantId)
+        const cloudStations = overview.stations.filter((item) => item.mode === 'StarCloudPrnt')
+        const preferredKey = currentSettings.cloudPrntDefaultStationKey.trim()
+        const validPreferred = preferredKey
+          ? cloudStations.find((item) => item.stationKey === preferredKey)
+          : undefined
+        const candidate = validPreferred
+          ?? cloudStations.find((item) => item.stationRole === 'kitchen' && item.cloudPrntOnline)
+          ?? cloudStations.find((item) => item.cloudPrntOnline)
+          ?? cloudStations[0]
+        const stationKey = candidate?.stationKey ?? ''
+        if (!stationKey) {
+          toast.error('No Star CloudPRNT printer configured', {
+            description: 'Open Printer settings → Star CloudPRNT to add a cloud printer first.',
+          })
+          return 'failed'
+        }
+        await requestOrderReprint(order.id, {
+          stationKey,
+          restaurantId: activeRestaurantId,
+          reason: 'Manual print requested from the staff order card.',
+        })
+        toast.success('Sent to Star CloudPRNT queue', { description: order.orderNumber })
+        await refreshPrintJobs()
+        return 'queued'
+      } catch (error) {
+        toast.error('Could not queue ticket for Star CloudPRNT', {
+          description: error instanceof Error ? error.message : 'The request failed.',
+        })
+        return 'failed'
+      } finally {
+        manualPrintInFlightRef.current.delete(order.id)
+        setPrintingOrderId((current) => (current === order.id ? null : current))
+      }
+    }
+
     if (currentSettings.mode === 'print-bridge') {
       if (!activeRestaurantId) {
         toast.error('Choose a restaurant before sending to Print Bridge')
@@ -1211,8 +1261,8 @@ export function RestaurantPrintingProvider({ children }: { children: ReactNode }
     const operation = frontCounterDispatchChainRef.current
       .catch(() => undefined)
       .then(async () => {
-        if (currentSettings.mode === 'print-bridge') {
-          throw new Error('Customer receipt printing via Print Bridge is not enabled yet. Use Browser or QZ Tray for Front Counter receipts.')
+        if (currentSettings.mode === 'print-bridge' || currentSettings.mode === 'star-cloudprnt') {
+          throw new Error(`Customer receipt printing via ${printerModeLabels[currentSettings.mode]} is not enabled yet. Use Browser or QZ Tray for Front Counter receipts.`)
         } else if (currentSettings.mode === 'qz-tray') {
           await printThermalDocumentWithQzTray(job, currentSettings)
         } else if (currentSettings.mode === 'web-serial') {
@@ -1281,7 +1331,22 @@ export function RestaurantPrintingProvider({ children }: { children: ReactNode }
             { quantity: 1, name: '0123456789 !@#$%', optionGroups: [] },
           ],
         }
-        if (currentSettings.mode === 'print-bridge') {
+        if (currentSettings.mode === 'star-cloudprnt') {
+          if (!activeRestaurantId) {
+            throw new Error('Select a restaurant before sending a Star CloudPRNT test ticket.')
+          }
+          const overview = await getCloudPrntOverview(activeRestaurantId)
+          const cloudStations = overview.stations.filter((item) => item.mode === 'StarCloudPrnt')
+          const preferredKey = currentSettings.cloudPrntDefaultStationKey.trim()
+          const candidate = (preferredKey ? cloudStations.find((item) => item.stationKey === preferredKey) : undefined)
+            ?? cloudStations.find((item) => item.cloudPrntOnline)
+            ?? cloudStations[0]
+          const stationKey = candidate?.stationKey ?? ''
+          if (!stationKey) {
+            throw new Error('Add a Star CloudPRNT station first.')
+          }
+          await sendCloudPrntTestTicket(stationKey, activeRestaurantId)
+        } else if (currentSettings.mode === 'print-bridge') {
           if (!activeRestaurantId) {
             throw new Error('Select a restaurant before sending a Print Bridge test ticket.')
           }

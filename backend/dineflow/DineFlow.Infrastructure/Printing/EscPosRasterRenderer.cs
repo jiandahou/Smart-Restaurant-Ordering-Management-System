@@ -1,3 +1,5 @@
+using System.Buffers.Binary;
+using System.IO.Compression;
 using System.Security.Cryptography;
 using System.Text;
 using Microsoft.Extensions.Configuration;
@@ -18,6 +20,10 @@ public interface IEscPosRasterRenderer
     RasterPayload RenderKitchenTicket(RasterTicket ticket);
     RasterPayload RenderReceipt(RasterTicket ticket);
     RasterPayload RenderTestTicket(PrintStation station);
+    byte[] RenderTicketPng(RasterTicket ticket);
+    byte[] RenderTestTicketPng(PrintStation station);
+    RasterPayload RenderStarPrntRaster(RasterTicket ticket);
+    RasterPayload RenderTestTicketStarPrnt(PrintStation station);
     byte[] RenderPreviewPng(RasterTicket ticket);
 }
 
@@ -51,19 +57,23 @@ public sealed class EscPosRasterRenderer(IConfiguration? configuration = null) :
         if (_face.IsValueCreated) _face.Value.Dispose();
     }
 
-    public RasterPayload RenderTestTicket(PrintStation station) => RenderKitchenTicket(new(
+    public RasterPayload RenderTestTicket(PrintStation station) => RenderKitchenTicket(TestTicket(station));
+    public byte[] RenderTestTicketPng(PrintStation station) => RenderTicketPng(TestTicket(station));
+    public RasterPayload RenderTestTicketStarPrnt(PrintStation station) => RenderStarPrntRaster(TestTicket(station));
+
+    private static RasterTicket TestTicket(PrintStation station) => new(
         station.PaperWidthMm,
         [
             station.StationRole.ToUpperInvariant(),
             "TEST",
-            "Print Bridge Check",
+            station.Mode == "StarCloudPrnt" ? "Star CloudPRNT Check" : "Print Bridge Check",
             $"Paper {station.PaperWidthMm}mm",
             station.Name,
             "------------------------",
             "1 x 中文测试 · English 123",
             "Order note: If readable, raster OK"
         ],
-        station.CutPaper, station.BeepOnPrint, station.OpenCashDrawer));
+        station.CutPaper, station.BeepOnPrint, station.OpenCashDrawer);
 
     public RasterPayload RenderReceipt(RasterTicket ticket) => RenderKitchenTicket(ticket);
 
@@ -307,5 +317,70 @@ public sealed class EscPosRasterRenderer(IConfiguration? configuration = null) :
             pixels[i] = (rows[i / 8] & (128 >> (i % 8))) == 0 ? (byte)255 : (byte)0;
         using var png = bitmap.Encode(SKEncodedImageFormat.Png, 100);
         return png.ToArray();
+    }
+
+    public RasterPayload RenderStarPrntRaster(RasterTicket ticket)
+    {
+        var (width, rows) = Rasterize(ticket);
+        int stride = width / 8;
+        using var stream = new MemoryStream();
+        stream.Write([27, 64]);
+        if (ticket.BeepOnPrint) stream.Write([27, 29, 7, 1, 2, 2]);
+        for (int i = 0; i < rows.Length; i += stride * 128)
+        {
+            int size = Math.Min(stride * 128, rows.Length - i);
+            stream.Write([27, 29, 83, 1, (byte)stride, 0, (byte)(size / stride), 0, 0]);
+            stream.Write(rows, i, size);
+        }
+        stream.Write([27, 100, 4]);
+        if (ticket.CutPaper) stream.Write([27, 100, 2]);
+        if (ticket.OpenCashDrawer) stream.WriteByte(7);
+        return new(stream.ToArray());
+    }
+
+    // Skia encodes Gray8 previews at eight bits. Keep the wire PNG packed at one bit.
+    public byte[] RenderTicketPng(RasterTicket ticket)
+    {
+        var (width, rows) = Rasterize(ticket);
+        int stride = width / 8;
+        using var png = new MemoryStream();
+        png.Write([137, 80, 78, 71, 13, 10, 26, 10]);
+        byte[] header = new byte[13];
+        BinaryPrimitives.WriteInt32BigEndian(header, width);
+        BinaryPrimitives.WriteInt32BigEndian(header.AsSpan(4), rows.Length / stride);
+        header[8] = 1;
+        Chunk("IHDR"u8, header);
+        using var compressed = new MemoryStream();
+        using (var zlib = new ZLibStream(compressed, CompressionLevel.Fastest, true))
+        {
+            for (int i = 0; i < rows.Length; i += stride)
+            {
+                zlib.WriteByte(0); // No filter. Grayscale PNG uses zero for black.
+                for (int j = i; j < i + stride; j++) rows[j] = (byte)~rows[j];
+                zlib.Write(rows, i, stride);
+            }
+        }
+        Chunk("IDAT"u8, compressed.ToArray());
+        Chunk("IEND"u8, []);
+        return png.ToArray();
+
+        void Chunk(ReadOnlySpan<byte> name, ReadOnlySpan<byte> data)
+        {
+            Span<byte> word = stackalloc byte[4];
+            BinaryPrimitives.WriteInt32BigEndian(word, data.Length);
+            png.Write(word);
+            int start = (int)png.Position;
+            png.Write(name);
+            png.Write(data);
+            uint crc = uint.MaxValue;
+            foreach (byte value in png.GetBuffer().AsSpan(start, 4 + data.Length))
+            {
+                crc ^= value;
+                for (int bit = 0; bit < 8; bit++)
+                    crc = (crc >> 1) ^ ((crc & 1) == 0 ? 0u : 0xedb88320u);
+            }
+            BinaryPrimitives.WriteUInt32BigEndian(word, ~crc);
+            png.Write(word);
+        }
     }
 }

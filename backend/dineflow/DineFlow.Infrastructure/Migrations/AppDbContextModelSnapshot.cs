@@ -2050,6 +2050,87 @@ namespace DineFlow.Infrastructure.Migrations
                     b.Property<Guid?>("BridgeDeviceId")
                         .HasColumnType("uuid");
 
+                    b.Property<bool>("CloudPrntCoverOpen")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false);
+
+                    b.Property<bool>("CloudPrntCutterError")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false);
+
+                    b.Property<string>("CloudPrntFirmwareVersion")
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)");
+
+                    b.Property<DateTime?>("CloudPrntInfoRequestedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime?>("CloudPrntLastPollAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<bool>("CloudPrntLockMac")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false);
+
+                    b.Property<string>("CloudPrntMediaTypesJson")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("text")
+                        .HasDefaultValue("[]");
+
+                    b.Property<string>("CloudPrntModel")
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)");
+
+                    b.Property<bool>("CloudPrntPaperEmpty")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false);
+
+                    b.Property<bool>("CloudPrntPaperJam")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false);
+
+                    b.Property<bool>("CloudPrntPaperLow")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false);
+
+                    b.Property<int?>("CloudPrntPollIntervalSeconds")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("CloudPrntPrinterMac")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<bool>("CloudPrntPrintingInProgress")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false);
+
+                    b.Property<string>("CloudPrntRawStatus")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)");
+
+                    b.Property<string>("CloudPrntStatusCode")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<string>("CloudPrntTokenHash")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<string>("CloudPrntTokenPrefix")
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
+                    b.Property<DateTime?>("CloudPrntTokenRotatedAt")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<string>("ConnectionType")
                         .HasMaxLength(80)
                         .HasColumnType("character varying(80)");
@@ -2080,6 +2161,7 @@ namespace DineFlow.Infrastructure.Migrations
                         .HasColumnType("character varying(2000)");
 
                     b.Property<string>("LastTestStatus")
+                        .IsConcurrencyToken()
                         .HasMaxLength(40)
                         .HasColumnType("character varying(40)");
 
@@ -2180,6 +2262,10 @@ namespace DineFlow.Infrastructure.Migrations
                     b.HasKey("Id");
 
                     b.HasIndex("BridgeDeviceId");
+
+                    b.HasIndex("CloudPrntTokenHash")
+                        .IsUnique()
+                        .HasFilter("\"CloudPrntTokenHash\" IS NOT NULL");
 
                     b.HasIndex("LastSeenAt");
 

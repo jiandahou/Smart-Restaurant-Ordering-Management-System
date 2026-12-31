@@ -175,7 +175,7 @@ function ServiceControls() {
         size="icon"
         className="relative"
         aria-label="Kitchen printer settings"
-        title={`Kitchen printer · ${printing.settings.mode === 'qz-tray' ? 'QZ Tray' : printing.settings.mode === 'print-bridge' ? 'Print Bridge' : printing.settings.mode}`}
+        title={`Kitchen printer · ${printing.settings.mode === 'qz-tray' ? 'QZ Tray' : printing.settings.mode === 'star-cloudprnt' ? 'Star CloudPRNT' : printing.settings.mode === 'print-bridge' ? 'Print Bridge' : printing.settings.mode}`}
         onClick={() => printing.setSettingsOpen(true)}
       >
         <Printer />

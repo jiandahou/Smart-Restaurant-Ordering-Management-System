@@ -404,3 +404,67 @@
 @media (max-width: 38rem) {
   .print-bridge-switches { grid-template-columns: minmax(0, 1fr); }
 }
+
+/* Star CloudPRNT panel accents */
+.cloudprnt-hero {
+  background: linear-gradient(135deg, color-mix(in srgb, var(--secondary) 92%, #ffffff), color-mix(in srgb, var(--pine) 6%, var(--card)));
+}
+.cloudprnt-guide-callout {
+  display: grid;
+  gap: .25rem;
+  padding: .6875rem .75rem;
+  border-radius: .625rem;
+  border: 1px solid var(--border);
+  background: var(--secondary);
+}
+.cloudprnt-url-card {
+  border-color: color-mix(in srgb, var(--pine) 42%, var(--border));
+  background: color-mix(in srgb, var(--secondary) 55%, var(--card));
+}
+.cloudprnt-badge.is-online {
+  border-color: color-mix(in srgb, #10b981 42%, transparent);
+  background: color-mix(in srgb, #10b981 12%, transparent);
+  color: #065f46;
+}
+.cloudprnt-badge.is-warning {
+  border-color: color-mix(in srgb, #d97706 48%, transparent);
+  background: color-mix(in srgb, #f59e0b 14%, transparent);
+  color: #92400e;
+}
+.cloudprnt-badge.is-error {
+  border-color: color-mix(in srgb, var(--destructive) 48%, transparent);
+  background: color-mix(in srgb, var(--destructive) 12%, transparent);
+  color: var(--destructive);
+}
+.cloudprnt-badge.is-offline,
+.cloudprnt-badge.is-awaiting {
+  border-color: var(--border);
+  color: var(--muted-foreground);
+}
+.print-bridge-dot.is-warning { background: #f59e0b; box-shadow: 0 0 0 3px color-mix(in srgb, #f59e0b 25%, transparent); }
+.print-bridge-dot.is-error { background: var(--destructive); box-shadow: 0 0 0 3px color-mix(in srgb, var(--destructive) 22%, transparent); }
+.print-bridge-dot.is-awaiting { background: color-mix(in srgb, var(--pine) 45%, transparent); }
+.cloudprnt-station-item.is-error {
+  border-color: color-mix(in srgb, var(--destructive) 48%, var(--border));
+  background: color-mix(in srgb, var(--destructive) 5%, var(--card));
+}
+.cloudprnt-hardware-alert {
+  display: flex;
+  align-items: flex-start;
+  gap: .45rem;
+  margin-top: .25rem;
+  padding: .45rem .6rem;
+  border-radius: .5rem;
+  font-size: .74rem;
+  line-height: 1.4;
+}
+.cloudprnt-hardware-alert.is-error {
+  border: 1px solid color-mix(in srgb, var(--destructive) 36%, transparent);
+  background: color-mix(in srgb, var(--destructive) 10%, transparent);
+  color: var(--destructive);
+}
+.cloudprnt-hardware-alert.is-warning {
+  border: 1px solid color-mix(in srgb, #d97706 42%, transparent);
+  background: color-mix(in srgb, #f59e0b 12%, transparent);
+  color: #92400e;
+}

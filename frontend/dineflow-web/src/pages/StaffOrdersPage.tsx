@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   AlertCircle, AlertTriangle, Banknote, Bluetooth, Cable, CheckCircle2, ChefHat, ChevronDown, ChevronLeft, ChevronRight,
-  CircleHelp, Copy, Download, Eye, ListChecks, Printer, RefreshCw, ReceiptText, RotateCcw,
+  CircleHelp, Cloud, Copy, Download, Eye, ListChecks, Printer, RefreshCw, ReceiptText, RotateCcw,
   Scissors, Server, Volume2, Monitor, Check, ShieldCheck, ShieldOff, Usb,
 } from 'lucide-react'
 import { toast } from 'sonner'
@@ -101,6 +101,7 @@ import {
 } from '@/lib/thermalPrinter'
 import { ClearPrintQueue, PaperChoice, TicketPreview } from '@/components/printing/PrinterSetup'
 import { PrintBridgePanel } from '@/components/printing/PrintBridgePanel'
+import { StarCloudPrntPanel } from '@/components/printing/StarCloudPrntPanel'
 import { PrintJobPreviewDialog } from '@/components/printing/PrintJobPreviewDialog'
 import '../styles/printer.css'
 import { PrinterReadinessPanel } from '@/components/printing/PrinterReadinessPanel'
@@ -117,6 +118,7 @@ type ConnectionTestStatus = 'untested' | 'testing' | 'succeeded' | 'failed'
 
 const printerModeLabels: Record<ThermalPrinterMode, string> = {
   browser: 'Browser',
+  'star-cloudprnt': 'Star CloudPRNT',
   'print-bridge': 'Print Bridge',
   'qz-tray': 'QZ Tray',
   'web-serial': 'Web Serial',
@@ -1211,7 +1213,10 @@ export function PrinterSettingsDialog({
                     </SelectTrigger>
                     <SelectContent position="popper">
                       {printerArea === 'kitchen' ? (
-                        <SelectItem value="print-bridge"><Server /> Print Bridge</SelectItem>
+                        <>
+                          <SelectItem value="star-cloudprnt"><Cloud /> Star CloudPRNT</SelectItem>
+                          <SelectItem value="print-bridge"><Server /> Print Bridge</SelectItem>
+                        </>
                       ) : null}
                       <SelectItem value="browser"><Monitor /> Browser print</SelectItem>
                       <SelectItem value="qz-tray"><Printer /> QZ Tray</SelectItem>
@@ -1237,7 +1242,12 @@ export function PrinterSettingsDialog({
                 </label>
               </div>
 
-              {settings.mode === 'print-bridge' ? (
+              {settings.mode === 'star-cloudprnt' ? (
+                <p className="text-xs leading-relaxed text-muted-foreground">
+                  Star CloudPRNT uses each station’s own paper width, cut, buzzer, and cash drawer settings below.
+                  The options above apply to Browser / QZ modes and serve as defaults when adding a new station.
+                </p>
+              ) : settings.mode === 'print-bridge' ? (
                 <p className="text-xs leading-relaxed text-muted-foreground">
                   Print Bridge uses each LAN station’s own paper width, cut, buzzer, and cash drawer settings below.
                   The options above apply to Browser / QZ modes and serve as defaults when adding a new station.
@@ -1257,6 +1267,17 @@ export function PrinterSettingsDialog({
             </div>
             <TicketPreview kitchen={printerArea === 'kitchen'} width={settings.paperWidth} cut={settings.cutPaper} />
           </div>
+
+          {settings.mode === 'star-cloudprnt' ? (
+            <StarCloudPrntPanel
+              key={activePrintRestaurantId ?? 'none'}
+              restaurantId={activePrintRestaurantId}
+              defaultStationKey={settings.cloudPrntDefaultStationKey}
+              onDefaultStationKeyChange={(stationKey) => onSettingsChange({ cloudPrntDefaultStationKey: stationKey })}
+              paperWidthMm={settings.paperWidth === '58mm' ? 58 : 80}
+              onJobsChanged={onRefreshPrintJobs}
+            />
+          ) : null}
 
           {settings.mode === 'print-bridge' ? (
             <PrintBridgePanel
@@ -1688,7 +1709,8 @@ export function PrinterSettingsDialog({
           ) : null}
 
           {printerArea === 'kitchen'
-          && (settings.mode === 'print-bridge'
+          && (settings.mode === 'star-cloudprnt'
+            || settings.mode === 'print-bridge'
             || settings.mode === 'qz-tray'
             || printJobs.jobs.length > 0
             || failedPrintJobCount > 0) ? (

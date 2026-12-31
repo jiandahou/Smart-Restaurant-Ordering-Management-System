@@ -68,7 +68,7 @@ public class PrintingController : PrintingControllerBase
                 item => item.RestaurantId == access.RestaurantId && item.StationKey == normalizedStationKey,
                 cancellationToken);
 
-        if (station?.Mode == "PrintBridge") return Conflict();
+        if (IsStationTargeted(station)) return Conflict();
         if (station is null)
         {
             station = new PrintStation
@@ -156,7 +156,7 @@ public class PrintingController : PrintingControllerBase
                 item => item.RestaurantId == access.RestaurantId && item.StationKey == stationKey,
                 cancellationToken);
 
-        if (station?.Mode == "PrintBridge") return Conflict();
+        if (IsStationTargeted(station)) return Conflict();
         if (station is null)
         {
             return NotFound(new
@@ -427,7 +427,7 @@ public class PrintingController : PrintingControllerBase
             CreatedAt = now,
             UpdatedAt = now
         };
-        if (station.Mode == "PrintBridge")
+        if (IsStationTargeted(station))
         {
             if (await _dbContext.PrintJobs.AnyAsync(j =>
                 j.OrderId == order.Id &&
@@ -544,7 +544,7 @@ public class PrintingController : PrintingControllerBase
         {
             var station = request.StationKey == null ? job.Station : await FindStation(job.RestaurantId, request.StationKey, ct);
             if (station == null) return NotFound(new { message = "Select an available station." });
-            if (station.Mode == "PrintBridge" && await Ticket(job.Order, station, job.TicketRevision, true, ct) == null)
+            if (IsStationTargeted(station) && await Ticket(job.Order, station, job.TicketRevision, true, ct) == null)
                 return Conflict(new { code = "no_matching_items" });
             reprint = new PrintJob
             {

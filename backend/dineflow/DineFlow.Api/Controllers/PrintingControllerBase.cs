@@ -114,6 +114,27 @@ public abstract class PrintingControllerBase(AppDbContext db, UserManager<Applic
         DateTime now) =>
         new()
         {
+            CloudPrntTokenPrefix = station.CloudPrntTokenPrefix,
+            CloudPrntTokenRotatedAt = station.CloudPrntTokenRotatedAt,
+            CloudPrntPrinterMac = station.CloudPrntPrinterMac,
+            CloudPrntLockMac = station.CloudPrntLockMac,
+            CloudPrntStatusCode = station.CloudPrntStatusCode,
+            CloudPrntRawStatus = station.CloudPrntRawStatus,
+            CloudPrntPaperLow = station.CloudPrntPaperLow,
+            CloudPrntPaperEmpty = station.CloudPrntPaperEmpty,
+            CloudPrntCoverOpen = station.CloudPrntCoverOpen,
+            CloudPrntCutterError = station.CloudPrntCutterError,
+            CloudPrntPaperJam = station.CloudPrntPaperJam,
+            CloudPrntPrintingInProgress = station.CloudPrntPrintingInProgress,
+            CloudPrntFirmwareVersion = station.CloudPrntFirmwareVersion,
+            CloudPrntModel = station.CloudPrntModel,
+            CloudPrntPollIntervalSeconds = station.CloudPrntPollIntervalSeconds,
+            CloudPrntLastPollAt = station.CloudPrntLastPollAt,
+            CloudPrntOnline = CloudOnline(station, now),
+            CloudPrntHealth = CloudHealth(station, now),
+            CloudPrntEndpointHint = station.CloudPrntTokenPrefix is { } prefix
+                ? $"/api/printing/star-cloudprnt/{prefix}••••••••" : null,
+            CloudPrntMediaTypes = JsonSerializer.Deserialize<string[]>(station.CloudPrntMediaTypesJson) ?? [],
             BridgeDeviceName = station.BridgeDevice?.Name,
             BridgeOnline = Online(station.BridgeDevice, now),
             RoutingCategoryIds = Categories(station),
@@ -192,8 +213,23 @@ public abstract class PrintingControllerBase(AppDbContext db, UserManager<Applic
         job.LeaseExpiresAt = null;
     }
 
+    private static bool CloudOnline(PrintStation s, DateTime now) =>
+        s.Mode == "StarCloudPrnt" && s.CloudPrntLastPollAt >= now.AddSeconds(-45);
+
+    private static string? CloudHealth(PrintStation s, DateTime now)
+    {
+        if (s.Mode != "StarCloudPrnt") return null;
+        if (s.CloudPrntLastPollAt == null) return "awaiting-setup";
+        if (!CloudOnline(s, now)) return "offline";
+        if (s.CloudPrntPaperEmpty || s.CloudPrntCoverOpen || s.CloudPrntCutterError || s.CloudPrntPaperJam ||
+            StarCloudPrntStatusParser.Code(s.CloudPrntStatusCode) is >= 400 and < 600) return "error";
+        return s.CloudPrntPaperLow || s.LastError != null ? "warning" : "online";
+    }
+
+    protected static bool IsStationTargeted(PrintStation? s) => s?.Mode is "PrintBridge" or "StarCloudPrnt";
+
     protected static string AutomaticDeduplicationKey(Guid orderId, int ticketRevision, PrintStation station) =>
-        $"auto:{orderId:N}:{ticketRevision}" + (station.Mode == "PrintBridge" ? $":station:{station.StationKey}" : "");
+        $"auto:{orderId:N}:{ticketRevision}" + (IsStationTargeted(station) ? $":station:{station.StationKey}" : "");
 
     protected static int CalculateRetryDelaySeconds(int attempts)
     {
@@ -223,10 +259,10 @@ public abstract class PrintingControllerBase(AppDbContext db, UserManager<Applic
     protected static void Target(PrintJob job, PrintStation station)
     {
         job.StationId = station.Id;
-        bool bridge = station.Mode == "PrintBridge";
-        job.TargetStationId = bridge ? station.Id : null;
-        job.TargetStationKey = bridge ? station.StationKey : null;
-        job.TargetStationRole = bridge ? station.StationRole : null;
+        bool targeted = IsStationTargeted(station);
+        job.TargetStationId = targeted ? station.Id : null;
+        job.TargetStationKey = targeted ? station.StationKey : null;
+        job.TargetStationRole = targeted ? station.StationRole : null;
     }
 
     private const string CheckPrinter = "Check the physical printer before reprinting. This ticket may already have printed.";
@@ -239,6 +275,18 @@ public abstract class PrintingControllerBase(AppDbContext db, UserManager<Applic
         job.LastError = NormalizeOptional(error, 2000) ?? job.LastStatusDetail;
         job.NextAttemptAt = null;
         ClearJobLease(job);
+    }
+
+    protected static void ExpireStaleCloudPrntTest(PrintStation station, DateTime now)
+    {
+        if (station.Mode == "StarCloudPrnt" && station.LastTestStatus == "Sending" &&
+            (station.PendingTestRequestedAt ?? station.UpdatedAt) <= now.Subtract(JobLeaseDuration))
+        {
+            station.LastTestStatus = "UnknownNeedsManualCheck";
+            station.LastTestError = "Test ticket confirmation timed out. Check the physical printer before sending another test.";
+            station.PendingTestId = null;
+            station.LastTestAt = station.UpdatedAt = now;
+        }
     }
 
     protected async Task Sweep(Guid restaurantId, DateTime now, CancellationToken ct)
@@ -282,7 +330,7 @@ public abstract class PrintingControllerBase(AppDbContext db, UserManager<Applic
 
     protected async Task Enqueue(PrintStation station, DateTime now, CancellationToken ct, bool baseline = false)
     {
-        bool bridge = station.Mode == "PrintBridge";
+        bool targeted = IsStationTargeted(station);
         // A retry can change both Trigger and TargetStationId. The original dedup key is immutable.
         var suffix = ":station:" + station.StationKey;
         var orders = _dbContext.Orders.AsNoTracking()
@@ -295,8 +343,8 @@ public abstract class PrintingControllerBase(AppDbContext db, UserManager<Applic
             .Where(order => !_dbContext.PrintJobs.Any(job =>
                 job.OrderId == order.Id && job.TicketRevision == order.TicketRevision &&
                 job.DeduplicationKey.StartsWith("auto:") &&
-                (bridge ? job.DeduplicationKey.EndsWith(suffix) : !job.DeduplicationKey.Contains(":station:"))));
-        if (bridge)
+                (targeted ? job.DeduplicationKey.EndsWith(suffix) : !job.DeduplicationKey.Contains(":station:"))));
+        if (targeted)
         {
             var categories = Categories(station);
             bool custom = station.StationRole is "kitchen" or "all";

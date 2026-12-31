@@ -4,6 +4,27 @@ namespace DineFlow.Api.Contracts.Printing;
 
 public sealed class PrintStationResponse
 {
+    public bool CloudPrntOnline { get; set; }
+    public string? CloudPrntHealth { get; set; }
+    public string? CloudPrntEndpointHint { get; set; }
+    public string[] CloudPrntMediaTypes { get; set; } = [];
+    public string? CloudPrntTokenPrefix { get; set; }
+    public DateTime? CloudPrntTokenRotatedAt { get; set; }
+    public string? CloudPrntPrinterMac { get; set; }
+    public bool CloudPrntLockMac { get; set; }
+    public string? CloudPrntStatusCode { get; set; }
+    public string? CloudPrntRawStatus { get; set; }
+    public bool CloudPrntPaperLow { get; set; }
+    public bool CloudPrntPaperEmpty { get; set; }
+    public bool CloudPrntCoverOpen { get; set; }
+    public bool CloudPrntCutterError { get; set; }
+    public bool CloudPrntPaperJam { get; set; }
+    public bool CloudPrntPrintingInProgress { get; set; }
+    public string? CloudPrntFirmwareVersion { get; set; }
+    public string? CloudPrntModel { get; set; }
+    public int? CloudPrntPollIntervalSeconds { get; set; }
+    public DateTime? CloudPrntLastPollAt { get; set; }
+
     public string Mode { get; set; } = "QzTray";
     public string StationRole { get; set; } = "kitchen";
     public string Transport { get; set; } = "Qz";

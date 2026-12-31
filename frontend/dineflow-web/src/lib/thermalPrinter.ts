@@ -16,6 +16,7 @@ export const QZ_TRAY_DOWNLOAD_URL = 'https://qz.io/download/'
 
 export type ThermalPrinterMode =
   | 'browser'
+  | 'star-cloudprnt'
   | 'print-bridge'
   | 'qz-tray'
   | 'web-serial'
@@ -80,6 +81,8 @@ export type ThermalPrinterSettings = {
   qzSerialPort: string
   /** Print Bridge mode: default LAN station key used for manual prints from order cards. */
   bridgeDefaultStationKey: string
+  /** Star CloudPRNT mode: default cloud printer station key used for manual prints from order cards. */
+  cloudPrntDefaultStationKey: string
   /** Last selected Web Bluetooth (BLE) printer name — used to silently reconnect
    * via navigator.bluetooth.getDevices() after a page reload. */
   bleDeviceName: string
@@ -181,6 +184,7 @@ export const defaultThermalPrinterSettings: ThermalPrinterSettings = {
   qzNetworkPort: 9100,
   qzSerialPort: '',
   bridgeDefaultStationKey: '',
+  cloudPrntDefaultStationKey: '',
   bleDeviceName: '',
   serialBaudRate: 9600,
   usbVendorId: '',
@@ -2847,7 +2851,7 @@ function normalizePrinterSettings(settings: ThermalPrinterSettings): ThermalPrin
   return {
     ...defaultThermalPrinterSettings,
     ...settings,
-    mode: ['browser', 'print-bridge', 'qz-tray', 'web-serial', 'web-usb', 'web-bluetooth'].includes(settings.mode)
+    mode: ['browser', 'star-cloudprnt', 'print-bridge', 'qz-tray', 'web-serial', 'web-usb', 'web-bluetooth'].includes(settings.mode)
       ? settings.mode
       : defaultThermalPrinterSettings.mode,
     paperWidth: settings.paperWidth === '58mm' ? '58mm' : '80mm',
@@ -2865,6 +2869,7 @@ function normalizePrinterSettings(settings: ThermalPrinterSettings): ThermalPrin
       : defaultThermalPrinterSettings.qzNetworkPort,
     qzSerialPort: typeof settings.qzSerialPort === 'string' ? settings.qzSerialPort.trim() : '',
     bridgeDefaultStationKey: typeof settings.bridgeDefaultStationKey === 'string' ? settings.bridgeDefaultStationKey.trim() : '',
+    cloudPrntDefaultStationKey: typeof settings.cloudPrntDefaultStationKey === 'string' ? settings.cloudPrntDefaultStationKey.trim() : '',
     bleDeviceName: typeof settings.bleDeviceName === 'string' ? settings.bleDeviceName.trim() : '',
     serialBaudRate: Number.isFinite(settings.serialBaudRate) && settings.serialBaudRate > 0
       ? Math.round(settings.serialBaudRate)

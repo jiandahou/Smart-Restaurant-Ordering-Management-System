@@ -12,8 +12,9 @@ export type PrintJobState =
   | 'Cancelled'
   | 'UnknownNeedsManualCheck'
 
-export type PrintStationMode = 'QzTray' | 'PrintBridge'
-export type PrintStationTransport = 'Qz' | 'Tcp9100' | 'SerialBluetooth' | 'Usb'
+export type PrintStationMode = 'QzTray' | 'PrintBridge' | 'StarCloudPrnt'
+export type PrintStationTransport = 'Qz' | 'Tcp9100' | 'SerialBluetooth' | 'Usb' | 'CloudPrnt'
+export type StarCloudPrntHealth = 'awaiting-setup' | 'online' | 'warning' | 'error' | 'offline'
 export type PrintStationRole = 'kitchen' | 'bar' | 'front-counter' | 'all' | string
 export type PrintJobResolutionAction = 'ConfirmPrinted' | 'Reprint' | 'Cancel'
 
@@ -52,6 +53,26 @@ export type PrintStation = {
   lastTestStatus?: string | null
   lastTestError?: string | null
   lastTestAt?: string | null
+  cloudPrntOnline?: boolean
+  cloudPrntHealth?: StarCloudPrntHealth | null
+  cloudPrntTokenPrefix?: string | null
+  cloudPrntTokenRotatedAt?: string | null
+  cloudPrntEndpointHint?: string | null
+  cloudPrntPrinterMac?: string | null
+  cloudPrntLockMac?: boolean
+  cloudPrntStatusCode?: string | null
+  cloudPrntRawStatus?: string | null
+  cloudPrntPaperLow?: boolean
+  cloudPrntPaperEmpty?: boolean
+  cloudPrntCoverOpen?: boolean
+  cloudPrntCutterError?: boolean
+  cloudPrntPaperJam?: boolean
+  cloudPrntPrintingInProgress?: boolean
+  cloudPrntFirmwareVersion?: string | null
+  cloudPrntModel?: string | null
+  cloudPrntPollIntervalSeconds?: number | null
+  cloudPrntMediaTypes?: string[]
+  cloudPrntLastPollAt?: string | null
 }
 
 export type PrintJob = {
@@ -174,6 +195,48 @@ export type UpsertBridgeStationRequest = {
 }
 
 export type SendBridgeTestTicketResult = {
+  testId: string
+  stationKey: string
+  requestedAt: string
+  station: PrintStation
+}
+
+export type StarCloudPrntOverview = {
+  stations: PrintStation[]
+  supportedMediaTypes: string[]
+}
+
+export type UpsertCloudPrntStationRequest = {
+  stationKey: string
+  restaurantId?: string
+  name: string
+  stationRole: PrintStationRole
+  autoPrintEnabled: boolean
+  paperWidthMm: 58 | 80
+  cutPaper: boolean
+  beepOnPrint: boolean
+  openCashDrawer: boolean
+  printerMac?: string | null
+  lockMac?: boolean
+  routingCategoryIds?: string[]
+  createOnly?: boolean
+}
+
+export type UpsertCloudPrntStationResult = {
+  station: PrintStation
+  serverUrl: string | null
+  endpointPath: string | null
+  tokenCreated: boolean
+}
+
+export type RotateCloudPrntTokenResult = {
+  station: PrintStation
+  serverUrl: string
+  endpointPath: string
+  rotatedAt: string
+}
+
+export type SendCloudPrntTestTicketResult = {
   testId: string
   stationKey: string
   requestedAt: string
@@ -319,6 +382,51 @@ export function deleteBridgeStation(stationKey: string, restaurantId?: string) {
 export function sendBridgeTestTicket(stationKey: string, restaurantId?: string) {
   return request<SendBridgeTestTicketResult>(
     `/api/printing/bridge/stations/${encodeURIComponent(stationKey)}/test`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ restaurantId }),
+    },
+  )
+}
+
+export function getCloudPrntOverview(restaurantId?: string) {
+  const query = restaurantId ? `?restaurantId=${encodeURIComponent(restaurantId)}` : ''
+  return request<StarCloudPrntOverview>(`/api/printing/cloudprnt/overview${query}`)
+}
+
+export function upsertCloudPrntStation(stationKey: string, payload: UpsertCloudPrntStationRequest) {
+  return request<UpsertCloudPrntStationResult>(
+    `/api/printing/cloudprnt/stations/${encodeURIComponent(stationKey)}`,
+    {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    },
+  )
+}
+
+export function rotateCloudPrntToken(stationKey: string, restaurantId?: string) {
+  return request<RotateCloudPrntTokenResult>(
+    `/api/printing/cloudprnt/stations/${encodeURIComponent(stationKey)}/rotate-token`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ restaurantId }),
+    },
+  )
+}
+
+export function deleteCloudPrntStation(stationKey: string, restaurantId?: string) {
+  const query = restaurantId ? `?restaurantId=${encodeURIComponent(restaurantId)}` : ''
+  return request<void>(`/api/printing/cloudprnt/stations/${encodeURIComponent(stationKey)}${query}`, {
+    method: 'DELETE',
+  })
+}
+
+export function sendCloudPrntTestTicket(stationKey: string, restaurantId?: string) {
+  return request<SendCloudPrntTestTicketResult>(
+    `/api/printing/cloudprnt/stations/${encodeURIComponent(stationKey)}/test`,
     {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
