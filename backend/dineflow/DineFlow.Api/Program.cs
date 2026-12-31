@@ -1,3 +1,5 @@
+using DineFlow.Api.Services.Printing;
+using DineFlow.Infrastructure.Printing;
 using System.Text;
 using System.Security.Claims;
 using Amazon;
@@ -77,6 +79,8 @@ if (builder.Environment.IsProduction())
 }
 
 builder.Services.AddControllers();
+builder.Services.AddSingleton<IEscPosRasterRenderer, EscPosRasterRenderer>();
+builder.Services.AddScoped<PrintBridgeAuthService>();
 builder.Services.AddProblemDetails();
 builder.Services.AddExceptionHandler<GlobalExceptionHandler>();
 builder.Services.AddHttpContextAccessor();

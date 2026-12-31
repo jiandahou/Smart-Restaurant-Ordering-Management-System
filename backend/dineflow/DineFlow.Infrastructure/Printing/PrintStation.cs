@@ -2,6 +2,25 @@ namespace DineFlow.Infrastructure.Printing;
 
 public class PrintStation
 {
+    public string Mode { get; set; } = "QzTray";
+    public string StationRole { get; set; } = "kitchen";
+    public string Transport { get; set; } = "Qz";
+    public string? PrinterHost { get; set; }
+    public int? PrinterPort { get; set; }
+    public int PaperWidthMm { get; set; } = 80;
+    public bool CutPaper { get; set; } = true;
+    public bool BeepOnPrint { get; set; } = false;
+    public bool OpenCashDrawer { get; set; } = false;
+    public Guid? BridgeDeviceId { get; set; }
+    public string RoutingCategoryIdsJson { get; set; } = "[]";
+    public Guid? PendingTestId { get; set; }
+    public DateTime? PendingTestRequestedAt { get; set; }
+    public string? PendingTestRequestedByUserId { get; set; }
+    public string? LastTestStatus { get; set; }
+    public string? LastTestError { get; set; }
+    public DateTime? LastTestAt { get; set; }
+    public PrintBridgeDevice? BridgeDevice { get; set; }
+
     public Guid Id { get; set; } = Guid.NewGuid();
 
     public Guid RestaurantId { get; set; }

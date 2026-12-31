@@ -20,12 +20,16 @@ import {
 } from '@/api/auth'
 import {
   claimPrintJobs,
+  getPrintBridgeOverview,
   getPrintJobs,
   requestOrderReprint,
+  resolvePrintJob,
   retryPrintJob,
+  sendBridgeTestTicket,
   updatePrintJobStatus,
   upsertPrintStation,
   type PrintJobList,
+  type PrintJobResolutionAction,
 } from '@/api/printing'
 import { useAuth } from '@/auth/AuthContext'
 import { markOrderPrinted, setAutoPrintEnabled } from '@/lib/autoPrintLedger'
@@ -86,6 +90,7 @@ const staffRoles = new Set(['PlatformOwner', 'RestaurantOwner', 'Admin', 'Staff'
 
 export const printerModeLabels: Record<ThermalPrinterMode, string> = {
   browser: 'Browser',
+  'print-bridge': 'Print Bridge',
   'qz-tray': 'QZ Tray',
   'web-serial': 'Web Serial',
   'web-usb': 'WebUSB',
@@ -254,7 +259,8 @@ type RestaurantPrintingContextValue = {
   autoAcceptUpdating: boolean
   setAutoAcceptOrders: (enabled: boolean) => Promise<void>
   refreshPrintJobs: (showError?: boolean) => Promise<void>
-  retryQueuedPrint: (jobId: string) => Promise<void>
+  retryQueuedPrint: (jobId: string, options?: { confirmManualReprint?: boolean; stationKey?: string }) => Promise<void>
+  resolveQueuedPrint: (jobId: string, action: PrintJobResolutionAction, options?: { note?: string; stationKey?: string }) => Promise<void>
   printOrder: (order: AdminOrder) => Promise<GlobalPrintResult>
   printFrontCounterReceipt: (receipt: ReceiptDocument) => Promise<GlobalPrintResult>
   printTestTicket: (target: 'kitchen' | 'front-counter', restaurantName: string) => Promise<void>
@@ -314,6 +320,7 @@ export function RestaurantPrintingProvider({ children }: { children: ReactNode }
     pendingCount: 0,
     failedCount: 0,
     deadLetterCount: 0,
+    unknownNeedsManualCheckCount: 0,
   })
   const [printJobsLoading, setPrintJobsLoading] = useState(false)
   const [printStationLeaseHeld, setPrintStationLeaseHeld] = useState(false)
@@ -328,6 +335,7 @@ export function RestaurantPrintingProvider({ children }: { children: ReactNode }
   const dispatchChainRef = useRef<Promise<void>>(Promise.resolve())
   const frontCounterDispatchChainRef = useRef<Promise<void>>(Promise.resolve())
   const sweepRunningRef = useRef(false)
+  const manualPrintInFlightRef = useRef(new Set<string>())
   const notifiedOrderIdsRef = useRef(new Set<string>())
   const runSweepRef = useRef<(force?: boolean) => Promise<void>>(() => Promise.resolve())
 
@@ -860,6 +868,16 @@ export function RestaurantPrintingProvider({ children }: { children: ReactNode }
 
   useEffect(() => {
     if (!canUseRestaurantPrinting || !activeRestaurantId) return
+    if (settings.mode === 'print-bridge') {
+      const initialTimer = window.setTimeout(() => void refreshPrintJobs(), 0)
+      const interval = window.setInterval(() => {
+        if (document.visibilityState === 'visible') void refreshPrintJobs()
+      }, 10_000)
+      return () => {
+        window.clearTimeout(initialTimer)
+        window.clearInterval(interval)
+      }
+    }
     const identity = stationIdentityRef.current
     void (async () => {
       const runtime = await getQzRuntimeInfo().catch(() => ({ connected: false, version: null }))
@@ -1055,9 +1073,16 @@ export function RestaurantPrintingProvider({ children }: { children: ReactNode }
     }
   }, [activeRestaurantId, canUseRestaurantPrinting, isPlatformOwner, user])
 
-  const retryQueuedPrint = useCallback(async (jobId: string) => {
+  const retryQueuedPrint = useCallback(async (
+    jobId: string,
+    options?: { confirmManualReprint?: boolean; stationKey?: string },
+  ) => {
     try {
-      await retryPrintJob(jobId, 'Retried by staff from the print task centre.')
+      await retryPrintJob(jobId, {
+        reason: 'Retried by staff from the print task centre.',
+        confirmManualReprint: options?.confirmManualReprint,
+        stationKey: options?.stationKey,
+      })
       toast.success('Print job queued again')
       await refreshPrintJobs()
       await runPrintSweep(true)
@@ -1068,9 +1093,81 @@ export function RestaurantPrintingProvider({ children }: { children: ReactNode }
     }
   }, [refreshPrintJobs, runPrintSweep])
 
+  const resolveQueuedPrint = useCallback(async (
+    jobId: string,
+    action: PrintJobResolutionAction,
+    options?: { note?: string; stationKey?: string },
+  ) => {
+    try {
+      await resolvePrintJob(jobId, {
+        action,
+        note: options?.note,
+        stationKey: options?.stationKey,
+      })
+      toast.success(
+        action === 'ConfirmPrinted'
+          ? 'Marked as printed'
+          : action === 'Reprint'
+            ? 'Reprint job queued'
+            : 'Print job cancelled',
+      )
+      await refreshPrintJobs()
+      await runPrintSweep(true)
+    } catch (error) {
+      toast.error('Could not resolve print job', {
+        description: error instanceof Error ? error.message : 'The request failed.',
+      })
+    }
+  }, [refreshPrintJobs, runPrintSweep])
+
   const printOrder = useCallback(async (order: AdminOrder): Promise<GlobalPrintResult> => {
     const currentSettings = settingsRef.current
     if (currentSettings.mode === 'browser') return 'browser'
+
+    if (currentSettings.mode === 'print-bridge') {
+      if (!activeRestaurantId) {
+        toast.error('Choose a restaurant before sending to Print Bridge')
+        return 'failed'
+      }
+      if (manualPrintInFlightRef.current.has(order.id)) {
+        return 'queued'
+      }
+      manualPrintInFlightRef.current.add(order.id)
+      setPrintingOrderId(order.id)
+      try {
+        let stationKey = currentSettings.bridgeDefaultStationKey.trim()
+        if (!stationKey) {
+          const overview = await getPrintBridgeOverview(activeRestaurantId)
+          const bridgeStations = overview.stations.filter((item) => item.mode === 'PrintBridge')
+          const candidate = bridgeStations.find((item) => item.stationRole === 'kitchen' && item.bridgeOnline)
+            ?? bridgeStations.find((item) => item.bridgeOnline)
+            ?? bridgeStations[0]
+          stationKey = candidate?.stationKey ?? ''
+        }
+        if (!stationKey) {
+          toast.error('No Print Bridge station configured', {
+            description: 'Open Printer settings → Print Bridge to add a LAN station first.',
+          })
+          return 'failed'
+        }
+        await requestOrderReprint(order.id, {
+          stationKey,
+          restaurantId: activeRestaurantId,
+          reason: 'Manual print requested from the staff order card.',
+        })
+        toast.success('Sent to Print Bridge queue', { description: order.orderNumber })
+        await refreshPrintJobs()
+        return 'queued'
+      } catch (error) {
+        toast.error('Could not queue ticket for Print Bridge', {
+          description: error instanceof Error ? error.message : 'The request failed.',
+        })
+        return 'failed'
+      } finally {
+        manualPrintInFlightRef.current.delete(order.id)
+        setPrintingOrderId((current) => (current === order.id ? null : current))
+      }
+    }
 
     if (currentSettings.mode !== 'qz-tray' || !activeRestaurantId) {
       return await dispatchOrderTicket(order) ? 'sent' : 'failed'
@@ -1114,7 +1211,9 @@ export function RestaurantPrintingProvider({ children }: { children: ReactNode }
     const operation = frontCounterDispatchChainRef.current
       .catch(() => undefined)
       .then(async () => {
-        if (currentSettings.mode === 'qz-tray') {
+        if (currentSettings.mode === 'print-bridge') {
+          throw new Error('Customer receipt printing via Print Bridge is not enabled yet. Use Browser or QZ Tray for Front Counter receipts.')
+        } else if (currentSettings.mode === 'qz-tray') {
           await printThermalDocumentWithQzTray(job, currentSettings)
         } else if (currentSettings.mode === 'web-serial') {
           await printThermalDocumentWithWebSerial(job, currentSettings)
@@ -1182,7 +1281,22 @@ export function RestaurantPrintingProvider({ children }: { children: ReactNode }
             { quantity: 1, name: '0123456789 !@#$%', optionGroups: [] },
           ],
         }
-        if (currentSettings.mode === 'qz-tray') {
+        if (currentSettings.mode === 'print-bridge') {
+          if (!activeRestaurantId) {
+            throw new Error('Select a restaurant before sending a Print Bridge test ticket.')
+          }
+          let stationKey = currentSettings.bridgeDefaultStationKey.trim()
+          if (!stationKey) {
+            const overview = await getPrintBridgeOverview(activeRestaurantId)
+            const candidate = overview.stations.find((item) => item.mode === 'PrintBridge' && item.bridgeOnline)
+              ?? overview.stations.find((item) => item.mode === 'PrintBridge')
+            stationKey = candidate?.stationKey ?? ''
+          }
+          if (!stationKey) {
+            throw new Error('Add a Print Bridge LAN station first.')
+          }
+          await sendBridgeTestTicket(stationKey, activeRestaurantId)
+        } else if (currentSettings.mode === 'qz-tray') {
           await printThermalDocumentWithQzTray({ kind: 'kitchen', ticket }, currentSettings)
         } else if (currentSettings.mode === 'web-serial') {
           await printThermalDocumentWithWebSerial({ kind: 'kitchen', ticket }, currentSettings)
@@ -1203,7 +1317,7 @@ export function RestaurantPrintingProvider({ children }: { children: ReactNode }
         description: error instanceof Error ? error.message : 'The print request failed.',
       })
     }
-  }, [])
+  }, [activeRestaurantId])
 
   const value = useMemo<RestaurantPrintingContextValue>(() => ({
     settings,
@@ -1238,6 +1352,7 @@ export function RestaurantPrintingProvider({ children }: { children: ReactNode }
     setAutoAcceptOrders,
     refreshPrintJobs,
     retryQueuedPrint,
+    resolveQueuedPrint,
     printOrder,
     printFrontCounterReceipt,
     printTestTicket,
@@ -1272,6 +1387,7 @@ export function RestaurantPrintingProvider({ children }: { children: ReactNode }
     printingOrderId,
     refreshPrintJobs,
     retryQueuedPrint,
+    resolveQueuedPrint,
     setPlatformRestaurantId,
     setAutoAcceptOrders,
     settings,

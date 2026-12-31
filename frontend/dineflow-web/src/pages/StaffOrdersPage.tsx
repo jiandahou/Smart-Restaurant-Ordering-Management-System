@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
-  AlertCircle, Banknote, Bluetooth, Cable, CheckCircle2, ChefHat, ChevronDown, ChevronLeft, ChevronRight,
-  CircleHelp, Copy, Download, ListChecks, Printer, RefreshCw, ReceiptText, RotateCcw,
-  Scissors, Volume2, Monitor, Check, ShieldCheck, ShieldOff, Usb,
+  AlertCircle, AlertTriangle, Banknote, Bluetooth, Cable, CheckCircle2, ChefHat, ChevronDown, ChevronLeft, ChevronRight,
+  CircleHelp, Copy, Download, Eye, ListChecks, Printer, RefreshCw, ReceiptText, RotateCcw,
+  Scissors, Server, Volume2, Monitor, Check, ShieldCheck, ShieldOff, Usb,
 } from 'lucide-react'
 import { toast } from 'sonner'
 import {
@@ -13,7 +13,7 @@ import {
   type AdminOrder,
   type Restaurant,
 } from '@/api/auth'
-import type { PrintJob, PrintJobList } from '@/api/printing'
+import type { PrintJob, PrintJobList, PrintJobResolutionAction } from '@/api/printing'
 import { useAuth } from '@/auth/AuthContext'
 import { OrderTransitionReasonField } from '@/components/orders/OrderTransitionReasonField'
 import { RefundRequestReviewDialog } from '@/components/orders/RefundRequestReviewDialog'
@@ -21,6 +21,16 @@ import { useRefundRequestReview } from '@/components/orders/useRefundRequestRevi
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog'
 import {
   Dialog,
   DialogContent,
@@ -90,6 +100,8 @@ import {
   type ThermalPrinterSettings,
 } from '@/lib/thermalPrinter'
 import { ClearPrintQueue, PaperChoice, TicketPreview } from '@/components/printing/PrinterSetup'
+import { PrintBridgePanel } from '@/components/printing/PrintBridgePanel'
+import { PrintJobPreviewDialog } from '@/components/printing/PrintJobPreviewDialog'
 import '../styles/printer.css'
 import { PrinterReadinessPanel } from '@/components/printing/PrinterReadinessPanel'
 import type { PrinterReadiness } from '@/lib/thermalPrinter'
@@ -105,6 +117,7 @@ type ConnectionTestStatus = 'untested' | 'testing' | 'succeeded' | 'failed'
 
 const printerModeLabels: Record<ThermalPrinterMode, string> = {
   browser: 'Browser',
+  'print-bridge': 'Print Bridge',
   'qz-tray': 'QZ Tray',
   'web-serial': 'Web Serial',
   'web-usb': 'WebUSB',
@@ -135,7 +148,8 @@ export function StaffOrdersPage() {
   const assigned = restaurants.find((item) => item.id === activeRestaurantId)
   const selected = restaurants.find((item) => item.id === restaurant)
   const mismatched = platform && activeRestaurantId && restaurant !== 'all' && activeRestaurantId !== restaurant
-  const failedJobs = printJobs.failedCount + printJobs.deadLetterCount
+  const unknownJobs = printJobs.unknownNeedsManualCheckCount ?? 0
+  const failedJobs = printJobs.failedCount + printJobs.deadLetterCount + unknownJobs
   const orders = result?.page.items ?? []
   const activeStage = lane ?? stages.find((stage) => lanes[stage].length) ?? 'new'
   const pending = decision && updating.has(decision.order.id)
@@ -292,7 +306,11 @@ export function StaffOrdersPage() {
       {failedJobs > 0 && (
         <div className="service-notice" role="alert">
           <AlertCircle />
-          <span>{failedJobs} print {failedJobs === 1 ? 'job needs' : 'jobs need'} attention.</span>
+          <span>
+            {unknownJobs > 0
+              ? `${failedJobs} print ${failedJobs === 1 ? 'job needs' : 'jobs need'} attention (${unknownJobs} awaiting manual check before reprinting).`
+              : `${failedJobs} print ${failedJobs === 1 ? 'job needs' : 'jobs need'} attention.`}
+          </span>
           <Button variant="outline" onClick={printing.openPrintTasks}>Open print tasks</Button>
         </div>
       )}
@@ -464,6 +482,7 @@ export function PrinterSettingsDialog({
   onFrontCounterSettingsChange,
   onRefreshPrintJobs,
   onRetryPrintJob,
+  onResolvePrintJob,
   onPrintTestTicket,
   printerReadiness,
   lastSuccessfulPrintAt,
@@ -486,6 +505,7 @@ export function PrinterSettingsDialog({
   onFrontCounterSettingsChange: (updates: Partial<ThermalPrinterSettings>) => void
   onRefreshPrintJobs: () => void
   onRetryPrintJob: (jobId: string) => void
+  onResolvePrintJob?: (jobId: string, action: PrintJobResolutionAction, options?: { note?: string; stationKey?: string }) => void
   onPrintTestTicket: (target: 'kitchen' | 'front-counter') => void
   printerReadiness: PrinterReadiness | null
   lastSuccessfulPrintAt: number | null
@@ -497,20 +517,30 @@ export function PrinterSettingsDialog({
 }) {
   const [printerArea, setPrinterArea] = useState<'kitchen' | 'front-counter'>('kitchen')
   const printTasksRef = useRef<HTMLDetailsElement>(null)
-  const failedPrintJobCount = printJobs.failedCount + printJobs.deadLetterCount
+  const unknownPrintJobCount = printJobs.unknownNeedsManualCheckCount ?? 0
+  const failedPrintJobCount = printJobs.failedCount + printJobs.deadLetterCount + unknownPrintJobCount
   // Open by default when something has failed. A disclosure is right for a list nobody needs; it is
   // the wrong shape for the one thing an alert just sent someone to deal with.
   const [printTasksOpen, setPrintTasksOpen] = useState(failedPrintJobCount > 0)
+  const [previewJob, setPreviewJob] = useState<PrintJob | null>(null)
+  const [pendingResolution, setPendingResolution] = useState<{
+    job: PrintJob
+    action: 'Reprint' | 'Cancel'
+  } | null>(null)
 
-  // What needs answering first. The list came back newest-updated first, which buries a failure
-  // under every ticket that printed fine since.
+  // What needs answering first. Unknown delivery sits above failures because someone must check
+  // the physical printer before deciding whether to reprint; failures sit above completed tickets.
   const orderedPrintJobs = useMemo(() => {
-    const needsAttention = (job: PrintJob) => job.state === 'Failed' || job.state === 'DeadLetter'
+    const rank = (job: PrintJob) =>
+      job.state === 'UnknownNeedsManualCheck'
+        ? 0
+        : job.state === 'Failed' || job.state === 'DeadLetter'
+          ? 1
+          : 2
 
     return [...printJobs.jobs].sort((first, second) => {
-      if (needsAttention(first) !== needsAttention(second)) {
-        return needsAttention(first) ? -1 : 1
-      }
+      const diff = rank(first) - rank(second)
+      if (diff !== 0) return diff
       return second.updatedAt.localeCompare(first.updatedAt)
     })
   }, [printJobs.jobs])
@@ -1180,6 +1210,9 @@ export function PrinterSettingsDialog({
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent position="popper">
+                      {printerArea === 'kitchen' ? (
+                        <SelectItem value="print-bridge"><Server /> Print Bridge</SelectItem>
+                      ) : null}
                       <SelectItem value="browser"><Monitor /> Browser print</SelectItem>
                       <SelectItem value="qz-tray"><Printer /> QZ Tray</SelectItem>
                       <SelectItem value="web-serial"><Cable /> Web Serial</SelectItem>
@@ -1204,6 +1237,13 @@ export function PrinterSettingsDialog({
                 </label>
               </div>
 
+              {settings.mode === 'print-bridge' ? (
+                <p className="text-xs leading-relaxed text-muted-foreground">
+                  Print Bridge uses each LAN station’s own paper width, cut, buzzer, and cash drawer settings below.
+                  The options above apply to Browser / QZ modes and serve as defaults when adding a new station.
+                </p>
+              ) : null}
+
               {settings.mode === 'browser' && (
                 <div className="printer-browser-info">
                   <p>Your system print dialog will open for each {printerArea === 'kitchen' ? 'ticket' : 'receipt'}. For silent printing, choose a direct connection.</p>
@@ -1217,6 +1257,16 @@ export function PrinterSettingsDialog({
             </div>
             <TicketPreview kitchen={printerArea === 'kitchen'} width={settings.paperWidth} cut={settings.cutPaper} />
           </div>
+
+          {settings.mode === 'print-bridge' ? (
+            <PrintBridgePanel
+              restaurantId={activePrintRestaurantId}
+              defaultStationKey={settings.bridgeDefaultStationKey}
+              onDefaultStationKeyChange={(stationKey) => onSettingsChange({ bridgeDefaultStationKey: stationKey })}
+              paperWidthMm={settings.paperWidth === '58mm' ? 58 : 80}
+              onJobsChanged={onRefreshPrintJobs}
+            />
+          ) : null}
 
           {settings.mode === 'qz-tray' ? (
             <section className="staff-printer-route-card">
@@ -1578,89 +1628,6 @@ export function PrinterSettingsDialog({
                 </div>
               ) : null}
 
-              {printerArea === 'kitchen' ? (
-                <div className="relative">
-                  <details
-                    ref={printTasksRef}
-                    open={printTasksOpen}
-                    onToggle={(event) => setPrintTasksOpen(event.currentTarget.open)}
-                    className="group"
-                  >
-                    <summary className="flex cursor-pointer min-h-8 list-none items-center justify-between gap-3 pr-11 text-sm font-semibold">
-                      <span className="flex flex-wrap items-center gap-2">
-                        <ListChecks size={14} />
-                        Print tasks
-                        {printJobs.pendingCount > 0 ? (
-                          <Badge variant="secondary">{printJobs.pendingCount} waiting</Badge>
-                        ) : null}
-                        {printJobs.failedCount + printJobs.deadLetterCount > 0 ? (
-                          <Badge variant="destructive">
-                            {printJobs.failedCount + printJobs.deadLetterCount} failed
-                          </Badge>
-                        ) : null}
-                      </span>
-                      <ChevronDown className="size-4 transition-transform group-open:rotate-180" />
-                    </summary>
-                    <div className="mt-2 max-h-52 space-y-1.5 overflow-y-auto">
-                      {printJobs.jobs.length === 0 ? (
-                        <p className="text-[0.7rem] text-muted-foreground">No print jobs recorded for this restaurant.</p>
-                      ) : orderedPrintJobs.map((job) => (
-                        <div
-                          key={job.id}
-                          className="flex items-start justify-between gap-2 rounded-md border border-border/70 px-2 py-1.5"
-                        >
-                          <div className="min-w-0">
-                            <div className="flex flex-wrap items-center gap-1.5 text-xs">
-                              <strong>{job.order.orderNumber}</strong>
-                              <Badge
-                                variant={
-                                  job.state === 'Completed'
-                                    ? 'secondary'
-                                    : job.state === 'Failed' || job.state === 'DeadLetter'
-                                      ? 'destructive'
-                                      : 'outline'
-                                }
-                              >
-                                {job.state}
-                              </Badge>
-                              <span className="text-muted-foreground">attempt {job.attempts}</span>
-                            </div>
-                            {job.lastError || job.lastStatusDetail ? (
-                              <p className="mt-0.5 wrap-anywhere text-xs text-muted-foreground" title={job.lastError ?? job.lastStatusDetail ?? undefined}>
-                                {job.lastError ?? job.lastStatusDetail}
-                              </p>
-                            ) : null}
-                            {/* Which machine, and when. "A ticket failed" is not an errand until
-                                somebody knows where to walk and whether it is still relevant. */}
-                            <p className="mt-0.5 text-xs text-muted-foreground">
-                              {job.printerName || job.stationName || 'No printer claimed it'}
-                              {' · '}
-                              {formatDateTime(job.updatedAt)}
-                            </p>
-                          </div>
-                          {job.state === 'Failed' || job.state === 'DeadLetter' ? (
-                            <Button type="button" variant="outline" size="sm" onClick={() => onRetryPrintJob(job.id)}>
-                              Retry
-                            </Button>
-                          ) : null}
-                        </div>
-                      ))}
-                    </div>
-                  </details>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon"
-                    className="absolute top-3 right-3"
-                    aria-label="Refresh print tasks"
-                    onClick={onRefreshPrintJobs}
-                    disabled={printJobsLoading}
-                  >
-                    <RefreshCw className={cn(printJobsLoading && 'animate-spin')} />
-                  </Button>
-                </div>
-              ) : null}
-
               <div className="flex flex-wrap items-center gap-2 border-t border-border pt-2">
                 <Button
                   type="button"
@@ -1717,6 +1684,200 @@ export function PrinterSettingsDialog({
                 </p>
                 </div>
               </details>
+            </section>
+          ) : null}
+
+          {printerArea === 'kitchen'
+          && (settings.mode === 'print-bridge'
+            || settings.mode === 'qz-tray'
+            || printJobs.jobs.length > 0
+            || failedPrintJobCount > 0) ? (
+            <section className="staff-printer-route-card">
+              <div className="relative">
+                <details
+                  ref={printTasksRef}
+                  open={printTasksOpen}
+                  onToggle={(event) => setPrintTasksOpen(event.currentTarget.open)}
+                  className="group"
+                >
+                  <summary className="flex cursor-pointer min-h-8 list-none items-center justify-between gap-3 pr-11 text-sm font-semibold">
+                    <span className="flex flex-wrap items-center gap-2">
+                      <ListChecks size={14} />
+                      Print tasks
+                      {unknownPrintJobCount > 0 ? (
+                        <Badge variant="outline" className="print-job-unknown-badge">
+                          <AlertTriangle size={12} />
+                          {unknownPrintJobCount} check
+                        </Badge>
+                      ) : null}
+                      {printJobs.pendingCount > 0 ? (
+                        <Badge variant="secondary">{printJobs.pendingCount} waiting</Badge>
+                      ) : null}
+                      {printJobs.failedCount + printJobs.deadLetterCount > 0 ? (
+                        <Badge variant="destructive">
+                          {printJobs.failedCount + printJobs.deadLetterCount} failed
+                        </Badge>
+                      ) : null}
+                    </span>
+                    <ChevronDown className="size-4 transition-transform group-open:rotate-180" />
+                  </summary>
+                  <div className="mt-2 max-h-72 space-y-2 overflow-y-auto">
+                    {printJobs.jobs.length === 0 ? (
+                      <p className="text-[0.75rem] text-muted-foreground">No print jobs recorded for this restaurant.</p>
+                    ) : orderedPrintJobs.map((job) => {
+                      const isUnknown = job.state === 'UnknownNeedsManualCheck'
+                      const isFailed = job.state === 'Failed' || job.state === 'DeadLetter'
+                      return (
+                        <div
+                          key={job.id}
+                          className={cn(
+                            'flex flex-col gap-2 rounded-md border border-border/70 px-2.5 py-2 sm:flex-row sm:items-start sm:justify-between',
+                            isUnknown && 'print-job-row-unknown',
+                          )}
+                        >
+                          <div className="min-w-0">
+                            <div className="flex flex-wrap items-center gap-1.5 text-xs">
+                              <strong>{job.order.orderNumber}</strong>
+                              <Badge
+                                variant={
+                                  job.state === 'Completed'
+                                    ? 'secondary'
+                                    : isFailed
+                                      ? 'destructive'
+                                      : 'outline'
+                                }
+                                className={cn(isUnknown && 'print-job-unknown-badge')}
+                              >
+                                {isUnknown ? 'Needs manual check' : job.state}
+                              </Badge>
+                              {job.targetStationRole ? (
+                                <Badge variant="outline">{job.targetStationRole}</Badge>
+                              ) : null}
+                              <span className="text-muted-foreground">attempt {job.attempts}</span>
+                            </div>
+                            {isUnknown ? (
+                              <p className="mt-1 text-xs font-medium text-foreground">
+                                Delivery status unknown — check the physical printer before reprinting to avoid duplicate food.
+                              </p>
+                            ) : null}
+                            {job.lastError || job.lastStatusDetail ? (
+                              <p className="mt-0.5 wrap-anywhere text-xs text-muted-foreground" title={job.lastError ?? job.lastStatusDetail ?? undefined}>
+                                {job.lastError ?? job.lastStatusDetail}
+                              </p>
+                            ) : null}
+                            {/* Which machine, and when. "A ticket failed" is not an errand until
+                                somebody knows where to walk and whether it is still relevant. */}
+                            <p className="mt-0.5 text-xs text-muted-foreground">
+                              {job.printerName || job.stationName || 'No printer claimed it'}
+                              {' · '}
+                              {formatDateTime(job.updatedAt)}
+                            </p>
+                          </div>
+                          <div className="flex shrink-0 flex-wrap items-center gap-1.5">
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="icon-sm"
+                              aria-label={`Preview ticket ${job.order.orderNumber}${job.stationName ? ` for ${job.stationName}` : ''}`}
+                              title="Current rendered preview"
+                              onClick={() => setPreviewJob(job)}
+                            >
+                              <Eye size={14} />
+                            </Button>
+                            {isUnknown && onResolvePrintJob ? (
+                              <>
+                                <Button
+                                  type="button"
+                                  variant="secondary"
+                                  size="sm"
+                                  aria-label={`Mark ${job.order.orderNumber}${job.stationName ? ` (${job.stationName})` : ''} as already printed`}
+                                  onClick={() => onResolvePrintJob(job.id, 'ConfirmPrinted', { note: 'Staff confirmed ticket printed.' })}
+                                >
+                                  Already printed
+                                </Button>
+                                <Button
+                                  type="button"
+                                  variant="outline"
+                                  size="sm"
+                                  aria-label={`Reprint ${job.order.orderNumber}${job.stationName ? ` (${job.stationName})` : ''}`}
+                                  onClick={() => setPendingResolution({ job, action: 'Reprint' })}
+                                >
+                                  Reprint now
+                                </Button>
+                                <Button
+                                  type="button"
+                                  variant="ghost"
+                                  size="sm"
+                                  aria-label={`Cancel ${job.order.orderNumber}${job.stationName ? ` (${job.stationName})` : ''}`}
+                                  onClick={() => setPendingResolution({ job, action: 'Cancel' })}
+                                >
+                                  Cancel
+                                </Button>
+                              </>
+                            ) : null}
+                            {isFailed ? (
+                              <Button type="button" variant="outline" size="sm" onClick={() => onRetryPrintJob(job.id)}>
+                                Retry
+                              </Button>
+                            ) : null}
+                          </div>
+                        </div>
+                      )
+                    })}
+                  </div>
+                </details>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  className="absolute top-3 right-3"
+                  aria-label="Refresh print tasks"
+                  onClick={onRefreshPrintJobs}
+                  disabled={printJobsLoading}
+                >
+                  <RefreshCw className={cn(printJobsLoading && 'animate-spin')} />
+                </Button>
+              </div>
+              <PrintJobPreviewDialog
+                job={previewJob}
+                onOpenChange={(isOpen) => { if (!isOpen) setPreviewJob(null) }}
+              />
+              <AlertDialog
+                open={Boolean(pendingResolution)}
+                onOpenChange={(isOpen) => { if (!isOpen) setPendingResolution(null) }}
+              >
+                <AlertDialogContent>
+                  <AlertDialogHeader>
+                    <AlertDialogTitle>
+                      {pendingResolution?.action === 'Reprint'
+                        ? `Reprint ${pendingResolution.job.order.orderNumber} (Rev ${pendingResolution.job.ticketRevision})${pendingResolution.job.stationName ? ` · ${pendingResolution.job.stationName}` : ''}?`
+                        : `Cancel ${pendingResolution?.job.order.orderNumber ?? 'print job'}${pendingResolution?.job.stationName ? ` · ${pendingResolution.job.stationName}` : ''}?`}
+                    </AlertDialogTitle>
+                    <AlertDialogDescription>
+                      {pendingResolution?.action === 'Reprint'
+                        ? 'This ticket may already have printed when confirmation was lost. Confirm the kitchen or bar does not already have it before queueing a reprint.'
+                        : 'This clears the manual check warning without printing a new ticket.'}
+                    </AlertDialogDescription>
+                  </AlertDialogHeader>
+                  <AlertDialogFooter>
+                    <AlertDialogCancel>Back</AlertDialogCancel>
+                    <AlertDialogAction
+                      variant={pendingResolution?.action === 'Cancel' ? 'destructive' : 'default'}
+                      onClick={() => {
+                        if (!pendingResolution || !onResolvePrintJob) return
+                        onResolvePrintJob(pendingResolution.job.id, pendingResolution.action, {
+                          note: pendingResolution.action === 'Reprint'
+                            ? 'Staff checked the physical printer and requested a reprint.'
+                            : 'Staff cancelled the unknown print job.',
+                        })
+                        setPendingResolution(null)
+                      }}
+                    >
+                      {pendingResolution?.action === 'Reprint' ? 'Queue reprint' : 'Cancel job'}
+                    </AlertDialogAction>
+                  </AlertDialogFooter>
+                </AlertDialogContent>
+              </AlertDialog>
             </section>
           ) : null}
 
