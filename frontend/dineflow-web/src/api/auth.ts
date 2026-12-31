@@ -1,3 +1,4 @@
+import { resolveApiUrl } from '@/lib/apiOrigin'
 import type { OrderClosure } from '@/lib/orderClosureNotice'
 export type AuthUser = {
   id: string
@@ -1997,7 +1998,7 @@ async function performTokenRefresh(attempt = 0): Promise<RefreshOutcome> {
   }
 
   try {
-    const response = await fetch('/api/auth/refresh', {
+    const response = await fetch(resolveApiUrl('/api/auth/refresh'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
       body: JSON.stringify({ refreshToken }),
@@ -2038,7 +2039,7 @@ async function performTokenRefresh(attempt = 0): Promise<RefreshOutcome> {
  * session state is cleared by the caller regardless of whether this succeeds. */
 export async function logoutRequest(refreshToken: string): Promise<void> {
   try {
-    await fetch('/api/auth/logout', {
+    await fetch(resolveApiUrl('/api/auth/logout'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ refreshToken }),
@@ -2172,7 +2173,7 @@ export async function request<T>(path: string, options: RequestInit = {}) {
       headers.set('Authorization', `Bearer ${token}`)
     }
 
-    return fetchOrNetworkError(path, { ...options, headers })
+    return fetchOrNetworkError(resolveApiUrl(path), { ...options, headers })
   }
 
   let response = await performFetch()
@@ -2241,7 +2242,7 @@ async function requestBlob(path: string, options: RequestInit = {}) {
       headers.set('Authorization', `Bearer ${token}`)
     }
 
-    return fetchOrNetworkError(path, { ...options, headers })
+    return fetchOrNetworkError(resolveApiUrl(path), { ...options, headers })
   }
 
   let response = await performFetch()

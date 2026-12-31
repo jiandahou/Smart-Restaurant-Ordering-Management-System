@@ -61,6 +61,10 @@ jobs:
       - name: Build
         run: dotnet build DineFlow.sln --configuration Release --no-restore
 
+      - name: Install CJK font for raster ticket rendering
+        if: ${{ !cancelled() }}
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends fonts-wqy-zenhei
+
       # Each check runs even when an earlier one fails, so a red build reports every problem
       # at once instead of one per push.
       - name: Test

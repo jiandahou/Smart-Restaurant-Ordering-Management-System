@@ -1,4 +1,5 @@
 import qz from 'qz-tray'
+import { isCapacitorAndroid } from '@/lib/apiOrigin'
 import { getStoredToken, refreshAccessToken, type AdminOrder } from '@/api/auth'
 import { recordPrinterDiagnostic } from '@/lib/printerDiagnostics'
 import { formatReceiptMoney, type ReceiptDocument } from '@/lib/receipt'
@@ -14,7 +15,15 @@ const printerBridgeBaseUrl = (
  * (QZ Tray is separately licensed and versioned). */
 export const QZ_TRAY_DOWNLOAD_URL = 'https://qz.io/download/'
 
-export type ThermalPrinterMode = 'browser' | 'qz-tray' | 'web-serial' | 'web-usb' | 'web-bluetooth'
+export type ThermalPrinterMode =
+  | 'browser'
+  | 'android-direct'
+  | 'star-cloudprnt'
+  | 'print-bridge'
+  | 'qz-tray'
+  | 'web-serial'
+  | 'web-usb'
+  | 'web-bluetooth'
 
 /** How QZ Tray reaches the printer: an OS print queue, a RAW network socket,
  * or a serial/Bluetooth COM port owned by QZ. */
@@ -72,6 +81,12 @@ export type ThermalPrinterSettings = {
    * port itself and keeps it open between prints, avoiding the per-print
    * Bluetooth redial/beep/sleep problems. Uses `serialBaudRate`. */
   qzSerialPort: string
+  /** Print Bridge mode: default LAN station key used for manual prints from order cards. */
+  bridgeDefaultStationKey: string
+  /** Android Direct mode: default station key assigned to this paired Android device. */
+  androidDirectDefaultStationKey: string
+  /** Star CloudPRNT mode: default cloud printer station key used for manual prints from order cards. */
+  cloudPrntDefaultStationKey: string
   /** Last selected Web Bluetooth (BLE) printer name — used to silently reconnect
    * via navigator.bluetooth.getDevices() after a page reload. */
   bleDeviceName: string
@@ -172,6 +187,9 @@ export const defaultThermalPrinterSettings: ThermalPrinterSettings = {
   qzNetworkHost: '',
   qzNetworkPort: 9100,
   qzSerialPort: '',
+  bridgeDefaultStationKey: '',
+  androidDirectDefaultStationKey: '',
+  cloudPrntDefaultStationKey: '',
   bleDeviceName: '',
   serialBaudRate: 9600,
   usbVendorId: '',
@@ -1655,6 +1673,16 @@ export async function probePrinterReadiness(
         // The browser print dialog is always available; there is nothing to reach.
         return ready('Browser printing')
 
+      case 'android-direct':
+        // Android Direct stations run inside the Capacitor foreground service and report heartbeats
+        // directly to the backend, so the WebView never probes printers over browser APIs.
+        return ready('Managed by Android print station')
+
+      case 'print-bridge':
+        // Print Bridge boxes report heartbeats directly to the backend; the browser never probes
+        // the LAN printer itself, so staff can lock/close phones without false offline alarms.
+        return ready('Managed by DineFlow Print Bridge')
+
       case 'qz-tray': {
         if (!probes.isQzConnected()) {
           return unreachable('QZ Tray is not running')
@@ -2833,9 +2861,11 @@ function normalizePrinterSettings(settings: ThermalPrinterSettings): ThermalPrin
   return {
     ...defaultThermalPrinterSettings,
     ...settings,
-    mode: ['browser', 'qz-tray', 'web-serial', 'web-usb', 'web-bluetooth'].includes(settings.mode)
-      ? settings.mode
-      : defaultThermalPrinterSettings.mode,
+    mode: settings.mode === 'android-direct' && !isCapacitorAndroid()
+      ? defaultThermalPrinterSettings.mode
+      : ['browser', 'android-direct', 'star-cloudprnt', 'print-bridge', 'qz-tray', 'web-serial', 'web-usb', 'web-bluetooth'].includes(settings.mode)
+        ? settings.mode
+        : defaultThermalPrinterSettings.mode,
     paperWidth: settings.paperWidth === '58mm' ? '58mm' : '80mm',
     beepOnPrint: settings.beepOnPrint === true,
     autoPrintNewOrders: settings.autoPrintNewOrders === true,
@@ -2850,6 +2880,9 @@ function normalizePrinterSettings(settings: ThermalPrinterSettings): ThermalPrin
       ? Math.round(settings.qzNetworkPort)
       : defaultThermalPrinterSettings.qzNetworkPort,
     qzSerialPort: typeof settings.qzSerialPort === 'string' ? settings.qzSerialPort.trim() : '',
+    bridgeDefaultStationKey: typeof settings.bridgeDefaultStationKey === 'string' ? settings.bridgeDefaultStationKey.trim() : '',
+    androidDirectDefaultStationKey: typeof settings.androidDirectDefaultStationKey === 'string' ? settings.androidDirectDefaultStationKey.trim() : '',
+    cloudPrntDefaultStationKey: typeof settings.cloudPrntDefaultStationKey === 'string' ? settings.cloudPrntDefaultStationKey.trim() : '',
     bleDeviceName: typeof settings.bleDeviceName === 'string' ? settings.bleDeviceName.trim() : '',
     serialBaudRate: Number.isFinite(settings.serialBaudRate) && settings.serialBaudRate > 0
       ? Math.round(settings.serialBaudRate)

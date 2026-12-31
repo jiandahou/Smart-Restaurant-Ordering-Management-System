@@ -33,6 +33,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '../components/ui/tabs'
 import { useAppDispatch } from '../hooks'
 import { LEGAL_VERSIONS } from '../legal/legalConfig'
 import { describeOauthError } from '../lib/oauthErrors'
+import { AndroidServerUrlControl } from '../components/printing/AndroidServerUrlControl'
 
 /** Comfortably inside the five-minute server-side lifetime of a challenge. */
 const passkeyOptionsRefreshMs = 4 * 60 * 1000
@@ -581,6 +582,7 @@ export function LoginPage() {
           <p className="auth-switch">
             New to DineFlow? <Link to="/register">Create a customer account</Link>
           </p>
+          <AndroidServerUrlControl compact />
         </CardContent>
       </Card>
     </AuthLayout>

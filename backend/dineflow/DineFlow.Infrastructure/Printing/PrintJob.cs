@@ -4,6 +4,17 @@ namespace DineFlow.Infrastructure.Printing;
 
 public class PrintJob
 {
+    public Guid? TargetStationId { get; set; }
+    public string? TargetStationKey { get; set; }
+    public string? TargetStationRole { get; set; }
+    public DateTime? SendStartedAt { get; set; }
+    public Guid? TransportAttemptId { get; set; }
+    public Guid? LastLeaseToken { get; set; }
+    public string? PayloadSha256 { get; set; }
+    public string? ResolvedByUserId { get; set; }
+    public DateTime? ResolvedAt { get; set; }
+    public string? ResolutionNote { get; set; }
+
     public Guid Id { get; set; } = Guid.NewGuid();
 
     public Guid OrderId { get; set; }
@@ -64,5 +75,6 @@ public enum PrintJobState
     Completed,
     Failed,
     DeadLetter,
-    Cancelled
+    Cancelled,
+    UnknownNeedsManualCheck = 9
 }

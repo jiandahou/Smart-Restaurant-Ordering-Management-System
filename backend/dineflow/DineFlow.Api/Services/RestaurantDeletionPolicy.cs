@@ -79,6 +79,10 @@ public static class RestaurantDeletionPolicy
         Guid restaurantId,
         CancellationToken cancellationToken = default)
     {
+        dbContext.PrintBridgePairingCodes.RemoveRange(
+            await dbContext.PrintBridgePairingCodes.Where(x => x.RestaurantId == restaurantId).ToListAsync(cancellationToken));
+        dbContext.PrintBridgeDevices.RemoveRange(
+            await dbContext.PrintBridgeDevices.Where(x => x.RestaurantId == restaurantId).ToListAsync(cancellationToken));
         dbContext.PrintJobs.RemoveRange(
             await dbContext.PrintJobs
                 .Where(job => job.RestaurantId == restaurantId)

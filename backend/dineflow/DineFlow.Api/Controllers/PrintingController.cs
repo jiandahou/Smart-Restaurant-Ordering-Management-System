@@ -2,10 +2,7 @@ using System.Data;
 using System.Security.Claims;
 using DineFlow.Api.Authorization;
 using DineFlow.Api.Contracts.Printing;
-using DineFlow.Application.Authorization;
 using DineFlow.Infrastructure.Identity;
-using DineFlow.Infrastructure.Orders;
-using DineFlow.Infrastructure.Payments;
 using DineFlow.Infrastructure.Persistence;
 using DineFlow.Infrastructure.Printing;
 using Microsoft.AspNetCore.Authorization;
@@ -18,10 +15,10 @@ namespace DineFlow.Api.Controllers;
 [ApiController]
 [Route("api/printing")]
 [Authorize(Policy = AuthorizationPolicies.StaffApi)]
-public class PrintingController : ControllerBase
+public class PrintingController : PrintingControllerBase
 {
     private const int MaximumClaimSize = 10;
-    private const int MaximumAutomaticAttempts = 10;
+
     private static readonly TimeSpan StationLeaseDuration = TimeSpan.FromSeconds(45);
 
     /// <summary>
@@ -42,20 +39,38 @@ public class PrintingController : ControllerBase
     /// </para>
     /// </remarks>
     private static readonly TimeSpan AbandonedStationAfter = TimeSpan.FromMinutes(5);
-    private static readonly TimeSpan JobLeaseDuration = TimeSpan.FromSeconds(90);
 
-    private readonly AppDbContext _dbContext;
-    private readonly UserManager<ApplicationUser> _userManager;
-    private readonly ILogger<PrintingController> _logger;
+    public PrintingController(AppDbContext db, UserManager<ApplicationUser> users, IEscPosRasterRenderer renderer)
+        : base(db, users, renderer) { }
 
-    public PrintingController(
-        AppDbContext dbContext,
-        UserManager<ApplicationUser> userManager,
-        ILogger<PrintingController> logger)
+    [HttpPost("raster/test-ticket")]
+    public async Task<ActionResult<RasterTestTicketResponse>> RasterTestTicket(
+        RasterTestTicketRequest request, CancellationToken ct)
     {
-        _dbContext = dbContext;
-        _userManager = userManager;
-        _logger = logger;
+        if (request.PaperWidthMm is not (58 or 80))
+            return BadRequest(new { message = "paperWidthMm must be 58 or 80." });
+
+        // A generic sample has no restaurant data and needs no saved station.
+        if (request.RestaurantId.HasValue)
+        {
+            var access = await ResolveRestaurantAsync(request.RestaurantId, ct);
+            if (access.Error != null) return access.Error;
+        }
+
+        List<string> lines =
+        [
+            NormalizeOptional(request.Title, 120) ?? "DineFlow Android Test",
+            "TEST",
+            $"English raster test · {request.PaperWidthMm} mm",
+            "中文热敏光栅打印测试"
+        ];
+        if (NormalizeOptional(request.Subtitle, 160) is { } subtitle) lines.Add(subtitle);
+        if (NormalizeOptional(request.TransportLabel, 255) is { } label) lines.Add(label);
+        var payload = Renderer.RenderKitchenTicket(new RasterTicket(request.PaperWidthMm, lines,
+            request.CutPaper, request.BeepOnPrint, request.OpenCashDrawer));
+        Response.Headers.CacheControl = "no-store";
+        return Ok(new RasterTestTicketResponse(payload.Bytes, payload.PayloadSha256,
+            request.PaperWidthMm, payload.Bytes.Length));
     }
 
     [HttpPut("stations/{stationKey}")]
@@ -83,6 +98,7 @@ public class PrintingController : ControllerBase
                 item => item.RestaurantId == access.RestaurantId && item.StationKey == normalizedStationKey,
                 cancellationToken);
 
+        if (IsStationTargeted(station)) return Conflict();
         if (station is null)
         {
             station = new PrintStation
@@ -137,7 +153,7 @@ public class PrintingController : ControllerBase
         // suppressed; when they become paid later they receive a real print job.
         if (becameEnabled)
         {
-            await SuppressExistingEligibleOrdersAsync(station, now, cancellationToken);
+            await Enqueue(station, now, cancellationToken, baseline: true);
         }
 
         await _dbContext.SaveChangesAsync(cancellationToken);
@@ -162,15 +178,15 @@ public class PrintingController : ControllerBase
         var maxJobs = Math.Clamp(request.MaxJobs, 1, MaximumClaimSize);
         var now = DateTime.UtcNow;
 
-        await using var transaction = await _dbContext.Database.BeginTransactionAsync(
-            IsolationLevel.Serializable,
-            cancellationToken);
+        await using var transaction = _dbContext.Database.IsRelational()
+            ? await _dbContext.Database.BeginTransactionAsync(IsolationLevel.Serializable, cancellationToken) : null;
 
         var station = await _dbContext.PrintStations
             .SingleOrDefaultAsync(
                 item => item.RestaurantId == access.RestaurantId && item.StationKey == stationKey,
                 cancellationToken);
 
+        if (IsStationTargeted(station)) return Conflict();
         if (station is null)
         {
             return NotFound(new
@@ -197,29 +213,15 @@ public class PrintingController : ControllerBase
 
         if (station.AutoPrintEnabled && station.AutoPrintEnabledAt is not null)
         {
-            await EnqueueEligibleAutomaticJobsAsync(station, now, cancellationToken);
+            await Enqueue(station, now, cancellationToken);
+            await _dbContext.SaveChangesAsync(cancellationToken);
         }
 
-        var claimableStates = new[]
-        {
-            PrintJobState.Claimed,
-            PrintJobState.Sending,
-            PrintJobState.SpoolAccepted,
-            PrintJobState.PrinterResponded
-        };
-
+        await Sweep(access.RestaurantId, now, cancellationToken);
         var abandonedBefore = now - AbandonedStationAfter;
 
-        var jobs = await _dbContext.PrintJobs
-            .Include(job => job.Order)
-                .ThenInclude(order => order.OrderItems)
-                    .ThenInclude(item => item.SelectedOptions)
-            .Include(job => job.Order)
-                .ThenInclude(order => order.Payments)
-                    .ThenInclude(payment => payment.Refunds)
-            .Include(job => job.Order.Customer)
-            .Include(job => job.Order.Restaurant)
-            .Include(job => job.Order.Table)
+        var jobs = await BuildJobQuery()
+            .Where(job => job.TargetStationId == null && job.TargetStationKey == null)
             .Where(job => job.RestaurantId == access.RestaurantId)
             .Where(job =>
                 job.StationId == null
@@ -232,35 +234,25 @@ public class PrintingController : ControllerBase
             .Where(job =>
                 job.State == PrintJobState.Pending ||
                 (job.State == PrintJobState.Failed && (job.NextAttemptAt == null || job.NextAttemptAt <= now)) ||
-                (claimableStates.Contains(job.State) && job.LeaseExpiresAt <= now))
-            .Where(job => job.Attempts < MaximumAutomaticAttempts || job.Trigger != PrintJobTrigger.Automatic)
+                (job.State == PrintJobState.Claimed && job.LeaseExpiresAt <= now))
+            .Where(job => job.State == PrintJobState.Claimed || job.Attempts < MaximumAutomaticAttempts || job.Trigger != PrintJobTrigger.Automatic)
             .OrderBy(job => job.NextAttemptAt ?? job.CreatedAt)
             .ThenBy(job => job.CreatedAt)
             .Take(maxJobs)
             .ToListAsync(cancellationToken);
 
-        foreach (var job in jobs)
-        {
-            job.State = PrintJobState.Claimed;
-            job.StationId = station.Id;
-            job.LeaseToken = Guid.NewGuid();
-            job.LeaseExpiresAt = now.Add(JobLeaseDuration);
-            job.ClaimedAt = now;
-            job.UpdatedAt = now;
-            job.Attempts += 1;
-            job.NextAttemptAt = null;
-            job.LastStatusDetail = "Claimed by print station.";
-        }
+        foreach (var job in jobs) Claim(job, station, now);
 
         await _dbContext.SaveChangesAsync(cancellationToken);
 
         var counts = await GetOpenCountsAsync(access.RestaurantId, cancellationToken);
-        await transaction.CommitAsync(cancellationToken);
+        if (transaction != null) await transaction.CommitAsync(cancellationToken);
 
         return Ok(new ClaimPrintJobsResponse
         {
             Station = MapStation(station, clientInstanceId, now),
             Jobs = jobs.Select(MapJob).ToList(),
+            UnknownNeedsManualCheckCount = counts.Unknown,
             PendingCount = counts.Pending,
             FailedCount = counts.Failed
         });
@@ -273,7 +265,7 @@ public class PrintingController : ControllerBase
         CancellationToken cancellationToken)
     {
         if (!Enum.TryParse<PrintJobState>(request.Status, true, out var requestedState) ||
-            requestedState is PrintJobState.Pending or PrintJobState.Claimed)
+            !Enum.IsDefined(requestedState) || requestedState is PrintJobState.Pending or PrintJobState.Claimed)
         {
             return BadRequest(new
             {
@@ -281,7 +273,7 @@ public class PrintingController : ControllerBase
                 allowedValues = new[]
                 {
                     "Sending", "SpoolAccepted", "PrinterResponded", "Completed",
-                    "Failed", "DeadLetter", "Cancelled"
+                    "Failed", "DeadLetter", "Cancelled", "UnknownNeedsManualCheck"
                 }
             });
         }
@@ -293,7 +285,7 @@ public class PrintingController : ControllerBase
         var access = await ResolveRestaurantAsync(job.RestaurantId, cancellationToken);
         if (access.Error is not null) return access.Error;
 
-        if (job.LeaseToken is null || job.LeaseToken != request.LeaseToken ||
+        if (job.TargetStationKey != null || job.LeaseToken is null || job.LeaseToken != request.LeaseToken ||
             job.LeaseExpiresAt < DateTime.UtcNow)
         {
             return Conflict(new
@@ -307,7 +299,11 @@ public class PrintingController : ControllerBase
         job.LastStatusDetail = NormalizeOptional(request.Detail, 2_000);
         job.UpdatedAt = now;
 
-        if (requestedState == PrintJobState.Failed)
+        if (requestedState == PrintJobState.UnknownNeedsManualCheck)
+        {
+            Unknown(job, now, request.Error);
+        }
+        else if (requestedState == PrintJobState.Failed)
         {
             job.LastError = NormalizeOptional(request.Error, 2_000) ?? "The print attempt failed.";
             if (job.Trigger == PrintJobTrigger.Automatic && job.Attempts >= MaximumAutomaticAttempts)
@@ -347,6 +343,11 @@ public class PrintingController : ControllerBase
         else
         {
             job.State = requestedState;
+            if (requestedState == PrintJobState.Sending)
+            {
+                job.SendStartedAt = now;
+                job.TransportAttemptId = request.TransportAttemptId ?? job.TransportAttemptId ?? Guid.NewGuid();
+            }
             job.LeaseExpiresAt = now.Add(JobLeaseDuration);
         }
 
@@ -374,6 +375,7 @@ public class PrintingController : ControllerBase
             parsedState = stateValue;
         }
 
+        await Sweep(access.RestaurantId, DateTime.UtcNow, cancellationToken);
         var query = BuildJobQuery()
             .AsNoTracking()
             .Where(job => job.RestaurantId == access.RestaurantId);
@@ -388,7 +390,8 @@ public class PrintingController : ControllerBase
             // recently updated few, so a failure old enough to be pushed out reported as "1 failed"
             // with nothing in the list to show for it — the badge and the list have to describe the
             // same jobs.
-            .OrderByDescending(job =>
+            .OrderByDescending(job => job.State == PrintJobState.UnknownNeedsManualCheck)
+            .ThenByDescending(job =>
                 job.State == PrintJobState.Failed || job.State == PrintJobState.DeadLetter)
             .ThenByDescending(job => job.UpdatedAt)
             .ThenByDescending(job => job.Id)
@@ -399,6 +402,7 @@ public class PrintingController : ControllerBase
         return Ok(new PrintJobListResponse
         {
             Jobs = jobs.Select(MapJob).ToList(),
+            UnknownNeedsManualCheckCount = counts.Unknown,
             PendingCount = counts.Pending,
             FailedCount = counts.Failed,
             DeadLetterCount = counts.DeadLetter
@@ -453,6 +457,24 @@ public class PrintingController : ControllerBase
             CreatedAt = now,
             UpdatedAt = now
         };
+        if (IsStationTargeted(station))
+        {
+            if (await _dbContext.PrintJobs.AnyAsync(j =>
+                j.OrderId == order.Id &&
+                j.TicketRevision == job.TicketRevision &&
+                j.TargetStationId == station.Id &&
+                j.State == PrintJobState.UnknownNeedsManualCheck, cancellationToken))
+            {
+                return Conflict(new
+                {
+                    code = "manual_check_required",
+                    message = "An earlier ticket for this order and station has unknown delivery status. Resolve it in Print tasks before reprinting."
+                });
+            }
+            if (await Ticket(order, station, job.TicketRevision, true, cancellationToken) == null)
+                return Conflict(new { code = "no_matching_items", message = "This order has no items routed to the selected station." });
+        }
+        Target(job, station);
         _dbContext.PrintJobs.Add(job);
         await _dbContext.SaveChangesAsync(cancellationToken);
         return Ok(MapJob(job));
@@ -471,6 +493,17 @@ public class PrintingController : ControllerBase
         var access = await ResolveRestaurantAsync(job.RestaurantId, cancellationToken);
         if (access.Error is not null) return access.Error;
 
+        if (job.State is PrintJobState.Sending or PrintJobState.SpoolAccepted or PrintJobState.PrinterResponded)
+            return Conflict(new { code = "manual_check_required", message = "This ticket is currently being sent or awaiting confirmation. Check the physical printer before retrying." });
+        if (job.State == PrintJobState.UnknownNeedsManualCheck && !request.ConfirmManualReprint)
+            return Conflict(new { code = "manual_check_required", message = "Check the physical printer first and confirm before reprinting this ticket." });
+        if (request.StationKey != null)
+        {
+            var station = await FindStation(job.RestaurantId, request.StationKey, cancellationToken);
+            if (station == null) return NotFound();
+            Target(job, station);
+        }
+        else if (job.TargetStationKey != null && job.TargetStationId == null) return Conflict();
         job.State = PrintJobState.Pending;
         job.Trigger = PrintJobTrigger.Manual;
         job.Attempts = 0;
@@ -480,271 +513,81 @@ public class PrintingController : ControllerBase
         job.UpdatedAt = DateTime.UtcNow;
         ClearJobLease(job);
 
-        // Back into the pool, not just off its lease. A job keeps the station that last handled it,
-        // and stations are per-browser — closing one and opening another makes a new one. So a
-        // ticket that failed last week stayed owned by a station that will never poll again: the
-        // claim only offers a job to its own station or to none, and a manual retry left it Pending
-        // for ever with a working printer sitting right there. Somebody pressing Retry is asking for
-        // it to print from where they are now.
-        job.StationId = null;
+        job.StationId = job.TargetStationId;
+        job.LastLeaseToken = job.TransportAttemptId = null;
+        job.CompletedAt = job.SendStartedAt = null;
+        job.PayloadSha256 = null;
         await _dbContext.SaveChangesAsync(cancellationToken);
         return Ok(MapJob(job));
     }
 
-    private async Task EnqueueEligibleAutomaticJobsAsync(
-        PrintStation station,
-        DateTime now,
-        CancellationToken cancellationToken)
+    private Task<PrintStation?> FindStation(Guid restaurant, string key, CancellationToken ct) =>
+        _dbContext.PrintStations.SingleOrDefaultAsync(s => s.RestaurantId == restaurant && s.StationKey == key.Trim(), ct);
+
+    [HttpGet("stations")]
+    public async Task<IActionResult> Stations([FromQuery] Guid? restaurantId, CancellationToken ct)
     {
-        var eligibleOrders = await _dbContext.Orders
-            .AsNoTracking()
-            .Where(order => order.RestaurantId == station.RestaurantId)
-            .Where(order => order.Status != OrderStatus.Completed &&
-                            order.Status != OrderStatus.Cancelled &&
-                            order.Status != OrderStatus.Rejected)
-            .Where(order => order.PaymentMethod == PaymentMethod.PayAtCounter ||
-                            order.PaymentStatus == PaymentStatus.Paid)
-            .Where(order => !_dbContext.PrintJobs.Any(job =>
-                job.OrderId == order.Id &&
-                job.TicketRevision == order.TicketRevision &&
-                job.Trigger == PrintJobTrigger.Automatic))
-            .OrderBy(order => order.CreatedAt)
-            .Take(500)
-            .Select(order => new { order.Id, order.TicketRevision, order.CreatedAt })
-            .ToListAsync(cancellationToken);
+        var access = await ResolveRestaurantAsync(restaurantId, ct);
+        if (access.Error != null) return access.Error;
+        var stations = await _dbContext.PrintStations.Include(s => s.BridgeDevice)
+            .Where(s => s.RestaurantId == access.RestaurantId).OrderBy(s => s.Name).ToListAsync(ct);
+        return Ok(new { stations = stations.Select(s => MapStation(s, null, DateTime.UtcNow)) });
+    }
 
-        if (eligibleOrders.Count == 0) return;
+    [HttpGet("jobs/{jobId:guid}/raster-preview")]
+    public async Task<IActionResult> Preview(Guid jobId, CancellationToken ct)
+    {
+        var job = await BuildJobQuery().SingleOrDefaultAsync(x => x.Id == jobId, ct);
+        if (job == null) return NotFound();
+        var access = await ResolveRestaurantAsync(job.RestaurantId, ct);
+        if (access.Error != null) return access.Error;
+        var station = job.Station ?? new PrintStation { StationRole = job.TargetStationRole ?? "kitchen" };
+        var ticket = await Ticket(job.Order, station, job.TicketRevision, job.Trigger == PrintJobTrigger.Reprint, ct);
+        if (ticket == null) return Conflict(new { code = "no_matching_items", message = "This order has no items routed to this station." });
+        return File(Renderer.RenderPreviewPng(ticket), "image/png");
+    }
 
-        var orderIds = eligibleOrders.Select(order => order.Id).ToList();
-        var existingKeyList = await _dbContext.PrintJobs
-            .AsNoTracking()
-            .Where(job => orderIds.Contains(job.OrderId) && job.Trigger == PrintJobTrigger.Automatic)
-            .Select(job => job.DeduplicationKey)
-            .ToListAsync(cancellationToken);
-        var existingKeys = existingKeyList.ToHashSet(StringComparer.Ordinal);
+    [HttpPost("jobs/{jobId:guid}/resolve")]
+    public async Task<IActionResult> Resolve(Guid jobId, ResolvePrintJobRequest request, CancellationToken ct)
+    {
+        var job = await BuildJobQuery().SingleOrDefaultAsync(x => x.Id == jobId, ct);
+        if (job == null) return NotFound();
+        var access = await ResolveRestaurantAsync(job.RestaurantId, ct);
+        if (access.Error != null) return access.Error;
+        if (job.State != PrintJobState.UnknownNeedsManualCheck) return Conflict();
+        if (request.Action is not ("ConfirmPrinted" or "Reprint" or "Cancel")) return BadRequest();
 
-        foreach (var order in eligibleOrders)
+        var now = DateTime.UtcNow;
+        job.ResolvedAt = job.UpdatedAt = now;
+        job.ResolvedByUserId = User.FindFirstValue(ClaimTypes.NameIdentifier);
+        job.ResolutionNote = NormalizeOptional(request.Note, 2000);
+        job.LastStatusDetail = request.Action;
+        job.State = request.Action == "ConfirmPrinted" ? PrintJobState.Completed : PrintJobState.Cancelled;
+        if (job.State == PrintJobState.Completed)
         {
-            var key = AutomaticDeduplicationKey(order.Id, order.TicketRevision);
-            if (existingKeys.Contains(key)) continue;
-
-            _dbContext.PrintJobs.Add(new PrintJob
+            job.CompletedAt = now;
+            job.LastError = null;
+            if (job.Station != null) job.Station.LastSuccessfulPrintAt = now;
+        }
+        PrintJob? reprint = null;
+        if (request.Action == "Reprint")
+        {
+            var station = request.StationKey == null ? job.Station : await FindStation(job.RestaurantId, request.StationKey, ct);
+            if (station == null) return NotFound(new { message = "Select an available station." });
+            if (IsStationTargeted(station) && await Ticket(job.Order, station, job.TicketRevision, true, ct) == null)
+                return Conflict(new { code = "no_matching_items" });
+            reprint = new PrintJob
             {
-                Id = Guid.NewGuid(),
-                OrderId = order.Id,
-                RestaurantId = station.RestaurantId,
-                TicketRevision = order.TicketRevision,
-                DeduplicationKey = key,
-                Trigger = PrintJobTrigger.Automatic,
-                State = PrintJobState.Pending,
-                StationId = station.Id,
-                CreatedAt = order.CreatedAt,
-                UpdatedAt = now
-            });
+                RestaurantId = job.RestaurantId, Order = job.Order, OrderId = job.OrderId,
+                Trigger = PrintJobTrigger.Reprint, TicketRevision = job.TicketRevision,
+                DeduplicationKey = $"reprint:{job.OrderId:N}:{Guid.NewGuid():N}",
+                CreatedByUserId = job.ResolvedByUserId, LastStatusDetail = job.ResolutionNote
+            };
+            Target(reprint, station);
+            _dbContext.PrintJobs.Add(reprint);
         }
-    }
-
-    private async Task SuppressExistingEligibleOrdersAsync(
-        PrintStation station,
-        DateTime now,
-        CancellationToken cancellationToken)
-    {
-        var existingOrders = await _dbContext.Orders
-            .AsNoTracking()
-            .Where(order => order.RestaurantId == station.RestaurantId)
-            .Where(order => order.Status != OrderStatus.Completed &&
-                            order.Status != OrderStatus.Cancelled &&
-                            order.Status != OrderStatus.Rejected)
-            .Where(order => order.PaymentMethod == PaymentMethod.PayAtCounter ||
-                            order.PaymentStatus == PaymentStatus.Paid)
-            .Where(order => !_dbContext.PrintJobs.Any(job =>
-                job.OrderId == order.Id &&
-                job.TicketRevision == order.TicketRevision &&
-                job.Trigger == PrintJobTrigger.Automatic))
-            .Select(order => new { order.Id, order.TicketRevision })
-            .ToListAsync(cancellationToken);
-
-        foreach (var order in existingOrders)
-        {
-            _dbContext.PrintJobs.Add(new PrintJob
-            {
-                Id = Guid.NewGuid(),
-                OrderId = order.Id,
-                RestaurantId = station.RestaurantId,
-                TicketRevision = order.TicketRevision,
-                DeduplicationKey = AutomaticDeduplicationKey(order.Id, order.TicketRevision),
-                Trigger = PrintJobTrigger.Automatic,
-                State = PrintJobState.Cancelled,
-                StationId = station.Id,
-                LastStatusDetail = "Existing order suppressed when auto-print was enabled.",
-                CreatedAt = now,
-                UpdatedAt = now
-            });
-        }
-
-        if (existingOrders.Count > 0)
-        {
-            _logger.LogInformation(
-                "Print station {StationKey} persisted a baseline of {OrderCount} existing eligible orders.",
-                station.StationKey,
-                existingOrders.Count);
-        }
-    }
-
-    private IQueryable<PrintJob> BuildJobQuery() =>
-        _dbContext.PrintJobs
-            .Include(job => job.Order)
-                .ThenInclude(order => order.OrderItems)
-                    .ThenInclude(item => item.SelectedOptions)
-            .Include(job => job.Order)
-                .ThenInclude(order => order.Payments)
-                    .ThenInclude(payment => payment.Refunds)
-            .Include(job => job.Order.Customer)
-            .Include(job => job.Order.Restaurant)
-            .Include(job => job.Order.Table)
-            // Which printer the ticket was meant for. Without it "a ticket failed" leaves someone
-            // walking a kitchen looking for the machine that did not print.
-            .Include(job => job.Station);
-
-    private async Task<(Guid RestaurantId, ActionResult? Error)> ResolveRestaurantAsync(
-        Guid? requestedRestaurantId,
-        CancellationToken cancellationToken)
-    {
-        if (User.IsInRole(ApplicationRoles.PlatformOwner))
-        {
-            if (!requestedRestaurantId.HasValue)
-            {
-                return (Guid.Empty, BadRequest(new
-                {
-                    message = "restaurantId is required for a platform owner print station."
-                }));
-            }
-            return (requestedRestaurantId.Value, null);
-        }
-
-        var userId = User.FindFirstValue(ClaimTypes.NameIdentifier);
-        if (string.IsNullOrWhiteSpace(userId))
-        {
-            return (Guid.Empty, Forbid());
-        }
-
-        var currentUser = await _userManager.FindByIdAsync(userId);
-        if (currentUser?.RestaurantId is null)
-        {
-            return (Guid.Empty, Forbid());
-        }
-
-        if (requestedRestaurantId.HasValue && requestedRestaurantId != currentUser.RestaurantId)
-        {
-            return (Guid.Empty, Forbid());
-        }
-
-        return (currentUser.RestaurantId.Value, null);
-    }
-
-    private async Task<(int Pending, int Failed, int DeadLetter)> GetOpenCountsAsync(
-        Guid restaurantId,
-        CancellationToken cancellationToken)
-    {
-        var counts = await _dbContext.PrintJobs
-            .AsNoTracking()
-            .Where(job => job.RestaurantId == restaurantId)
-            .GroupBy(_ => 1)
-            .Select(group => new
-            {
-                Pending = group.Count(job =>
-                    job.State == PrintJobState.Pending ||
-                    job.State == PrintJobState.Claimed ||
-                    job.State == PrintJobState.Sending ||
-                    job.State == PrintJobState.SpoolAccepted ||
-                    job.State == PrintJobState.PrinterResponded),
-                Failed = group.Count(job => job.State == PrintJobState.Failed),
-                DeadLetter = group.Count(job => job.State == PrintJobState.DeadLetter)
-            })
-            .SingleOrDefaultAsync(cancellationToken);
-
-        return counts is null
-            ? (0, 0, 0)
-            : (counts.Pending, counts.Failed, counts.DeadLetter);
-    }
-
-    private static PrintStationResponse MapStation(
-        PrintStation station,
-        string? clientInstanceId,
-        DateTime now) =>
-        new()
-        {
-            Id = station.Id,
-            RestaurantId = station.RestaurantId,
-            StationKey = station.StationKey,
-            Name = station.Name,
-            AutoPrintEnabled = station.AutoPrintEnabled,
-            AutoPrintEnabledAt = station.AutoPrintEnabledAt,
-            LeaseHeldByAnotherClient = station.LeaseExpiresAt > now &&
-                !string.IsNullOrWhiteSpace(station.LeaseOwner) &&
-                !string.Equals(station.LeaseOwner, clientInstanceId, StringComparison.Ordinal),
-            LeaseExpiresAt = station.LeaseExpiresAt,
-            LastSeenAt = station.LastSeenAt,
-            QzStatus = station.QzStatus,
-            PrinterStatus = station.PrinterStatus,
-            PrinterName = station.PrinterName,
-            ConnectionType = station.ConnectionType,
-            QzVersion = station.QzVersion,
-            LastError = station.LastError,
-            LastSuccessfulPrintAt = station.LastSuccessfulPrintAt,
-            UpdatedAt = station.UpdatedAt
-        };
-
-    private static PrintJobResponse MapJob(PrintJob job) =>
-        new()
-        {
-            Id = job.Id,
-            OrderId = job.OrderId,
-            RestaurantId = job.RestaurantId,
-            TicketRevision = job.TicketRevision,
-            Trigger = job.Trigger.ToString(),
-            State = job.State.ToString(),
-            Attempts = job.Attempts,
-            NextAttemptAt = job.NextAttemptAt,
-            StationId = job.StationId,
-            LeaseToken = job.LeaseToken,
-            LeaseExpiresAt = job.LeaseExpiresAt,
-            LastError = job.LastError,
-            LastStatusDetail = job.LastStatusDetail,
-            CreatedAt = job.CreatedAt,
-            UpdatedAt = job.UpdatedAt,
-            CompletedAt = job.CompletedAt,
-            StationName = job.Station?.Name,
-            PrinterName = job.Station?.PrinterName,
-            Order = AdminOrdersController.MapToAdminResponse(job.Order)
-        };
-
-    private static void ClearJobLease(PrintJob job)
-    {
-        job.LeaseToken = null;
-        job.LeaseExpiresAt = null;
-    }
-
-    private static string AutomaticDeduplicationKey(Guid orderId, int ticketRevision) =>
-        $"auto:{orderId:N}:{ticketRevision}";
-
-    private static int CalculateRetryDelaySeconds(int attempts)
-    {
-        var exponent = Math.Clamp(attempts - 1, 0, 5);
-        return Math.Min(15 * (1 << exponent), 300);
-    }
-
-    private static string? NormalizeRequired(string? value, int maxLength)
-    {
-        var normalized = value?.Trim();
-        if (string.IsNullOrWhiteSpace(normalized) || normalized.Length > maxLength) return null;
-        return normalized;
-    }
-
-    private static string? NormalizeOptional(string? value, int maxLength)
-    {
-        var normalized = value?.Trim();
-        if (string.IsNullOrWhiteSpace(normalized)) return null;
-        return normalized.Length <= maxLength ? normalized : normalized[..maxLength];
+        try { await _dbContext.SaveChangesAsync(ct); }
+        catch (DbUpdateConcurrencyException) { return Conflict(); }
+        return Ok(new { resolvedJob = MapJob(job), reprintJob = reprint == null ? null : MapJob(reprint) });
     }
 }

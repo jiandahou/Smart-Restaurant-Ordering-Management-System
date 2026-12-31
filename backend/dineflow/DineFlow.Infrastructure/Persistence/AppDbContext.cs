@@ -51,6 +51,8 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : IdentityDbCo
     public DbSet<UserMfaSettings> UserMfaSettings => Set<UserMfaSettings>();
     public DbSet<RefreshToken> RefreshTokens => Set<RefreshToken>();
     public DbSet<PrivacyRequest> PrivacyRequests => Set<PrivacyRequest>();
+    public DbSet<PrintBridgeDevice> PrintBridgeDevices => Set<PrintBridgeDevice>();
+    public DbSet<PrintBridgePairingCode> PrintBridgePairingCodes => Set<PrintBridgePairingCode>();
     public DbSet<PrintJob> PrintJobs => Set<PrintJob>();
     public DbSet<PrintStation> PrintStations => Set<PrintStation>();
 
@@ -136,8 +138,67 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : IdentityDbCo
                 .OnDelete(DeleteBehavior.Restrict);
         });
 
+        builder.Entity<PrintBridgeDevice>(entity =>
+        {
+            entity.Property(x => x.Name).HasMaxLength(160);
+            entity.Property(x => x.DeviceTokenHash).HasMaxLength(64);
+            entity.Property(x => x.TokenPrefix).HasMaxLength(16);
+            entity.Property(x => x.Platform).HasMaxLength(80);
+            entity.Property(x => x.AgentVersion).HasMaxLength(40);
+            entity.Property(x => x.Hostname).HasMaxLength(160);
+            entity.Property(x => x.LocalIpAddress).HasMaxLength(64);
+            entity.Property(x => x.LastError).HasMaxLength(2000);
+            entity.Property(x => x.CreatedByUserId).HasMaxLength(450);
+            entity.HasIndex(x => x.RestaurantId);
+            entity.HasIndex(x => x.DeviceTokenHash).IsUnique();
+            entity.Property(x => x.IsRevoked).IsConcurrencyToken();
+        });
+
+        builder.Entity<PrintBridgePairingCode>(entity =>
+        {
+            entity.Property(x => x.CodeHash).HasMaxLength(64);
+            entity.Property(x => x.CodeHint).HasMaxLength(16);
+            entity.Property(x => x.Label).HasMaxLength(160);
+            entity.Property(x => x.CreatedByUserId).HasMaxLength(450);
+            entity.HasIndex(x => x.RestaurantId);
+            entity.HasIndex(x => x.CodeHash).IsUnique();
+            entity.Property(x => x.UsedAt).IsConcurrencyToken();
+            entity.HasOne<PrintBridgeDevice>().WithMany().HasForeignKey(x => x.UsedByDeviceId).OnDelete(DeleteBehavior.SetNull);
+        });
+
         builder.Entity<PrintStation>(entity =>
         {
+            entity.Property(x => x.Mode).HasMaxLength(40).HasDefaultValue("QzTray");
+            entity.Property(x => x.StationRole).HasMaxLength(60).HasDefaultValue("kitchen");
+            entity.Property(x => x.Transport).HasMaxLength(40).HasDefaultValue("Qz");
+            entity.Property(x => x.PrinterHost).HasMaxLength(255);
+            entity.Property(x => x.PaperWidthMm).HasDefaultValue(80);
+            entity.Property(x => x.CutPaper).HasDefaultValue(true);
+            entity.Property(x => x.BeepOnPrint).HasDefaultValue(false);
+            entity.Property(x => x.OpenCashDrawer).HasDefaultValue(false);
+            entity.Property(x => x.RoutingCategoryIdsJson).HasDefaultValue("[]");
+            entity.Property(x => x.PendingTestRequestedByUserId).HasMaxLength(450);
+            entity.Property(x => x.LastTestStatus).HasMaxLength(40);
+            entity.Property(x => x.LastTestError).HasMaxLength(2000);
+            entity.HasOne(x => x.BridgeDevice).WithMany().HasForeignKey(x => x.BridgeDeviceId).OnDelete(DeleteBehavior.SetNull);
+            entity.Property(x => x.PendingTestId).IsConcurrencyToken();
+            entity.Property(x => x.CloudPrntTokenHash).HasMaxLength(64);
+            entity.Property(x => x.CloudPrntTokenPrefix).HasMaxLength(16);
+            entity.Property(x => x.CloudPrntPrinterMac).HasMaxLength(32);
+            entity.Property(x => x.CloudPrntLockMac).HasDefaultValue(false);
+            entity.Property(x => x.CloudPrntStatusCode).HasMaxLength(64);
+            entity.Property(x => x.CloudPrntRawStatus).HasMaxLength(128);
+            entity.Property(x => x.CloudPrntPaperLow).HasDefaultValue(false);
+            entity.Property(x => x.CloudPrntPaperEmpty).HasDefaultValue(false);
+            entity.Property(x => x.CloudPrntCoverOpen).HasDefaultValue(false);
+            entity.Property(x => x.CloudPrntCutterError).HasDefaultValue(false);
+            entity.Property(x => x.CloudPrntPaperJam).HasDefaultValue(false);
+            entity.Property(x => x.CloudPrntPrintingInProgress).HasDefaultValue(false);
+            entity.Property(x => x.CloudPrntFirmwareVersion).HasMaxLength(120);
+            entity.Property(x => x.CloudPrntModel).HasMaxLength(120);
+            entity.Property(x => x.CloudPrntMediaTypesJson).HasDefaultValue("[]");
+            entity.HasIndex(x => x.CloudPrntTokenHash).IsUnique().HasFilter("\"CloudPrntTokenHash\" IS NOT NULL");
+            entity.Property(x => x.LastTestStatus).IsConcurrencyToken();
             entity.HasKey(station => station.Id);
             entity.Property(station => station.StationKey).HasMaxLength(120).IsRequired();
             entity.Property(station => station.Name).HasMaxLength(160).IsRequired();
@@ -154,6 +215,15 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : IdentityDbCo
 
         builder.Entity<PrintJob>(entity =>
         {
+            entity.Property(x => x.TargetStationKey).HasMaxLength(120);
+            entity.Property(x => x.TargetStationRole).HasMaxLength(60);
+            entity.Property(x => x.PayloadSha256).HasMaxLength(64);
+            entity.Property(x => x.ResolvedByUserId).HasMaxLength(450);
+            entity.Property(x => x.ResolutionNote).HasMaxLength(2000);
+            entity.HasOne<PrintStation>().WithMany().HasForeignKey(x => x.TargetStationId).OnDelete(DeleteBehavior.SetNull);
+            entity.Property(x => x.State).IsConcurrencyToken();
+            entity.Property(x => x.LeaseToken).IsConcurrencyToken();
+            entity.Property(x => x.LeaseExpiresAt).IsConcurrencyToken();
             entity.HasKey(job => job.Id);
             entity.Property(job => job.DeduplicationKey).HasMaxLength(240).IsRequired();
             entity.Property(job => job.LastError).HasMaxLength(2_000);

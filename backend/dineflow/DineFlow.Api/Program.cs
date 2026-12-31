@@ -1,3 +1,5 @@
+using DineFlow.Api.Services.Printing;
+using DineFlow.Infrastructure.Printing;
 using System.Text;
 using System.Security.Claims;
 using Amazon;
@@ -77,6 +79,11 @@ if (builder.Environment.IsProduction())
 }
 
 builder.Services.AddControllers();
+builder.Services.AddSingleton<IEscPosRasterRenderer, EscPosRasterRenderer>();
+builder.Services.AddScoped<PrintBridgeAuthService>();
+builder.Services.AddScoped<StarCloudPrntAuthService>();
+// Request-start diagnostics run before middleware can redact station credentials.
+builder.Logging.AddFilter("Microsoft.AspNetCore.Hosting.Diagnostics", LogLevel.Warning);
 builder.Services.AddProblemDetails();
 builder.Services.AddExceptionHandler<GlobalExceptionHandler>();
 builder.Services.AddHttpContextAccessor();
@@ -783,6 +790,12 @@ var app = builder.Build();
     }
 }
 
+// Keep station secrets out of routing, exception logs and problem details.
+app.Use(async (context, next) =>
+{
+    StarCloudPrntAuthService.RedactPath(context);
+    await next();
+});
 app.UseExceptionHandler();
 
 app.UseForwardedHeaders();
@@ -810,6 +823,7 @@ if (!isReportMaintenanceCommand)
     });
 }
 
+app.UseRouting();
 app.UseCors(FrontendCorsPolicy);
 app.UseRateLimiter();
 app.UseAuthentication();
@@ -1009,6 +1023,7 @@ static string[] GetConfiguredCorsOrigins(IConfiguration configuration)
     }
 
     origins.Add("http://localhost:5173");
+    origins.Add("https://localhost");
     origins.Add("https://dineflow.theunknownfish.com");
 
     return origins

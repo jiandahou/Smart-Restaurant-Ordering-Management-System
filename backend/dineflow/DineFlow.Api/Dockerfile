@@ -15,7 +15,7 @@ RUN dotnet publish DineFlow.Api.csproj -c Release -o /app/publish /p:UseAppHost=
 FROM mcr.microsoft.com/dotnet/aspnet:8.0 AS final
 WORKDIR /app
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends curl \
+    && apt-get install -y --no-install-recommends curl fonts-wqy-zenhei \
     && rm -rf /var/lib/apt/lists/*
 COPY --from=build /app/publish .
 

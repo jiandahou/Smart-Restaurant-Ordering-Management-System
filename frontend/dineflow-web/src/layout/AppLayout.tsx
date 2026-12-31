@@ -114,7 +114,10 @@ export function AppLayout() {
     // app on this same machine. Without this, a shop whose printer has gone sees nothing wrong
     // until a paid order fails to produce a docket.
     if (
-      printing.settings.autoPrintNewOrders
+      printing.settings.mode !== 'print-bridge'
+      && printing.settings.mode !== 'android-direct'
+      && printing.settings.mode !== 'star-cloudprnt'
+      && printing.settings.autoPrintNewOrders
       && printing.printerReadiness?.state === 'unreachable'
       && (printing.settings.mode !== 'qz-tray' || printing.qzConnectionStatus === 'connected')
     ) {
@@ -129,13 +132,19 @@ export function AppLayout() {
       })
     }
 
+    const unknownPrintJobs = printing.printJobs.unknownNeedsManualCheckCount ?? 0
     const failedPrintJobs = printing.printJobs.failedCount + printing.printJobs.deadLetterCount
-    if (failedPrintJobs > 0) {
+    const attentionPrintJobs = unknownPrintJobs + failedPrintJobs
+    if (attentionPrintJobs > 0) {
       notices.push({
         id: 'printer-failed-jobs',
         severity: 'warning',
-        title: `${failedPrintJobs} print ${failedPrintJobs === 1 ? 'task needs' : 'tasks need'} attention`,
-        message: 'One or more kitchen tickets were not printed successfully.',
+        title: unknownPrintJobs > 0
+          ? `${attentionPrintJobs} print ${attentionPrintJobs === 1 ? 'task needs' : 'tasks need'} attention (${unknownPrintJobs} to check)`
+          : `${failedPrintJobs} print ${failedPrintJobs === 1 ? 'task needs' : 'tasks need'} attention`,
+        message: unknownPrintJobs > 0
+          ? 'Check the physical printer before reprinting tickets with unknown delivery status.'
+          : 'One or more kitchen tickets were not printed successfully.',
         actionLabel: 'Review print tasks',
         // Lands on the task list itself. Opening the settings dialog alone put people in front of a
         // collapsed section and no sign the thing they came for was inside it.
@@ -362,6 +371,7 @@ export function AppLayout() {
             onFrontCounterSettingsChange={printing.updateFrontCounterSettings}
             onRefreshPrintJobs={() => void printing.refreshPrintJobs(true)}
             onRetryPrintJob={(jobId) => void printing.retryQueuedPrint(jobId)}
+            onResolvePrintJob={(jobId, action, options) => void printing.resolveQueuedPrint(jobId, action, options)}
             onPrintTestTicket={(target) => void printing.printTestTicket(
               target,
               selectedPrintRestaurant?.name ?? 'DineFlow',

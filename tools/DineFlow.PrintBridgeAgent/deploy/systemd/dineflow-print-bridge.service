@@ -1,0 +1,18 @@
+[Unit]
+Description=DineFlow Print Bridge
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=dineflow
+StateDirectory=dineflow-print-bridge
+StateDirectoryMode=0700
+Environment=DOTNET_BUNDLE_EXTRACT_BASE_DIR=/var/lib/dineflow-print-bridge/.net
+ExecStart=/opt/dineflow/DineFlow.PrintBridgeAgent run --data-dir /var/lib/dineflow-print-bridge
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

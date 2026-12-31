@@ -20,12 +20,18 @@ import {
 } from '@/api/auth'
 import {
   claimPrintJobs,
+  getCloudPrntOverview,
+  getPrintBridgeOverview,
   getPrintJobs,
   requestOrderReprint,
+  resolvePrintJob,
   retryPrintJob,
+  sendBridgeTestTicket,
+  sendCloudPrntTestTicket,
   updatePrintJobStatus,
   upsertPrintStation,
   type PrintJobList,
+  type PrintJobResolutionAction,
 } from '@/api/printing'
 import { useAuth } from '@/auth/AuthContext'
 import { markOrderPrinted, setAutoPrintEnabled } from '@/lib/autoPrintLedger'
@@ -86,6 +92,9 @@ const staffRoles = new Set(['PlatformOwner', 'RestaurantOwner', 'Admin', 'Staff'
 
 export const printerModeLabels: Record<ThermalPrinterMode, string> = {
   browser: 'Browser',
+  'android-direct': 'Android Direct',
+  'star-cloudprnt': 'Star CloudPRNT',
+  'print-bridge': 'Print Bridge',
   'qz-tray': 'QZ Tray',
   'web-serial': 'Web Serial',
   'web-usb': 'WebUSB',
@@ -254,7 +263,8 @@ type RestaurantPrintingContextValue = {
   autoAcceptUpdating: boolean
   setAutoAcceptOrders: (enabled: boolean) => Promise<void>
   refreshPrintJobs: (showError?: boolean) => Promise<void>
-  retryQueuedPrint: (jobId: string) => Promise<void>
+  retryQueuedPrint: (jobId: string, options?: { confirmManualReprint?: boolean; stationKey?: string }) => Promise<void>
+  resolveQueuedPrint: (jobId: string, action: PrintJobResolutionAction, options?: { note?: string; stationKey?: string }) => Promise<void>
   printOrder: (order: AdminOrder) => Promise<GlobalPrintResult>
   printFrontCounterReceipt: (receipt: ReceiptDocument) => Promise<GlobalPrintResult>
   printTestTicket: (target: 'kitchen' | 'front-counter', restaurantName: string) => Promise<void>
@@ -314,6 +324,7 @@ export function RestaurantPrintingProvider({ children }: { children: ReactNode }
     pendingCount: 0,
     failedCount: 0,
     deadLetterCount: 0,
+    unknownNeedsManualCheckCount: 0,
   })
   const [printJobsLoading, setPrintJobsLoading] = useState(false)
   const [printStationLeaseHeld, setPrintStationLeaseHeld] = useState(false)
@@ -328,6 +339,7 @@ export function RestaurantPrintingProvider({ children }: { children: ReactNode }
   const dispatchChainRef = useRef<Promise<void>>(Promise.resolve())
   const frontCounterDispatchChainRef = useRef<Promise<void>>(Promise.resolve())
   const sweepRunningRef = useRef(false)
+  const manualPrintInFlightRef = useRef(new Set<string>())
   const notifiedOrderIdsRef = useRef(new Set<string>())
   const runSweepRef = useRef<(force?: boolean) => Promise<void>>(() => Promise.resolve())
 
@@ -860,6 +872,16 @@ export function RestaurantPrintingProvider({ children }: { children: ReactNode }
 
   useEffect(() => {
     if (!canUseRestaurantPrinting || !activeRestaurantId) return
+    if (settings.mode === 'print-bridge' || settings.mode === 'android-direct' || settings.mode === 'star-cloudprnt') {
+      const initialTimer = window.setTimeout(() => void refreshPrintJobs(), 0)
+      const interval = window.setInterval(() => {
+        if (document.visibilityState === 'visible') void refreshPrintJobs()
+      }, 10_000)
+      return () => {
+        window.clearTimeout(initialTimer)
+        window.clearInterval(interval)
+      }
+    }
     const identity = stationIdentityRef.current
     void (async () => {
       const runtime = await getQzRuntimeInfo().catch(() => ({ connected: false, version: null }))
@@ -1055,9 +1077,16 @@ export function RestaurantPrintingProvider({ children }: { children: ReactNode }
     }
   }, [activeRestaurantId, canUseRestaurantPrinting, isPlatformOwner, user])
 
-  const retryQueuedPrint = useCallback(async (jobId: string) => {
+  const retryQueuedPrint = useCallback(async (
+    jobId: string,
+    options?: { confirmManualReprint?: boolean; stationKey?: string },
+  ) => {
     try {
-      await retryPrintJob(jobId, 'Retried by staff from the print task centre.')
+      await retryPrintJob(jobId, {
+        reason: 'Retried by staff from the print task centre.',
+        confirmManualReprint: options?.confirmManualReprint,
+        stationKey: options?.stationKey,
+      })
       toast.success('Print job queued again')
       await refreshPrintJobs()
       await runPrintSweep(true)
@@ -1068,9 +1097,148 @@ export function RestaurantPrintingProvider({ children }: { children: ReactNode }
     }
   }, [refreshPrintJobs, runPrintSweep])
 
+  const resolveQueuedPrint = useCallback(async (
+    jobId: string,
+    action: PrintJobResolutionAction,
+    options?: { note?: string; stationKey?: string },
+  ) => {
+    try {
+      await resolvePrintJob(jobId, {
+        action,
+        note: options?.note,
+        stationKey: options?.stationKey,
+      })
+      toast.success(
+        action === 'ConfirmPrinted'
+          ? 'Marked as printed'
+          : action === 'Reprint'
+            ? 'Reprint job queued'
+            : 'Print job cancelled',
+      )
+      await refreshPrintJobs()
+      await runPrintSweep(true)
+    } catch (error) {
+      toast.error('Could not resolve print job', {
+        description: error instanceof Error ? error.message : 'The request failed.',
+      })
+    }
+  }, [refreshPrintJobs, runPrintSweep])
+
   const printOrder = useCallback(async (order: AdminOrder): Promise<GlobalPrintResult> => {
     const currentSettings = settingsRef.current
     if (currentSettings.mode === 'browser') return 'browser'
+
+    if (currentSettings.mode === 'star-cloudprnt') {
+      if (!activeRestaurantId) {
+        toast.error('Choose a restaurant before sending to Star CloudPRNT')
+        return 'failed'
+      }
+      if (manualPrintInFlightRef.current.has(order.id)) {
+        return 'queued'
+      }
+      manualPrintInFlightRef.current.add(order.id)
+      setPrintingOrderId(order.id)
+      try {
+        const overview = await getCloudPrntOverview(activeRestaurantId)
+        const cloudStations = overview.stations.filter((item) => item.mode === 'StarCloudPrnt')
+        const preferredKey = currentSettings.cloudPrntDefaultStationKey.trim()
+        const validPreferred = preferredKey
+          ? cloudStations.find((item) => item.stationKey === preferredKey)
+          : undefined
+        const candidate = validPreferred
+          ?? cloudStations.find((item) => item.stationRole === 'kitchen' && item.cloudPrntOnline)
+          ?? cloudStations.find((item) => item.cloudPrntOnline)
+          ?? cloudStations[0]
+        const stationKey = candidate?.stationKey ?? ''
+        if (!stationKey) {
+          toast.error('No Star CloudPRNT printer configured', {
+            description: 'Open Printer settings → Star CloudPRNT to add a cloud printer first.',
+          })
+          return 'failed'
+        }
+        await requestOrderReprint(order.id, {
+          stationKey,
+          restaurantId: activeRestaurantId,
+          reason: 'Manual print requested from the staff order card.',
+        })
+        toast.success('Sent to Star CloudPRNT queue', { description: order.orderNumber })
+        await refreshPrintJobs()
+        return 'queued'
+      } catch (error) {
+        toast.error('Could not queue ticket for Star CloudPRNT', {
+          description: error instanceof Error ? error.message : 'The request failed.',
+        })
+        return 'failed'
+      } finally {
+        manualPrintInFlightRef.current.delete(order.id)
+        setPrintingOrderId((current) => (current === order.id ? null : current))
+      }
+    }
+
+    if (currentSettings.mode === 'print-bridge' || currentSettings.mode === 'android-direct') {
+      const isAndroidDirect = currentSettings.mode === 'android-direct'
+      const modeLabel = printerModeLabels[currentSettings.mode]
+      if (!activeRestaurantId) {
+        toast.error(`Choose a restaurant before sending to ${modeLabel}`)
+        return 'failed'
+      }
+      if (manualPrintInFlightRef.current.has(order.id)) {
+        return 'queued'
+      }
+      manualPrintInFlightRef.current.add(order.id)
+      setPrintingOrderId(order.id)
+      try {
+        let androidDeviceId: string | null = null
+        if (isAndroidDirect) {
+          const { DineFlowPrinter } = await import('@/lib/androidPrinter')
+          const nativeStatus = await DineFlowPrinter.getStatus()
+          if (!nativeStatus.paired || !nativeStatus.deviceId) {
+            toast.error('Android print station is not paired', {
+              description: 'Open Printer settings → Android Direct and pair this device first.',
+            })
+            return 'failed'
+          }
+          androidDeviceId = nativeStatus.deviceId
+        }
+        const preferredKey = (isAndroidDirect
+          ? currentSettings.androidDirectDefaultStationKey
+          : currentSettings.bridgeDefaultStationKey).trim()
+        const overview = await getPrintBridgeOverview(activeRestaurantId)
+        const scopedStations = overview.stations.filter((item) => (
+          item.mode === 'PrintBridge' && (!isAndroidDirect || item.bridgeDeviceId === androidDeviceId)
+        ))
+        const preferred = preferredKey
+          ? scopedStations.find((item) => item.stationKey === preferredKey)
+          : undefined
+        const candidate = preferred
+          ?? scopedStations.find((item) => item.stationRole === 'kitchen' && item.bridgeOnline)
+          ?? scopedStations.find((item) => item.bridgeOnline)
+          ?? scopedStations[0]
+        const stationKey = candidate?.stationKey ?? ''
+        if (!stationKey) {
+          toast.error(`No ${modeLabel} station configured`, {
+            description: `Open Printer settings → ${modeLabel} to add a printer station for this device first.`,
+          })
+          return 'failed'
+        }
+        await requestOrderReprint(order.id, {
+          stationKey,
+          restaurantId: activeRestaurantId,
+          reason: 'Manual print requested from the staff order card.',
+        })
+        toast.success(`Sent to ${modeLabel} queue`, { description: order.orderNumber })
+        await refreshPrintJobs()
+        return 'queued'
+      } catch (error) {
+        toast.error(`Could not queue ticket for ${modeLabel}`, {
+          description: error instanceof Error ? error.message : 'The request failed.',
+        })
+        return 'failed'
+      } finally {
+        manualPrintInFlightRef.current.delete(order.id)
+        setPrintingOrderId((current) => (current === order.id ? null : current))
+      }
+    }
 
     if (currentSettings.mode !== 'qz-tray' || !activeRestaurantId) {
       return await dispatchOrderTicket(order) ? 'sent' : 'failed'
@@ -1114,7 +1282,13 @@ export function RestaurantPrintingProvider({ children }: { children: ReactNode }
     const operation = frontCounterDispatchChainRef.current
       .catch(() => undefined)
       .then(async () => {
-        if (currentSettings.mode === 'qz-tray') {
+        if (
+          currentSettings.mode === 'print-bridge'
+          || currentSettings.mode === 'android-direct'
+          || currentSettings.mode === 'star-cloudprnt'
+        ) {
+          throw new Error(`Customer receipt printing via ${printerModeLabels[currentSettings.mode]} is not enabled yet. Use Browser or QZ Tray for Front Counter receipts.`)
+        } else if (currentSettings.mode === 'qz-tray') {
           await printThermalDocumentWithQzTray(job, currentSettings)
         } else if (currentSettings.mode === 'web-serial') {
           await printThermalDocumentWithWebSerial(job, currentSettings)
@@ -1182,7 +1356,52 @@ export function RestaurantPrintingProvider({ children }: { children: ReactNode }
             { quantity: 1, name: '0123456789 !@#$%', optionGroups: [] },
           ],
         }
-        if (currentSettings.mode === 'qz-tray') {
+        if (currentSettings.mode === 'star-cloudprnt') {
+          if (!activeRestaurantId) {
+            throw new Error('Select a restaurant before sending a Star CloudPRNT test ticket.')
+          }
+          const overview = await getCloudPrntOverview(activeRestaurantId)
+          const cloudStations = overview.stations.filter((item) => item.mode === 'StarCloudPrnt')
+          const preferredKey = currentSettings.cloudPrntDefaultStationKey.trim()
+          const candidate = (preferredKey ? cloudStations.find((item) => item.stationKey === preferredKey) : undefined)
+            ?? cloudStations.find((item) => item.cloudPrntOnline)
+            ?? cloudStations[0]
+          const stationKey = candidate?.stationKey ?? ''
+          if (!stationKey) {
+            throw new Error('Add a Star CloudPRNT station first.')
+          }
+          await sendCloudPrntTestTicket(stationKey, activeRestaurantId)
+        } else if (currentSettings.mode === 'print-bridge' || currentSettings.mode === 'android-direct') {
+          const isAndroidDirect = currentSettings.mode === 'android-direct'
+          const modeLabel = printerModeLabels[currentSettings.mode]
+          if (!activeRestaurantId) {
+            throw new Error(`Select a restaurant before sending a ${modeLabel} test ticket.`)
+          }
+          let androidDeviceId: string | null = null
+          if (isAndroidDirect) {
+            const { DineFlowPrinter } = await import('@/lib/androidPrinter')
+            const nativeStatus = await DineFlowPrinter.getStatus()
+            if (!nativeStatus.paired || !nativeStatus.deviceId) {
+              throw new Error('Pair this Android device before sending a queued test ticket.')
+            }
+            androidDeviceId = nativeStatus.deviceId
+          }
+          const preferredKey = (isAndroidDirect
+            ? currentSettings.androidDirectDefaultStationKey
+            : currentSettings.bridgeDefaultStationKey).trim()
+          const overview = await getPrintBridgeOverview(activeRestaurantId)
+          const scopedStations = overview.stations.filter((item) => (
+            item.mode === 'PrintBridge' && (!isAndroidDirect || item.bridgeDeviceId === androidDeviceId)
+          ))
+          const candidate = (preferredKey ? scopedStations.find((item) => item.stationKey === preferredKey) : undefined)
+            ?? scopedStations.find((item) => item.bridgeOnline)
+            ?? scopedStations[0]
+          const stationKey = candidate?.stationKey ?? ''
+          if (!stationKey) {
+            throw new Error(`Add a ${modeLabel} printer station for this device first.`)
+          }
+          await sendBridgeTestTicket(stationKey, activeRestaurantId)
+        } else if (currentSettings.mode === 'qz-tray') {
           await printThermalDocumentWithQzTray({ kind: 'kitchen', ticket }, currentSettings)
         } else if (currentSettings.mode === 'web-serial') {
           await printThermalDocumentWithWebSerial({ kind: 'kitchen', ticket }, currentSettings)
@@ -1203,7 +1422,7 @@ export function RestaurantPrintingProvider({ children }: { children: ReactNode }
         description: error instanceof Error ? error.message : 'The print request failed.',
       })
     }
-  }, [])
+  }, [activeRestaurantId])
 
   const value = useMemo<RestaurantPrintingContextValue>(() => ({
     settings,
@@ -1238,6 +1457,7 @@ export function RestaurantPrintingProvider({ children }: { children: ReactNode }
     setAutoAcceptOrders,
     refreshPrintJobs,
     retryQueuedPrint,
+    resolveQueuedPrint,
     printOrder,
     printFrontCounterReceipt,
     printTestTicket,
@@ -1272,6 +1492,7 @@ export function RestaurantPrintingProvider({ children }: { children: ReactNode }
     printingOrderId,
     refreshPrintJobs,
     retryQueuedPrint,
+    resolveQueuedPrint,
     setPlatformRestaurantId,
     setAutoAcceptOrders,
     settings,

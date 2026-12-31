@@ -1,3 +1,4 @@
+import { resolveApiUrl } from '@/lib/apiOrigin'
 import { getRequestErrorMessage } from '@/lib/requestErrorMessage'
 import { getStoredToken, type CreateCheckoutSessionResponse, type CheckoutOptions } from './auth'
 import { createUuid } from '../lib/uuid'
@@ -325,7 +326,7 @@ async function cartRequest<T>(
   // A request with no deadline is one the caller can never recover from: fetch waits on the
   // browser's own timeout, which on a stalled mobile connection can be minutes, and until then the
   // screen is frozen with nothing to act on.
-  const response = await fetch(path, {
+  const response = await fetch(resolveApiUrl(path), {
     ...options,
     headers,
     ...(timeoutMs ? { signal: AbortSignal.timeout(timeoutMs) } : {}),

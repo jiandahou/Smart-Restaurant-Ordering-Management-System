@@ -5,6 +5,7 @@ import {
   LogLevel,
 } from '@microsoft/signalr'
 import { getStoredToken } from '@/api/auth'
+import { resolveApiUrl } from '@/lib/apiOrigin'
 
 
 export type OrderRealtimeUpdate = {
@@ -37,7 +38,7 @@ export type OrderRealtimeClient = {
 
 export function createOrderRealtimeClient(handlers: OrderRealtimeHandlers): OrderRealtimeClient {
   const connection = new HubConnectionBuilder()
-    .withUrl('/api/hubs/orders', {
+    .withUrl(resolveApiUrl('/api/hubs/orders'), {
       accessTokenFactory: () => getStoredToken() ?? '',
     })
     .withAutomaticReconnect([0, 2_000, 5_000, 10_000, 30_000])

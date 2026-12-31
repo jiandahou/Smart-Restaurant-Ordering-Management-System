@@ -19,6 +19,7 @@ import { readStoredThermalPrinterSettings } from '@/lib/thermalPrinter'
 
 const openPrintTasks = vi.hoisted(() => vi.fn())
 const retryQueuedPrint = vi.hoisted(() => vi.fn())
+const resolveQueuedPrint = vi.hoisted(() => vi.fn())
 const getStaffOrders = vi.hoisted(() => vi.fn())
 const printing = vi.hoisted(() => ({ printTasksRequested: false }))
 
@@ -115,12 +116,12 @@ describe('the print attention banner', () => {
  * The task list itself, which is where the identity and the recovery live.
  */
 describe('the print task list', () => {
-  async function showTasks(jobs: PrintJob[]) {
+  async function showTasks(jobs: PrintJob[], mode: 'qz-tray' | 'print-bridge' = 'qz-tray') {
     const { PrinterSettingsDialog } = await import('./StaffOrdersPage')
     render(
       <PrinterSettingsDialog
         open
-        kitchenSettings={{ ...readStoredThermalPrinterSettings(), mode: 'qz-tray' }}
+        kitchenSettings={{ ...readStoredThermalPrinterSettings(), mode }}
         frontCounterSettings={readStoredThermalPrinterSettings()}
         onKitchenSettingsChange={() => undefined}
         onFrontCounterSettingsChange={() => undefined}
@@ -134,11 +135,13 @@ describe('the print task list', () => {
           failedCount: jobs.filter((item) => item.state === 'Failed').length,
           deadLetterCount: jobs.filter((item) => item.state === 'DeadLetter').length,
           pendingCount: 0,
+          unknownNeedsManualCheckCount: jobs.filter((item) => item.state === 'UnknownNeedsManualCheck').length,
         }}
         printJobsLoading={false}
         showPrintTasks={false}
         onPrintTasksShown={() => undefined}
         onRetryPrintJob={retryQueuedPrint}
+        onResolvePrintJob={resolveQueuedPrint}
         onRefreshPrintJobs={() => undefined}
       />,
     )
@@ -173,5 +176,38 @@ describe('the print task list', () => {
     await showTasks([job({ state: 'Completed' })])
 
     expect(screen.queryByRole('button', { name: /retry/i })).not.toBeInTheDocument()
+  })
+
+  it('surfaces UnknownNeedsManualCheck jobs above failures with explicit manual verification actions', async () => {
+    const user = await showTasks([
+      job({ id: 'job-failed', state: 'Failed', order: { orderNumber: 'ORD-FAILED' } as PrintJob['order'] }),
+      job({
+        id: 'job-unknown',
+        state: 'UnknownNeedsManualCheck',
+        targetStationRole: 'kitchen',
+        lastError: 'TCP reset after partial write.',
+        order: { orderNumber: 'ORD-UNKNOWN' } as PrintJob['order'],
+      }),
+    ], 'print-bridge')
+
+    const shown = (await screen.findAllByText(/ORD-/)).map((node) => node.textContent)
+    expect(shown[0]).toBe('ORD-UNKNOWN')
+    expect(screen.getByText(/check the physical printer before reprinting/i)).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: /already printed/i }))
+    expect(resolveQueuedPrint).toHaveBeenCalledWith(
+      'job-unknown',
+      'ConfirmPrinted',
+      expect.objectContaining({ note: expect.any(String) }),
+    )
+
+    await user.click(screen.getByRole('button', { name: /reprint ord-unknown/i }))
+    expect(screen.getByRole('alertdialog')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: /queue reprint/i }))
+    expect(resolveQueuedPrint).toHaveBeenCalledWith(
+      'job-unknown',
+      'Reprint',
+      expect.objectContaining({ note: expect.any(String) }),
+    )
   })
 })
