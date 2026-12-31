@@ -23,6 +23,14 @@ Assign stations to the paired device in printing settings and send a test ticket
 
 All commands accept `--data-dir DIR` (default is DineFlowPrintBridge under the account's LocalApplicationData). Use one persistent private directory per agent. Protect device.json and ledger.json with account-only ACLs on Windows. POSIX files are created with mode 0600. Stop the service before pairing again. Revoke lost devices from the staff UI.
 
+## Wi-Fi printer timing
+
+The HS-M80 (ATBM1.0.0) can still be printing after TCP accepts a ticket. The agent waits **5,000 ms** after a send finishes before opening the next connection to the same case-insensitive host and port. Orders, reprints and test tickets share this queue. Use the same host spelling across stations because DNS aliases and IP addresses have separate queues. Cooldowns are held in memory and reset on restart.
+
+Set `run --cooldown-ms 5000` or `DINEFLOW_BRIDGE_COOLDOWN_MS=5000`. The command-line value takes precedence. Values are clamped to 0–60,000 ms. Zero disables the cooldown.
+
+Different printers can send concurrently. The agent limits new claims based on the busiest queue to leave time on the 90-second lease. It waits before connecting and reporting Sending, which renews the lease. Each write is at most 2,048 bytes with 15 ms between writes. After flushing, the agent shuts down the TCP send side and waits 250 ms before closing to give the final cut command time to drain.
+
 ## Startup
 
 * Linux ARM64 — create a dedicated dineflow user and a private directory /var/lib/dineflow-print-bridge owned by that account. Install the binary at /opt/dineflow/DineFlow.PrintBridgeAgent. Pair as dineflow with `--data-dir /var/lib/dineflow-print-bridge`. Copy deploy/systemd/dineflow-print-bridge.service to /etc/systemd/system/, then run `sudo systemctl daemon-reload` and `sudo systemctl enable --now dineflow-print-bridge`.

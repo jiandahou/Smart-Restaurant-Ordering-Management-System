@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Net;
 using System.Net.Http.Json;
 using System.Net.Sockets;
@@ -11,7 +12,7 @@ string? Option(string key) => Array.IndexOf(args, "--" + key) is var i && i >= 0
 var command = args.FirstOrDefault();
 if (command is not ("pair" or "status" or "run"))
 {
-    Console.Error.WriteLine("Usage: pair --server URL --code CODE | run [--once] | status [--data-dir DIR]");
+    Console.Error.WriteLine("Usage: pair --server URL --code CODE | run [--once] [--cooldown-ms MS] | status [--data-dir DIR]");
     return 2;
 }
 
@@ -83,11 +84,18 @@ try
     int Interval(string flag, int fallback) => Math.Clamp(int.Parse(Option(flag) ?? fallback.ToString()), 1, 3600);
     var poll = Interval("poll-seconds", device.PollIntervalSeconds);
     var heartbeat = Interval("heartbeat-seconds", device.HeartbeatIntervalSeconds);
+    var cooldownMs = Math.Clamp(int.Parse(Option("cooldown-ms") ??
+        Environment.GetEnvironmentVariable("DINEFLOW_BRIDGE_COOLDOWN_MS") ?? "5000"), 0, 60_000);
+    var printers = new Dictionary<string, PrinterQueue>(StringComparer.OrdinalIgnoreCase);
+    var active = new Dictionary<Guid, (PrinterQueue Printer, Task Work)>();
     var nextHeartbeat = DateTime.MinValue;
     void Record(Entry entry)
     {
-        ledger[entry.Id] = entry;
-        Save(ledgerFile, ledger);
+        lock (ledger)
+        {
+            ledger[entry.Id] = entry;
+            Save(ledgerFile, ledger);
+        }
     }
 
     async Task Report(Entry e, string status, string? error = null)
@@ -116,11 +124,25 @@ try
         }
     }
 
-    async Task Send(Ticket ticket)
+    bool ConsumeDropAck()
     {
-        var id = ticket.JobId ?? ticket.TestId ?? throw new InvalidDataException("Missing ticket ID.");
+        lock (ledger)
+        {
+            if (!drop && !File.Exists(dropFile)) return false;
+            if (File.Exists(dropFile)) File.Delete(dropFile!);
+            drop = false;
+            return true;
+        }
+    }
+
+    async Task Send(Ticket ticket, Guid id, PrinterQueue printer, Task predecessor)
+    {
+        // A failed request is handled by the polling loop. Keep this printer's FIFO moving.
+        await predecessor.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
         var e = new Entry(id, ticket.TestId.HasValue, ticket.LeaseToken, Guid.NewGuid(), "Sending", 0);
-        if (ledger.TryGetValue(id, out var previous))
+        Entry? previous;
+        lock (ledger) ledger.TryGetValue(id, out previous);
+        if (previous != null)
         {
             if (previous.State is "BytesWritten" or "Acked" or "Closed")
             {
@@ -138,6 +160,12 @@ try
         if (bytes.Length == 0 || !Convert.ToHexString(SHA256.HashData(bytes)).Equals(ticket.PayloadSha256, StringComparison.OrdinalIgnoreCase))
             throw new InvalidDataException("Payload hash mismatch.");
 
+        if (printer.FinishedAt is long finished)
+        {
+            var remaining = cooldownMs - Stopwatch.GetElapsedTime(finished).TotalMilliseconds;
+            if (remaining > 0) await Task.Delay((int)Math.Ceiling(remaining));
+        }
+
         using var tcp = new TcpClient { NoDelay = true };
         using var connect = new CancellationTokenSource(TimeSpan.FromSeconds(5));
         try { await tcp.ConnectAsync(ticket.PrinterHost, ticket.PrinterPort, connect.Token); }
@@ -154,12 +182,15 @@ try
             using var stream = tcp.GetStream();
             while (e.Bytes < bytes.Length)
             {
-                int size = Math.Min(4096, bytes.Length - e.Bytes);
+                int size = Math.Min(2048, bytes.Length - e.Bytes);
                 await stream.WriteAsync(bytes.AsMemory(e.Bytes, size), timeout.Token);
                 e = e with { Bytes = e.Bytes + size };
-                if (e.Bytes < bytes.Length) await Task.Delay(5, timeout.Token);
+                if (e.Bytes < bytes.Length) await Task.Delay(15, timeout.Token);
             }
             await stream.FlushAsync(timeout.Token);
+            try { tcp.Client.Shutdown(SocketShutdown.Send); }
+            catch (SocketException) { /* The printer may already have closed its end. */ }
+            await Task.Delay(250);
         }
         catch (Exception ex) when (ex is IOException or SocketException or OperationCanceledException)
         {
@@ -167,12 +198,15 @@ try
             Record(e with { State = "ReportedUnknown" });
             return;
         }
+        finally
+        {
+            // Even a partial write can leave the printer busy.
+            printer.FinishedAt = Stopwatch.GetTimestamp();
+        }
         e = e with { State = "BytesWritten" };
         Record(e);
-        if (!e.Test && (drop || File.Exists(dropFile)))
+        if (!e.Test && ConsumeDropAck())
         {
-            if (File.Exists(dropFile)) File.Delete(dropFile!);
-            drop = false;
             Console.WriteLine($"TEST: skipped ACK for {id}");
             return;
         }
@@ -184,15 +218,43 @@ try
     {
         try
         {
-            foreach (var pending in ledger.Values.Where(e => e.State is "Sending" or "BytesWritten").ToArray())
-                await Recover(pending);
+            foreach (var (id, item) in active.Where(pair => pair.Value.Work.IsCompleted).ToArray())
+            {
+                active.Remove(id);
+                item.Printer.Pending--;
+                await item.Work;
+            }
+            Entry[] outstanding;
+            lock (ledger)
+                outstanding = ledger.Values.Where(e => !active.ContainsKey(e.Id) &&
+                    e.State is "Sending" or "BytesWritten").ToArray();
+            foreach (var pending in outstanding) await Recover(pending);
             if (DateTime.UtcNow >= nextHeartbeat)
             {
                 await Post<JsonElement>("heartbeat", new { agentVersion = Version, hostname = Environment.MachineName });
                 nextHeartbeat = DateTime.UtcNow.AddSeconds(heartbeat);
             }
-            var batch = await Post<Batch>("jobs/claim", new { maxJobs = 5 });
-            foreach (var ticket in batch.Jobs.Concat(batch.TestTickets)) await Send(ticket);
+            // Claims can all target one printer. Budget 60 of the 90 lease seconds
+            // for queued work, including a possible cooldown from the last poll.
+            int busiest = printers.Values.Select(p => p.Pending).DefaultIfEmpty().Max();
+            int capacity = Math.Max(1, 60_000 / (cooldownMs + 1_000));
+            int maxJobs = Math.Min(5, capacity - busiest);
+            if (maxJobs > 0)
+            {
+                var batch = await Post<Batch>("jobs/claim", new { maxJobs });
+                foreach (var ticket in batch.Jobs.Concat(batch.TestTickets))
+                {
+                    var id = ticket.JobId ?? ticket.TestId ?? throw new InvalidDataException("Missing ticket ID.");
+                    if (active.ContainsKey(id)) continue;
+                    var key = $"{ticket.PrinterHost}:{ticket.PrinterPort}";
+                    if (!printers.TryGetValue(key, out var printer))
+                        printers[key] = printer = new PrinterQueue();
+                    printer.Pending++;
+                    printer.Tail = Send(ticket, id, printer, printer.Tail);
+                    active.Add(id, (printer, printer.Tail));
+                }
+            }
+            if (once) await Task.WhenAll(active.Values.Select(item => item.Work));
         }
         catch (Exception ex) when (!once && ex is HttpRequestException or TaskCanceledException)
         {
@@ -214,3 +276,10 @@ record Entry(Guid Id, bool Test, Guid? LeaseToken, Guid TransportAttemptId, stri
 record Batch(Ticket[] Jobs, Ticket[] TestTickets);
 record Ticket(Guid? JobId, Guid? TestId, Guid? LeaseToken, string PrinterHost, int PrinterPort,
     byte[] PayloadBase64, string PayloadSha256);
+
+sealed class PrinterQueue
+{
+    public Task Tail { get; set; } = Task.CompletedTask;
+    public int Pending { get; set; }
+    public long? FinishedAt { get; set; }
+}
