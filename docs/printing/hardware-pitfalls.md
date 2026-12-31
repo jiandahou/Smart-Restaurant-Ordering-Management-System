@@ -35,6 +35,14 @@ Real-world hardware issues discovered during physical testing of **DineFlow Prin
 
 ---
 
-## 3. Ongoing Verification: Idle Soak Test (15m → 30m → 60m)
+## 3. Verified Wi-Fi Idle Soak Test (15m → 30m → 60m+)
 
-To ensure Print Bridge does not exhibit the legacy browser/QZ "unresponsive after long idle" failure mode, run 15-minute, 30-minute, and 60-minute unattended idle intervals with zero open browser tabs and verify each wake-up ticket prints within one poll cycle.
+To verify that **Print Bridge over Wi-Fi (`TCP 9100`)** does not exhibit the legacy browser/QZ/Bluetooth "unresponsive after long idle" failure mode, `DineFlow.PrintBridgeAgent` (`Jianda Mac Bridge`) ran unattended against the physical `HS-M80` (`192.168.0.15:9100`, `ATBM1.0.0` Wi-Fi) with **zero open browser tabs** across three escalating idle intervals on 2026-12-31:
+
+| Stage | Target / Actual Idle | Ticket / Order | Heartbeat Age Before Order | Result & Attempts | Claim → Completed | Total Queue → Completed |
+| --- | --- | --- | --- | --- | --- | --- |
+| Stage 1 | 15m / ~15m | `#010` (`ORD-20261231-595052`) | `9.6 s` (`online`) | `Completed` (`Attempts = 1`) | `0.67 s` | `1.06 s` |
+| Stage 2 | 30m / `32m 45s` | `#011` (`ORD-20261231-455739`) | `6.1 s` (`online`) | `Completed` (`Attempts = 1`) | `0.70 s` | `2.63 s` |
+| Stage 3 | 60m / `85m 05s` | `#012` (`ORD-20261231-764532`) | `0.8 s` (`online`) | `Completed` (`Attempts = 1`) | `0.58 s` | `1.80 s` |
+
+**Takeaway**: Over **2+ hours** of continuous unattended uptime including an **85-minute** completely idle gap, neither the `HS-M80` Wi-Fi (`TCP 9100`) listener nor `DineFlow.PrintBridgeAgent` went unresponsive — every wake-up order printed on the first attempt in `< 1 s` once claimed, with zero retries and zero errors. *(Note: Bluetooth SPP idle behavior has not yet been re-tested with `SerialBluetooth` transport and should be tested separately before recommending Bluetooth for unattended kitchens.)*
