@@ -1,3 +1,4 @@
+import { resolveApiUrl } from '@/lib/apiOrigin'
 import type { SquareCheckoutForm, StripeCheckoutForm } from './auth'
 import { cartParticipantTokenHeader, idempotencyKeyHeader } from './carts'
 import { createUuid } from '../lib/uuid'
@@ -195,7 +196,7 @@ async function splitRequest<T>(
     headers.set(idempotencyKeyHeader, idempotencyKey)
   }
 
-  const response = await fetch(path, {
+  const response = await fetch(resolveApiUrl(path), {
     ...options,
     headers,
     credentials: 'include',
@@ -310,7 +311,7 @@ export async function joinTableSplitBill(
   }
 
   const response = await fetch(
-    `/api/public/carts/${encodeURIComponent(cartId)}/split-bill/join`,
+    resolveApiUrl(`/api/public/carts/${encodeURIComponent(cartId)}/split-bill/join`),
     {
       method: 'POST',
       headers,
@@ -356,7 +357,7 @@ export async function cancelSplitPayment(
   headers.set(idempotencyKeyHeader, idempotencyKey)
 
   const response = await fetch(
-    `/api/public/carts/${encodeURIComponent(cartId)}/split-bill/payments/${encodeURIComponent(paymentId)}/cancel`,
+    resolveApiUrl(`/api/public/carts/${encodeURIComponent(cartId)}/split-bill/payments/${encodeURIComponent(paymentId)}/cancel`),
     { method: 'POST', headers, body: '{}', credentials: 'include' },
   )
   const text = await response.text()

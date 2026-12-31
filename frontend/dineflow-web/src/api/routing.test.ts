@@ -41,12 +41,13 @@ describe('API routing model', () => {
   })
 
   it('the SignalR hubs are reached on the same origin as the rest of the API', () => {
+    // Web browsers always use the relative path (resolveApiUrl is a strict no-op outside Capacitor native shells).
     const hubUrls = applicationSources
-      .flatMap(([, source]) => source.match(/\.withUrl\((['"`])[^'"`]*\1/g) ?? [])
+      .flatMap(([, source]) => source.match(/\.withUrl\((?:resolveApiUrl\()?(['"`])[^'"`]*\1\)?/g) ?? [])
 
     expect(hubUrls.length).toBeGreaterThan(0)
     for (const hubUrl of hubUrls) {
-      expect(hubUrl).toMatch(/\(['"`]\/api\/hubs\//)
+      expect(hubUrl).toMatch(/\.withUrl\((?:resolveApiUrl\()?['"`]\/api\/hubs\//)
     }
   })
 })

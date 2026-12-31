@@ -13,6 +13,7 @@ import { Avatar, AvatarFallback, AvatarImage } from '../components/ui/avatar'
 import { Button } from '../components/ui/button'
 import { Popover, PopoverContent, PopoverTrigger } from '../components/ui/popover'
 import { Switch } from '../components/ui/switch'
+import { resolveApiUrl } from '../lib/apiOrigin'
 import { useRestaurantPrinting } from '../printing/RestaurantPrintingContext'
 import { WorkspaceDrawer } from './WorkspaceNavigation'
 
@@ -21,7 +22,7 @@ function ConnectionCheck() {
   const checkBackend = async () => {
     setStatus('checking')
     try {
-      const response = await fetch('/health', { headers: { Accept: 'application/json' } })
+      const response = await fetch(resolveApiUrl('/health'), { headers: { Accept: 'application/json' } })
       if (!response.ok) throw new Error()
       setStatus('ok')
       toast.success('Backend is healthy')
@@ -175,7 +176,7 @@ function ServiceControls() {
         size="icon"
         className="relative"
         aria-label="Kitchen printer settings"
-        title={`Kitchen printer · ${printing.settings.mode === 'qz-tray' ? 'QZ Tray' : printing.settings.mode === 'star-cloudprnt' ? 'Star CloudPRNT' : printing.settings.mode === 'print-bridge' ? 'Print Bridge' : printing.settings.mode}`}
+        title={`Kitchen printer · ${printing.settings.mode === 'qz-tray' ? 'QZ Tray' : printing.settings.mode === 'android-direct' ? 'Android Direct' : printing.settings.mode === 'star-cloudprnt' ? 'Star CloudPRNT' : printing.settings.mode === 'print-bridge' ? 'Print Bridge' : printing.settings.mode}`}
         onClick={() => printing.setSettingsOpen(true)}
       >
         <Printer />

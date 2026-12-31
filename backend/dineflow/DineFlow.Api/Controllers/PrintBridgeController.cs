@@ -126,6 +126,8 @@ public sealed class PrintBridgeController(AppDbContext db, UserManager<Applicati
 
         var now = DateTime.UtcNow;
         var station = await Stations(access.RestaurantId).SingleOrDefaultAsync(s => s.StationKey == key, ct);
+        if (request.CreateOnly && station != null)
+            return Conflict(new { code = "station_key_exists", message = "A print station with this key already exists." });
         if (station == null)
         {
             station = new PrintStation { RestaurantId = access.RestaurantId, StationKey = key, Mode = "PrintBridge" };

@@ -43,6 +43,36 @@ public class PrintingController : PrintingControllerBase
     public PrintingController(AppDbContext db, UserManager<ApplicationUser> users, IEscPosRasterRenderer renderer)
         : base(db, users, renderer) { }
 
+    [HttpPost("raster/test-ticket")]
+    public async Task<ActionResult<RasterTestTicketResponse>> RasterTestTicket(
+        RasterTestTicketRequest request, CancellationToken ct)
+    {
+        if (request.PaperWidthMm is not (58 or 80))
+            return BadRequest(new { message = "paperWidthMm must be 58 or 80." });
+
+        // A generic sample has no restaurant data and needs no saved station.
+        if (request.RestaurantId.HasValue)
+        {
+            var access = await ResolveRestaurantAsync(request.RestaurantId, ct);
+            if (access.Error != null) return access.Error;
+        }
+
+        List<string> lines =
+        [
+            NormalizeOptional(request.Title, 120) ?? "DineFlow Android Test",
+            "TEST",
+            $"English raster test · {request.PaperWidthMm} mm",
+            "中文热敏光栅打印测试"
+        ];
+        if (NormalizeOptional(request.Subtitle, 160) is { } subtitle) lines.Add(subtitle);
+        if (NormalizeOptional(request.TransportLabel, 255) is { } label) lines.Add(label);
+        var payload = Renderer.RenderKitchenTicket(new RasterTicket(request.PaperWidthMm, lines,
+            request.CutPaper, request.BeepOnPrint, request.OpenCashDrawer));
+        Response.Headers.CacheControl = "no-store";
+        return Ok(new RasterTestTicketResponse(payload.Bytes, payload.PayloadSha256,
+            request.PaperWidthMm, payload.Bytes.Length));
+    }
+
     [HttpPut("stations/{stationKey}")]
     public async Task<ActionResult<PrintStationResponse>> UpsertStation(
         string stationKey,

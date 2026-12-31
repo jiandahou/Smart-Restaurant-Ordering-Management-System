@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Json;
+using System.Security.Cryptography;
 using System.Text.Json;
 using DineFlow.Application.Authorization;
 using DineFlow.Infrastructure.Menu;
@@ -66,6 +67,43 @@ public class PrintBridgeIntegrationTests : IAsyncLifetime
         });
 
     [RequiresPostgresFact]
+    public Task AndroidBluetooth() => CheckPrinter("SerialBluetooth", "AA:BB:CC:DD:EE:FF", null,
+        "SerialBluetooth", 9600, "Serial AA:BB:CC:DD:EE:FF @ 9600");
+
+    [RequiresPostgresFact]
+    public Task AndroidUsb() => CheckPrinter("Usb", "0416:5011:sn123", null, "Usb", null, "USB 0416:5011:sn123");
+
+    [RequiresPostgresFact]
+    public async Task RasterTestTicket()
+    {
+        const string path = Root + "raster/test-ticket";
+        using var anonymous = api.CreateClient();
+        Assert.Equal(HttpStatusCode.Unauthorized, (await anonymous.PostAsJsonAsync(path, new { })).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden,
+            (await staff.PostAsJsonAsync(path, new { restaurantId = Guid.NewGuid() })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest,
+            (await staff.PostAsJsonAsync(path, new { paperWidthMm = 57 })).StatusCode);
+        using var owner = await api.SignInAsAsync(DineFlowApiFactory.OwnerEmail, ApplicationRoles.PlatformOwner);
+        Assert.Equal(80, (await Json(owner.PostAsJsonAsync(path, new { }))).GetProperty("paperWidthMm").GetInt32());
+
+        foreach (var width in new[] { 58, 80 })
+        {
+            using var response = await staff.PostAsJsonAsync(path, new { restaurantId = restaurant, paperWidthMm = width });
+            response.EnsureSuccessStatusCode();
+            Assert.True(response.Headers.CacheControl?.NoStore);
+            var result = await response.Content.ReadFromJsonAsync<JsonElement>();
+            var bytes = result.GetProperty("payloadBase64").GetBytesFromBase64();
+            Assert.Equal(width, result.GetProperty("paperWidthMm").GetInt32());
+            Assert.Equal(bytes.Length, result.GetProperty("byteCount").GetInt32());
+            Assert.Equal(SHA256.HashData(bytes), Convert.FromHexString(result.GetProperty("payloadSha256").GetString()!));
+            Assert.Equal(new byte[] { 0x1b, 0x40 }, bytes[..2]);
+            var band = bytes.AsSpan().IndexOf(new byte[] { 0x1d, 0x76, 0x30 });
+            Assert.True(band >= 0);
+            Assert.Equal(width == 58 ? 48 : 72, bytes[band + 4]);
+        }
+    }
+
+    [RequiresPostgresFact]
     public Task SerialStation() => CheckPrinter("serialbluetooth", " COM4 ", 0, "SerialBluetooth", 9600, "Serial COM4 @ 9600");
 
     [RequiresPostgresFact]
@@ -110,6 +148,14 @@ public class PrintBridgeIntegrationTests : IAsyncLifetime
             using var response = await ConfigurePrinter(transport, host, port);
             Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         }
+        using var duplicate = await staff.PutAsJsonAsync(Bridge + "stations/kitchen", new
+        {
+            stationKey = "kitchen", name = "Duplicate Kitchen", stationRole = "kitchen", autoPrintEnabled = true,
+            transport = "Tcp9100", printerHost = "127.0.0.1", printerPort = 9101, paperWidthMm = 80,
+            bridgeDeviceId = device, createOnly = true
+        });
+        Assert.Equal(HttpStatusCode.Conflict, duplicate.StatusCode);
+        Assert.Equal("station_key_exists", (await duplicate.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("code").GetString());
     }
 
     private Task<JsonElement> Claim() => Json(agent.PostAsJsonAsync(Agent + "jobs/claim", new { maxJobs = 10 }));

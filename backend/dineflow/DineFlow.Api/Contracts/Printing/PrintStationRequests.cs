@@ -1,5 +1,18 @@
 namespace DineFlow.Api.Contracts.Printing;
 
+public sealed record RasterTestTicketRequest(
+    Guid? RestaurantId = null,
+    int PaperWidthMm = 80,
+    string? Title = null,
+    string? Subtitle = null,
+    string? TransportLabel = null,
+    bool CutPaper = true,
+    bool BeepOnPrint = true,
+    bool OpenCashDrawer = false);
+
+public sealed record RasterTestTicketResponse(
+    byte[] PayloadBase64, string PayloadSha256, int PaperWidthMm, int ByteCount);
+
 public sealed record UpsertPrintStationRequest(
     string StationKey,
     string? Name,

@@ -468,3 +468,29 @@
   background: color-mix(in srgb, #f59e0b 12%, transparent);
   color: #92400e;
 }
+
+.android-server-details {
+  margin-top: .75rem;
+  border: 1px solid var(--border);
+  border-radius: .75rem;
+  background: var(--background);
+  padding: .625rem .75rem;
+  font-size: .78rem;
+}
+.android-server-details summary {
+  display: flex;
+  align-items: center;
+  gap: .4rem;
+  cursor: pointer;
+  color: var(--muted-foreground);
+  font-weight: 560;
+}
+.android-server-body {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .5rem;
+  margin-top: .625rem;
+}
+.android-server-body input {
+  flex: 1 1 12rem;
+}

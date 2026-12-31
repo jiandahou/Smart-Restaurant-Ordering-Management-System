@@ -92,6 +92,7 @@ const staffRoles = new Set(['PlatformOwner', 'RestaurantOwner', 'Admin', 'Staff'
 
 export const printerModeLabels: Record<ThermalPrinterMode, string> = {
   browser: 'Browser',
+  'android-direct': 'Android Direct',
   'star-cloudprnt': 'Star CloudPRNT',
   'print-bridge': 'Print Bridge',
   'qz-tray': 'QZ Tray',
@@ -871,7 +872,7 @@ export function RestaurantPrintingProvider({ children }: { children: ReactNode }
 
   useEffect(() => {
     if (!canUseRestaurantPrinting || !activeRestaurantId) return
-    if (settings.mode === 'print-bridge' || settings.mode === 'star-cloudprnt') {
+    if (settings.mode === 'print-bridge' || settings.mode === 'android-direct' || settings.mode === 'star-cloudprnt') {
       const initialTimer = window.setTimeout(() => void refreshPrintJobs(), 0)
       const interval = window.setInterval(() => {
         if (document.visibilityState === 'visible') void refreshPrintJobs()
@@ -1174,9 +1175,11 @@ export function RestaurantPrintingProvider({ children }: { children: ReactNode }
       }
     }
 
-    if (currentSettings.mode === 'print-bridge') {
+    if (currentSettings.mode === 'print-bridge' || currentSettings.mode === 'android-direct') {
+      const isAndroidDirect = currentSettings.mode === 'android-direct'
+      const modeLabel = printerModeLabels[currentSettings.mode]
       if (!activeRestaurantId) {
-        toast.error('Choose a restaurant before sending to Print Bridge')
+        toast.error(`Choose a restaurant before sending to ${modeLabel}`)
         return 'failed'
       }
       if (manualPrintInFlightRef.current.has(order.id)) {
@@ -1185,18 +1188,36 @@ export function RestaurantPrintingProvider({ children }: { children: ReactNode }
       manualPrintInFlightRef.current.add(order.id)
       setPrintingOrderId(order.id)
       try {
-        let stationKey = currentSettings.bridgeDefaultStationKey.trim()
-        if (!stationKey) {
-          const overview = await getPrintBridgeOverview(activeRestaurantId)
-          const bridgeStations = overview.stations.filter((item) => item.mode === 'PrintBridge')
-          const candidate = bridgeStations.find((item) => item.stationRole === 'kitchen' && item.bridgeOnline)
-            ?? bridgeStations.find((item) => item.bridgeOnline)
-            ?? bridgeStations[0]
-          stationKey = candidate?.stationKey ?? ''
+        let androidDeviceId: string | null = null
+        if (isAndroidDirect) {
+          const { DineFlowPrinter } = await import('@/lib/androidPrinter')
+          const nativeStatus = await DineFlowPrinter.getStatus()
+          if (!nativeStatus.paired || !nativeStatus.deviceId) {
+            toast.error('Android print station is not paired', {
+              description: 'Open Printer settings → Android Direct and pair this device first.',
+            })
+            return 'failed'
+          }
+          androidDeviceId = nativeStatus.deviceId
         }
+        const preferredKey = (isAndroidDirect
+          ? currentSettings.androidDirectDefaultStationKey
+          : currentSettings.bridgeDefaultStationKey).trim()
+        const overview = await getPrintBridgeOverview(activeRestaurantId)
+        const scopedStations = overview.stations.filter((item) => (
+          item.mode === 'PrintBridge' && (!isAndroidDirect || item.bridgeDeviceId === androidDeviceId)
+        ))
+        const preferred = preferredKey
+          ? scopedStations.find((item) => item.stationKey === preferredKey)
+          : undefined
+        const candidate = preferred
+          ?? scopedStations.find((item) => item.stationRole === 'kitchen' && item.bridgeOnline)
+          ?? scopedStations.find((item) => item.bridgeOnline)
+          ?? scopedStations[0]
+        const stationKey = candidate?.stationKey ?? ''
         if (!stationKey) {
-          toast.error('No Print Bridge station configured', {
-            description: 'Open Printer settings → Print Bridge to add a LAN station first.',
+          toast.error(`No ${modeLabel} station configured`, {
+            description: `Open Printer settings → ${modeLabel} to add a printer station for this device first.`,
           })
           return 'failed'
         }
@@ -1205,11 +1226,11 @@ export function RestaurantPrintingProvider({ children }: { children: ReactNode }
           restaurantId: activeRestaurantId,
           reason: 'Manual print requested from the staff order card.',
         })
-        toast.success('Sent to Print Bridge queue', { description: order.orderNumber })
+        toast.success(`Sent to ${modeLabel} queue`, { description: order.orderNumber })
         await refreshPrintJobs()
         return 'queued'
       } catch (error) {
-        toast.error('Could not queue ticket for Print Bridge', {
+        toast.error(`Could not queue ticket for ${modeLabel}`, {
           description: error instanceof Error ? error.message : 'The request failed.',
         })
         return 'failed'
@@ -1261,7 +1282,11 @@ export function RestaurantPrintingProvider({ children }: { children: ReactNode }
     const operation = frontCounterDispatchChainRef.current
       .catch(() => undefined)
       .then(async () => {
-        if (currentSettings.mode === 'print-bridge' || currentSettings.mode === 'star-cloudprnt') {
+        if (
+          currentSettings.mode === 'print-bridge'
+          || currentSettings.mode === 'android-direct'
+          || currentSettings.mode === 'star-cloudprnt'
+        ) {
           throw new Error(`Customer receipt printing via ${printerModeLabels[currentSettings.mode]} is not enabled yet. Use Browser or QZ Tray for Front Counter receipts.`)
         } else if (currentSettings.mode === 'qz-tray') {
           await printThermalDocumentWithQzTray(job, currentSettings)
@@ -1346,19 +1371,34 @@ export function RestaurantPrintingProvider({ children }: { children: ReactNode }
             throw new Error('Add a Star CloudPRNT station first.')
           }
           await sendCloudPrntTestTicket(stationKey, activeRestaurantId)
-        } else if (currentSettings.mode === 'print-bridge') {
+        } else if (currentSettings.mode === 'print-bridge' || currentSettings.mode === 'android-direct') {
+          const isAndroidDirect = currentSettings.mode === 'android-direct'
+          const modeLabel = printerModeLabels[currentSettings.mode]
           if (!activeRestaurantId) {
-            throw new Error('Select a restaurant before sending a Print Bridge test ticket.')
+            throw new Error(`Select a restaurant before sending a ${modeLabel} test ticket.`)
           }
-          let stationKey = currentSettings.bridgeDefaultStationKey.trim()
-          if (!stationKey) {
-            const overview = await getPrintBridgeOverview(activeRestaurantId)
-            const candidate = overview.stations.find((item) => item.mode === 'PrintBridge' && item.bridgeOnline)
-              ?? overview.stations.find((item) => item.mode === 'PrintBridge')
-            stationKey = candidate?.stationKey ?? ''
+          let androidDeviceId: string | null = null
+          if (isAndroidDirect) {
+            const { DineFlowPrinter } = await import('@/lib/androidPrinter')
+            const nativeStatus = await DineFlowPrinter.getStatus()
+            if (!nativeStatus.paired || !nativeStatus.deviceId) {
+              throw new Error('Pair this Android device before sending a queued test ticket.')
+            }
+            androidDeviceId = nativeStatus.deviceId
           }
+          const preferredKey = (isAndroidDirect
+            ? currentSettings.androidDirectDefaultStationKey
+            : currentSettings.bridgeDefaultStationKey).trim()
+          const overview = await getPrintBridgeOverview(activeRestaurantId)
+          const scopedStations = overview.stations.filter((item) => (
+            item.mode === 'PrintBridge' && (!isAndroidDirect || item.bridgeDeviceId === androidDeviceId)
+          ))
+          const candidate = (preferredKey ? scopedStations.find((item) => item.stationKey === preferredKey) : undefined)
+            ?? scopedStations.find((item) => item.bridgeOnline)
+            ?? scopedStations[0]
+          const stationKey = candidate?.stationKey ?? ''
           if (!stationKey) {
-            throw new Error('Add a Print Bridge LAN station first.')
+            throw new Error(`Add a ${modeLabel} printer station for this device first.`)
           }
           await sendBridgeTestTicket(stationKey, activeRestaurantId)
         } else if (currentSettings.mode === 'qz-tray') {

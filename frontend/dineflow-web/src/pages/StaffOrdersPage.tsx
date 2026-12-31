@@ -1,8 +1,8 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   AlertCircle, AlertTriangle, Banknote, Bluetooth, Cable, CheckCircle2, ChefHat, ChevronDown, ChevronLeft, ChevronRight,
   CircleHelp, Cloud, Copy, Download, Eye, ListChecks, Printer, RefreshCw, ReceiptText, RotateCcw,
-  Scissors, Server, Volume2, Monitor, Check, ShieldCheck, ShieldOff, Usb,
+  Scissors, Server, TabletSmartphone, Volume2, Monitor, Check, ShieldCheck, ShieldOff, Usb,
 } from 'lucide-react'
 import { toast } from 'sonner'
 import {
@@ -103,6 +103,13 @@ import { ClearPrintQueue, PaperChoice, TicketPreview } from '@/components/printi
 import { PrintBridgePanel } from '@/components/printing/PrintBridgePanel'
 import { StarCloudPrntPanel } from '@/components/printing/StarCloudPrntPanel'
 import { PrintJobPreviewDialog } from '@/components/printing/PrintJobPreviewDialog'
+import { isCapacitorAndroid } from '@/lib/apiOrigin'
+
+const AndroidDirectPanel = lazy(() =>
+  import('@/components/printing/AndroidDirectPanel').then((module) => ({
+    default: module.AndroidDirectPanel,
+  })),
+)
 import '../styles/printer.css'
 import { PrinterReadinessPanel } from '@/components/printing/PrinterReadinessPanel'
 import type { PrinterReadiness } from '@/lib/thermalPrinter'
@@ -118,6 +125,7 @@ type ConnectionTestStatus = 'untested' | 'testing' | 'succeeded' | 'failed'
 
 const printerModeLabels: Record<ThermalPrinterMode, string> = {
   browser: 'Browser',
+  'android-direct': 'Android Direct',
   'star-cloudprnt': 'Star CloudPRNT',
   'print-bridge': 'Print Bridge',
   'qz-tray': 'QZ Tray',
@@ -1214,6 +1222,9 @@ export function PrinterSettingsDialog({
                     <SelectContent position="popper">
                       {printerArea === 'kitchen' ? (
                         <>
+                          {isCapacitorAndroid() ? (
+                            <SelectItem value="android-direct"><TabletSmartphone /> Android direct (TCP / BT / USB)</SelectItem>
+                          ) : null}
                           <SelectItem value="star-cloudprnt"><Cloud /> Star CloudPRNT</SelectItem>
                           <SelectItem value="print-bridge"><Server /> Print Bridge</SelectItem>
                         </>
@@ -1242,7 +1253,12 @@ export function PrinterSettingsDialog({
                 </label>
               </div>
 
-              {settings.mode === 'star-cloudprnt' ? (
+              {settings.mode === 'android-direct' ? (
+                <p className="text-xs leading-relaxed text-muted-foreground">
+                  Android Direct runs inside this device’s background service and uses each station’s own paper width,
+                  cut, buzzer, and cash drawer settings below.
+                </p>
+              ) : settings.mode === 'star-cloudprnt' ? (
                 <p className="text-xs leading-relaxed text-muted-foreground">
                   Star CloudPRNT uses each station’s own paper width, cut, buzzer, and cash drawer settings below.
                   The options above apply to Browser / QZ modes and serve as defaults when adding a new station.
@@ -1267,6 +1283,19 @@ export function PrinterSettingsDialog({
             </div>
             <TicketPreview kitchen={printerArea === 'kitchen'} width={settings.paperWidth} cut={settings.cutPaper} />
           </div>
+
+          {isCapacitorAndroid() && settings.mode === 'android-direct' ? (
+            <Suspense fallback={<div className="staff-printer-route-card text-xs text-muted-foreground">Loading Android printer settings…</div>}>
+              <AndroidDirectPanel
+                key={activePrintRestaurantId ?? 'none'}
+                restaurantId={activePrintRestaurantId}
+                defaultStationKey={settings.androidDirectDefaultStationKey}
+                onDefaultStationKeyChange={(stationKey) => onSettingsChange({ androidDirectDefaultStationKey: stationKey })}
+                paperWidthMm={settings.paperWidth === '58mm' ? 58 : 80}
+                onJobsChanged={onRefreshPrintJobs}
+              />
+            </Suspense>
+          ) : null}
 
           {settings.mode === 'star-cloudprnt' ? (
             <StarCloudPrntPanel

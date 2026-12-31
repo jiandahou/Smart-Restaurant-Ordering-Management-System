@@ -1023,6 +1023,7 @@ static string[] GetConfiguredCorsOrigins(IConfiguration configuration)
     }
 
     origins.Add("http://localhost:5173");
+    origins.Add("https://localhost");
     origins.Add("https://dineflow.theunknownfish.com");
 
     return origins

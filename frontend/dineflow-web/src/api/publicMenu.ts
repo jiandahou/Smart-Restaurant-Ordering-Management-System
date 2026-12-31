@@ -1,3 +1,4 @@
+import { resolveApiUrl } from '@/lib/apiOrigin'
 import { getRequestErrorMessage } from '@/lib/requestErrorMessage'
 
 export type PublicOrderingRestaurant = {
@@ -218,7 +219,7 @@ export function resolvePublicAssetUrl(
 }
 
 async function publicRequest<T>(path: string) {
-  const response = await fetch(path, {
+  const response = await fetch(resolveApiUrl(path), {
     headers: {
       Accept: 'application/json',
     },

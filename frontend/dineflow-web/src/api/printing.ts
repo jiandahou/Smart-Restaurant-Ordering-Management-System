@@ -1,4 +1,5 @@
 import { getStoredToken, request, type AdminOrder } from '@/api/auth'
+import { resolveApiUrl } from '@/lib/apiOrigin'
 
 export type PrintJobState =
   | 'Pending'
@@ -192,6 +193,7 @@ export type UpsertBridgeStationRequest = {
   openCashDrawer: boolean
   bridgeDeviceId?: string | null
   routingCategoryIds?: string[]
+  createOnly?: boolean
 }
 
 export type SendBridgeTestTicketResult = {
@@ -246,6 +248,24 @@ export type SendCloudPrntTestTicketResult = {
 export type ResolvePrintJobResult = {
   resolvedJob: PrintJob
   reprintJob: PrintJob | null
+}
+
+export type RasterTestTicketRequest = {
+  restaurantId?: string
+  paperWidthMm?: 58 | 80
+  title?: string
+  subtitle?: string
+  transportLabel?: string
+  cutPaper?: boolean
+  beepOnPrint?: boolean
+  openCashDrawer?: boolean
+}
+
+export type RasterTestTicketResult = {
+  payloadBase64: string
+  payloadSha256: string
+  paperWidthMm: number
+  byteCount: number
 }
 
 export function upsertPrintStation(
@@ -435,11 +455,19 @@ export function sendCloudPrntTestTicket(stationKey: string, restaurantId?: strin
   )
 }
 
+export function requestRasterTestTicket(payload: RasterTestTicketRequest) {
+  return request<RasterTestTicketResult>('/api/printing/raster/test-ticket', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  })
+}
+
 export async function fetchPrintJobRasterPreviewBlob(jobId: string): Promise<Blob> {
   const token = getStoredToken()
   const headers: Record<string, string> = {}
   if (token) headers.Authorization = `Bearer ${token}`
-  const response = await fetch(`/api/printing/jobs/${encodeURIComponent(jobId)}/raster-preview`, {
+  const response = await fetch(resolveApiUrl(`/api/printing/jobs/${encodeURIComponent(jobId)}/raster-preview`), {
     method: 'GET',
     headers,
   })

@@ -5,7 +5,8 @@ public record PairingCodeRequest(Guid? RestaurantId, string? Label, int? TtlMinu
 public record TestStationRequest(Guid? RestaurantId);
 public record BridgeStationRequest(string StationKey, Guid? RestaurantId, string Name, string StationRole,
     bool AutoPrintEnabled, string PrinterHost, int? PrinterPort, int PaperWidthMm, bool CutPaper,
-    bool BeepOnPrint, bool OpenCashDrawer, Guid? BridgeDeviceId, Guid[]? RoutingCategoryIds, string? Transport = null);
+    bool BeepOnPrint, bool OpenCashDrawer, Guid? BridgeDeviceId, Guid[]? RoutingCategoryIds, string? Transport = null,
+    bool CreateOnly = false);
 public record PairRequest(string PairingCode, string Name, string? Platform, string? AgentVersion,
     string? Hostname, string? LocalIpAddress);
 public record StationStatus(string StationKey, string PrinterStatus, string? LastError);

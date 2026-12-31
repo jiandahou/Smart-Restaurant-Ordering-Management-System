@@ -115,6 +115,7 @@ export function AppLayout() {
     // until a paid order fails to produce a docket.
     if (
       printing.settings.mode !== 'print-bridge'
+      && printing.settings.mode !== 'android-direct'
       && printing.settings.mode !== 'star-cloudprnt'
       && printing.settings.autoPrintNewOrders
       && printing.printerReadiness?.state === 'unreachable'

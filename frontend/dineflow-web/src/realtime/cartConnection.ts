@@ -5,6 +5,7 @@ import {
   LogLevel,
 } from '@microsoft/signalr'
 import type { Cart, SubmittedOrder } from '@/api/carts'
+import { resolveApiUrl } from '@/lib/apiOrigin'
 
 
 export type CartRealtimeUpdate = {
@@ -44,7 +45,7 @@ export function createCartRealtimeClient(
   handlers: CartRealtimeHandlers,
 ): CartRealtimeClient {
   const connection = new HubConnectionBuilder()
-    .withUrl('/api/hubs/carts')
+    .withUrl(resolveApiUrl('/api/hubs/carts'))
     .withAutomaticReconnect([0, 2_000, 5_000, 10_000, 30_000])
     .configureLogging(LogLevel.Warning)
     .build()
