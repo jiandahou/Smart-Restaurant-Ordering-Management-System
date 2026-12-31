@@ -174,11 +174,13 @@ export function PrintBridgeSetupGuide({
           </li>
 
           <li>
-            <strong><Terminal size={13} aria-hidden="true" className="inline-block mr-1" />3. Connect your LAN / Wi-Fi printer (TCP 9100)</strong>
+            <strong><Terminal size={13} aria-hidden="true" className="inline-block mr-1" />3. Connect your printer (LAN/Wi-Fi, USB, or Bluetooth)</strong>
             <p>
-              Hold the printer’s <strong>FEED</strong> button while turning it on to print a self-test slip and read its
-              IP address (e.g. <code>192.168.1.50</code>, port <code>9100</code>). Reserve a static IP for that printer
-              on your shop router, add it under <strong>LAN printer stations</strong> below, and press <strong>Test</strong>.
+              <strong>LAN / Wi-Fi (recommended):</strong> hold <strong>FEED</strong> while powering on the printer to read its
+              IP (e.g. <code>192.168.1.50</code>, port <code>9100</code>) and reserve a static IP on your router.
+              <br />
+              <strong>USB or Bluetooth / Serial:</strong> run <code>{meta.runPrefix} list-devices</code> on the bridge box to
+              list detected USB queues, <code>/dev/usb/lp*</code>, or Bluetooth COM ports, then add the station below and press <strong>Test</strong>.
             </p>
           </li>
         </ol>

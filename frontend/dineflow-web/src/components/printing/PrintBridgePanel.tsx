@@ -92,12 +92,37 @@ function uniqueDefaultStationKey(existingStations: PrintStation[]): string {
   return `station-${index}`
 }
 
+type BridgeTransport = 'Tcp9100' | 'SerialBluetooth' | 'Usb'
+
+const transportLabels: Record<BridgeTransport, string> = {
+  Tcp9100: 'LAN / Wi-Fi (TCP 9100)',
+  SerialBluetooth: 'Bluetooth / Serial',
+  Usb: 'USB (Local)',
+}
+
+function normalizeBridgeTransport(transport?: string | null): BridgeTransport {
+  if (transport === 'SerialBluetooth' || transport === 'Usb') return transport
+  return 'Tcp9100'
+}
+
+function formatStationEndpoint(station: PrintStation): string {
+  const transport = normalizeBridgeTransport(station.transport)
+  if (transport === 'SerialBluetooth') {
+    return `Bluetooth/Serial · ${station.printerHost ?? 'unset'} @ ${station.printerPort ?? 9600}`
+  }
+  if (transport === 'Usb') {
+    return `USB · ${station.printerHost ?? 'unset'}`
+  }
+  return `${station.printerHost ?? 'unset'}:${station.printerPort ?? 9100}`
+}
+
 type StationDraft = {
   isNew: boolean
   stationKey: string
   name: string
   stationRole: PrintStationRole
   autoPrintEnabled: boolean
+  transport: BridgeTransport
   printerHost: string
   printerPort: string
   paperWidthMm: 58 | 80
@@ -118,6 +143,7 @@ function emptyStationDraft(devices: PrintBridgeDevice[], existingStations: Print
     name: stationKey === 'kitchen' ? 'Kitchen' : stationKey === 'bar' ? 'Bar' : 'New station',
     stationRole: stationKey === 'bar' ? 'bar' : 'kitchen',
     autoPrintEnabled: Boolean(defaultDevice),
+    transport: 'Tcp9100',
     printerHost: '192.168.1.50',
     printerPort: '9100',
     paperWidthMm: 80,
@@ -130,14 +156,18 @@ function emptyStationDraft(devices: PrintBridgeDevice[], existingStations: Print
 }
 
 function stationToDraft(station: PrintStation): StationDraft {
+  const transport = normalizeBridgeTransport(station.transport)
   return {
     isNew: false,
     stationKey: station.stationKey,
     name: station.name,
     stationRole: station.stationRole ?? 'kitchen',
     autoPrintEnabled: station.autoPrintEnabled,
+    transport,
     printerHost: station.printerHost ?? '',
-    printerPort: String(station.printerPort ?? 9100),
+    printerPort: transport === 'Usb'
+      ? ''
+      : String(station.printerPort ?? (transport === 'SerialBluetooth' ? 9600 : 9100)),
     paperWidthMm: station.paperWidthMm === 58 ? 58 : 80,
     cutPaper: station.cutPaper ?? true,
     beepOnPrint: station.beepOnPrint ?? false,
@@ -342,9 +372,10 @@ export function PrintBridgePanel({
   const handleSaveStation = async () => {
     if (!stationDraft || !restaurantId) return
     const stationKey = stationDraft.stationKey.trim().toLowerCase()
+    const transport = stationDraft.transport
     const printerHost = stationDraft.printerHost.trim()
     const portRaw = stationDraft.printerPort.trim()
-    const printerPort = /^\d+$/.test(portRaw) ? Number(portRaw) : NaN
+    let printerPort: number | null = null
     if (!stationKey || !/^[a-z0-9][a-z0-9-_]{0,119}$/.test(stationKey)) {
       toast.error('Enter a valid station key', { description: 'Use lowercase letters, numbers, hyphens, or underscores (max 120).' })
       return
@@ -359,13 +390,33 @@ export function PrintBridgePanel({
       toast.error('Enter a station name')
       return
     }
-    if (!printerHost || /\s/.test(printerHost)) {
-      toast.error('Enter a valid printer IP address or hostname')
-      return
-    }
-    if (!Number.isInteger(printerPort) || printerPort < 1 || printerPort > 65535) {
-      toast.error('Printer port must be a whole number between 1 and 65535')
-      return
+    if (transport === 'Tcp9100') {
+      const parsedPort = /^\d+$/.test(portRaw) ? Number(portRaw) : NaN
+      if (!printerHost || /\s/.test(printerHost)) {
+        toast.error('Enter a valid printer IP address or hostname')
+        return
+      }
+      if (!Number.isInteger(parsedPort) || parsedPort < 1 || parsedPort > 65535) {
+        toast.error('Printer port must be a whole number between 1 and 65535')
+        return
+      }
+      printerPort = parsedPort
+    } else if (transport === 'SerialBluetooth') {
+      const parsedBaud = portRaw === '' ? 9600 : (/^\d+$/.test(portRaw) ? Number(portRaw) : NaN)
+      if (!printerHost || printerHost.startsWith('-')) {
+        toast.error('Enter a valid Bluetooth / serial port', { description: 'Examples: COM4, /dev/cu.StarMicronics, /dev/rfcomm0' })
+        return
+      }
+      if (!Number.isInteger(parsedBaud) || parsedBaud < 1200 || parsedBaud > 921600) {
+        toast.error('Baud rate must be between 1200 and 921600 (usually 9600 or 115200)')
+        return
+      }
+      printerPort = parsedBaud
+    } else {
+      if (!printerHost || printerHost.startsWith('-')) {
+        toast.error('Enter a USB printer queue name or device path', { description: 'Examples: star, POS80 Printer, or /dev/usb/lp0' })
+        return
+      }
     }
 
     setStationSaving(true)
@@ -376,6 +427,7 @@ export function PrintBridgePanel({
         name: stationDraft.name.trim(),
         stationRole: stationDraft.stationRole,
         autoPrintEnabled: stationDraft.autoPrintEnabled,
+        transport,
         printerHost,
         printerPort,
         paperWidthMm: stationDraft.paperWidthMm,
@@ -388,7 +440,7 @@ export function PrintBridgePanel({
       if (!defaultStationKey && onDefaultStationKeyChange) {
         onDefaultStationKeyChange(saved.stationKey)
       }
-      toast.success('Print station saved', { description: `${saved.name} → ${saved.printerHost}:${saved.printerPort}` })
+      toast.success('Print station saved', { description: `${saved.name} → ${formatStationEndpoint(saved)}` })
       setStationDraft(null)
       await loadOverview(true)
       onJobsChanged?.()
@@ -655,7 +707,7 @@ export function PrintBridgePanel({
       <div className="print-bridge-section">
         <div className="print-bridge-section-head">
           <div>
-            <h3><Printer size={15} aria-hidden="true" /> LAN printer stations (TCP 9100)</h3>
+            <h3><Printer size={15} aria-hidden="true" /> Printer stations (LAN / USB / Bluetooth)</h3>
             <p>Each station receives its own split ticket with independent deduplication.</p>
           </div>
           <Button
@@ -696,7 +748,7 @@ export function PrintBridgePanel({
                       {isDefault ? <Badge variant="secondary">Manual default</Badge> : null}
                     </div>
                     <p className="print-bridge-item-meta">
-                      <code>{station.printerHost ?? 'unset'}:{station.printerPort ?? 9100}</code>
+                      <code>{formatStationEndpoint(station)}</code>
                       {' · '}
                       {station.paperWidthMm ?? 80} mm
                       {' · '}
@@ -778,9 +830,9 @@ export function PrintBridgePanel({
       <Dialog open={Boolean(stationDraft)} onOpenChange={(open) => { if (!open) setStationDraft(null) }}>
         <DialogContent className="max-w-lg">
           <DialogHeader>
-            <DialogTitle>{stationDraft?.isNew ? 'Add LAN print station' : 'Edit LAN print station'}</DialogTitle>
+            <DialogTitle>{stationDraft?.isNew ? 'Add print station' : 'Edit print station'}</DialogTitle>
             <DialogDescription>
-              Route tickets to a thermal printer over TCP 9100 via your paired Print Bridge box.
+              Route tickets via LAN/Wi-Fi (TCP 9100), USB, or Bluetooth/Serial through your paired Print Bridge box.
             </DialogDescription>
           </DialogHeader>
           {stationDraft ? (
@@ -816,25 +868,101 @@ export function PrintBridgePanel({
                 </label>
               </div>
 
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-                <label className="staff-printer-field sm:col-span-2">
-                  <span>Printer IP / host</span>
-                  <Input
-                    value={stationDraft.printerHost}
-                    placeholder="192.168.1.50"
-                    onChange={(event) => setStationDraft((current) => current ? { ...current, printerHost: event.target.value } : current)}
-                  />
-                </label>
-                <label className="staff-printer-field">
-                  <span>Port</span>
-                  <Input
-                    inputMode="numeric"
-                    value={stationDraft.printerPort}
-                    placeholder="9100"
-                    onChange={(event) => setStationDraft((current) => current ? { ...current, printerPort: event.target.value } : current)}
-                  />
-                </label>
+              <div className="staff-printer-field">
+                <span>Connection type</span>
+                <Select
+                  value={stationDraft.transport}
+                  onValueChange={(value) => {
+                    const next = value as BridgeTransport
+                    setStationDraft((current) => {
+                      if (!current) return current
+                      const nextHost = next === 'Tcp9100'
+                        ? (current.transport === 'Tcp9100' ? current.printerHost : '192.168.1.50')
+                        : next === 'SerialBluetooth'
+                          ? (current.transport === 'SerialBluetooth' ? current.printerHost : 'COM4')
+                          : (current.transport === 'Usb' ? current.printerHost : 'star')
+                      const nextPort = next === 'Tcp9100'
+                        ? '9100'
+                        : next === 'SerialBluetooth'
+                          ? '9600'
+                          : ''
+                      return { ...current, transport: next, printerHost: nextHost, printerPort: nextPort }
+                    })
+                  }}
+                >
+                  <SelectTrigger aria-label="Station transport">
+                    <SelectValue>{transportLabels[stationDraft.transport]}</SelectValue>
+                  </SelectTrigger>
+                  <SelectContent position="popper">
+                    <SelectItem value="Tcp9100">LAN / Wi-Fi (TCP 9100 · Recommended)</SelectItem>
+                    <SelectItem value="Usb">USB Printer (Local Queue / /dev/usb)</SelectItem>
+                    <SelectItem value="SerialBluetooth">Bluetooth / Serial (COM / /dev)</SelectItem>
+                  </SelectContent>
+                </Select>
               </div>
+
+              {stationDraft.transport === 'Tcp9100' ? (
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                  <label className="staff-printer-field sm:col-span-2">
+                    <span>Printer IP / host</span>
+                    <Input
+                      value={stationDraft.printerHost}
+                      placeholder="192.168.1.50"
+                      onChange={(event) => setStationDraft((current) => current ? { ...current, printerHost: event.target.value } : current)}
+                    />
+                  </label>
+                  <label className="staff-printer-field">
+                    <span>Port</span>
+                    <Input
+                      inputMode="numeric"
+                      value={stationDraft.printerPort}
+                      placeholder="9100"
+                      onChange={(event) => setStationDraft((current) => current ? { ...current, printerPort: event.target.value } : current)}
+                    />
+                  </label>
+                </div>
+              ) : stationDraft.transport === 'SerialBluetooth' ? (
+                <div className="grid gap-2">
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                    <label className="staff-printer-field sm:col-span-2">
+                      <span>Bluetooth / Serial port</span>
+                      <Input
+                        value={stationDraft.printerHost}
+                        placeholder="COM4 or /dev/cu.StarMicronics or /dev/rfcomm0"
+                        onChange={(event) => setStationDraft((current) => current ? { ...current, printerHost: event.target.value } : current)}
+                      />
+                    </label>
+                    <label className="staff-printer-field">
+                      <span>Baud rate</span>
+                      <Input
+                        inputMode="numeric"
+                        value={stationDraft.printerPort}
+                        placeholder="9600"
+                        onChange={(event) => setStationDraft((current) => current ? { ...current, printerPort: event.target.value } : current)}
+                      />
+                    </label>
+                  </div>
+                  <p className="text-xs text-muted-foreground">
+                    Run <code>DineFlow.PrintBridgeAgent list-devices</code> on the bridge box to see available COM / Bluetooth ports.
+                    Note: LAN / Wi-Fi (TCP 9100) is more reliable than Bluetooth for busy kitchens.
+                  </p>
+                </div>
+              ) : (
+                <div className="grid gap-2">
+                  <label className="staff-printer-field">
+                    <span>USB printer queue name or device path</span>
+                    <Input
+                      value={stationDraft.printerHost}
+                      placeholder="star, POS80 Printer, or /dev/usb/lp0"
+                      onChange={(event) => setStationDraft((current) => current ? { ...current, printerHost: event.target.value } : current)}
+                    />
+                  </label>
+                  <p className="text-xs text-muted-foreground">
+                    On Windows/macOS enter the OS printer queue name (e.g. <code>star</code>); on Raspberry Pi enter <code>/dev/usb/lp0</code> or a CUPS queue name.
+                    Run <code>DineFlow.PrintBridgeAgent list-devices</code> to list detected printers.
+                  </p>
+                </div>
+              )}
 
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <div className="staff-printer-field">
@@ -1019,7 +1147,7 @@ export function PrintBridgePanel({
           <AlertDialogHeader>
             <AlertDialogTitle>Remove {stationToDelete?.name}?</AlertDialogTitle>
             <AlertDialogDescription>
-              Past print jobs remain in history, but new orders will no longer route to {stationToDelete?.printerHost}:{stationToDelete?.printerPort}.
+              Past print jobs remain in history, but new orders will no longer route to {stationToDelete ? formatStationEndpoint(stationToDelete) : ''}.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

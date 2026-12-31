@@ -28,6 +28,8 @@ const restaurantId = '11111111-1111-1111-1111-111111111111'
 describe('PrintBridgePanel', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    Element.prototype.hasPointerCapture = () => false
+    Element.prototype.scrollIntoView = () => undefined
     getAdminMenuCategories.mockResolvedValue([
       { id: 'cat-food', name: 'Hot Food' },
       { id: 'cat-drinks', name: 'Drinks' },
@@ -164,5 +166,42 @@ describe('PrintBridgePanel', () => {
 
     await user.click(screen.getByRole('tab', { name: /raspberry pi/i }))
     expect(screen.getByText(/systemd service/i)).toBeInTheDocument()
+  })
+
+  it('allows creating a USB or Bluetooth/Serial station', async () => {
+    const user = userEvent.setup()
+    upsertBridgeStation.mockResolvedValue({
+      id: 'st-usb',
+      restaurantId,
+      stationKey: 'bar',
+      name: 'Bar',
+      autoPrintEnabled: true,
+      mode: 'PrintBridge',
+      stationRole: 'bar',
+      transport: 'Usb',
+      printerHost: 'star',
+      printerPort: null,
+      paperWidthMm: 80,
+      bridgeDeviceId: 'dev-1',
+    })
+
+    render(<PrintBridgePanel restaurantId={restaurantId} paperWidthMm={80} />)
+    await screen.findByText('Hot Kitchen')
+
+    await user.click(screen.getByRole('button', { name: /add station/i }))
+    await user.click(screen.getByRole('combobox', { name: /station transport/i }))
+    await user.click(screen.getByRole('option', { name: /usb printer/i }))
+    await user.click(screen.getByRole('button', { name: /save station/i }))
+
+    await waitFor(() => {
+      expect(upsertBridgeStation).toHaveBeenCalledWith(
+        'bar',
+        expect.objectContaining({
+          transport: 'Usb',
+          printerHost: 'star',
+          printerPort: null,
+        }),
+      )
+    })
   })
 })

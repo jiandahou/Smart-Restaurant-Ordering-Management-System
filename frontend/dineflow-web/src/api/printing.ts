@@ -13,7 +13,7 @@ export type PrintJobState =
   | 'UnknownNeedsManualCheck'
 
 export type PrintStationMode = 'QzTray' | 'PrintBridge'
-export type PrintStationTransport = 'Qz' | 'Tcp9100'
+export type PrintStationTransport = 'Qz' | 'Tcp9100' | 'SerialBluetooth' | 'Usb'
 export type PrintStationRole = 'kitchen' | 'bar' | 'front-counter' | 'all' | string
 export type PrintJobResolutionAction = 'ConfirmPrinted' | 'Reprint' | 'Cancel'
 
@@ -162,8 +162,9 @@ export type UpsertBridgeStationRequest = {
   name: string
   stationRole: PrintStationRole
   autoPrintEnabled: boolean
+  transport: 'Tcp9100' | 'SerialBluetooth' | 'Usb'
   printerHost: string
-  printerPort: number
+  printerPort?: number | null
   paperWidthMm: 58 | 80
   cutPaper: boolean
   beepOnPrint: boolean

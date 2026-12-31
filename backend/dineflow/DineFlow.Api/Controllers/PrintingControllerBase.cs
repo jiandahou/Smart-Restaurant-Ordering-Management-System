@@ -100,6 +100,14 @@ public abstract class PrintingControllerBase(AppDbContext db, UserManager<Applic
             : (counts.Pending, counts.Failed, counts.DeadLetter, counts.Unknown);
     }
 
+    // The stored display name is limited to 240 characters, but a host can be 255.
+    protected static string BridgePrinterName(PrintStation station) => station.Transport switch
+    {
+        "Usb" => $"USB {station.PrinterHost}",
+        "SerialBluetooth" => $"Serial {station.PrinterHost} @ {station.PrinterPort}",
+        _ => $"{station.PrinterHost}:{station.PrinterPort}"
+    };
+
     protected static PrintStationResponse MapStation(
         PrintStation station,
         string? clientInstanceId,
@@ -136,7 +144,7 @@ public abstract class PrintingControllerBase(AppDbContext db, UserManager<Applic
             LastSeenAt = station.LastSeenAt,
             QzStatus = station.QzStatus,
             PrinterStatus = station.PrinterStatus,
-            PrinterName = station.PrinterName,
+            PrinterName = station.Mode == "PrintBridge" ? BridgePrinterName(station) : station.PrinterName,
             ConnectionType = station.ConnectionType,
             QzVersion = station.QzVersion,
             LastError = station.LastError,

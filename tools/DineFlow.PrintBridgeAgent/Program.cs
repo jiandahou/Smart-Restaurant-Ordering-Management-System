@@ -1,7 +1,6 @@
 using System.Diagnostics;
 using System.Net;
 using System.Net.Http.Json;
-using System.Net.Sockets;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text.Json;
@@ -10,9 +9,14 @@ const string Version = "1.0.0";
 var json = new JsonSerializerOptions(JsonSerializerDefaults.Web);
 string? Option(string key) => Array.IndexOf(args, "--" + key) is var i && i >= 0 && i + 1 < args.Length ? args[i + 1] : null;
 var command = args.FirstOrDefault();
+if (command == "list-devices")
+{
+    await Transports.ListDevices();
+    return 0;
+}
 if (command is not ("pair" or "status" or "run" or "install-autostart" or "uninstall-autostart"))
 {
-    Console.Error.WriteLine("Usage: pair --server URL --code CODE | run [--once] [--cooldown-ms MS] | status [--data-dir DIR] | install-autostart [--data-dir DIR] [--cooldown-ms MS] [--allow-insecure-http] [--dry-run] | uninstall-autostart [--dry-run]");
+    Console.Error.WriteLine("Usage: list-devices | pair --server URL --code CODE | run [--once] [--cooldown-ms MS] | status [--data-dir DIR] | install-autostart [--data-dir DIR] [--cooldown-ms MS] [--allow-insecure-http] [--dry-run] | uninstall-autostart [--dry-run]");
     return 2;
 }
 
@@ -172,42 +176,35 @@ try
             if (remaining > 0) await Task.Delay((int)Math.Ceiling(remaining));
         }
 
-        using var tcp = new TcpClient { NoDelay = true };
-        using var connect = new CancellationTokenSource(TimeSpan.FromSeconds(5));
-        try { await tcp.ConnectAsync(ticket.PrinterHost, ticket.PrinterPort, connect.Token); }
-        catch (Exception ex) when (ex is SocketException or OperationCanceledException or IOException)
+        bool reporting = false, sending = false;
+        async Task BeginSending()
         {
-            await Report(e, "Failed", ex.Message);
-            return;
+            // API and ledger errors must propagate to recovery, never become printer failures.
+            reporting = true;
+            if (!e.Test) await Report(e, "Sending");
+            Record(e);
+            sending = true;
+            reporting = false;
         }
-        if (!e.Test) await Report(e, "Sending");
-        Record(e);
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+
         try
         {
-            using var stream = tcp.GetStream();
-            while (e.Bytes < bytes.Length)
-            {
-                int size = Math.Min(2048, bytes.Length - e.Bytes);
-                await stream.WriteAsync(bytes.AsMemory(e.Bytes, size), timeout.Token);
-                e = e with { Bytes = e.Bytes + size };
-                if (e.Bytes < bytes.Length) await Task.Delay(15, timeout.Token);
-            }
-            await stream.FlushAsync(timeout.Token);
-            try { tcp.Client.Shutdown(SocketShutdown.Send); }
-            catch (SocketException) { /* The printer may already have closed its end. */ }
-            await Task.Delay(250);
+            await Transports.Send(ticket, BeginSending, count => e = e with { Bytes = e.Bytes + count });
         }
-        catch (Exception ex) when (ex is IOException or SocketException or OperationCanceledException)
+        catch (Exception ex) when (!reporting && Transports.IsDeviceError(ex))
         {
+            if (!sending)
+            {
+                await Report(e, "Failed", ex.Message);
+                return;
+            }
             await Report(e, "UnknownNeedsManualCheck", ex.Message);
             Record(e with { State = "ReportedUnknown" });
             return;
         }
         finally
         {
-            // Even a partial write can leave the printer busy.
-            printer.FinishedAt = Stopwatch.GetTimestamp();
+            if (sending) printer.FinishedAt = Stopwatch.GetTimestamp();
         }
         e = e with { State = "BytesWritten" };
         Record(e);
@@ -252,11 +249,13 @@ try
                 {
                     var id = ticket.JobId ?? ticket.TestId ?? throw new InvalidDataException("Missing ticket ID.");
                     if (active.ContainsKey(id)) continue;
-                    var key = $"{ticket.PrinterHost}:{ticket.PrinterPort}";
+                    var key = $"{ticket.Kind}:{ticket.PrinterHost}:{ticket.PrinterPort}";
                     if (!printers.TryGetValue(key, out var printer))
                         printers[key] = printer = new PrinterQueue();
                     printer.Pending++;
-                    printer.Tail = Send(ticket, id, printer, printer.Tail);
+                    var predecessor = printer.Tail;
+                    // Local port and spooler opens can block. Keep polling and other printers independent.
+                    printer.Tail = Task.Run(() => Send(ticket, id, printer, predecessor));
                     active.Add(id, (printer, printer.Tail));
                 }
             }
@@ -281,7 +280,10 @@ record Device(Guid DeviceId, string DeviceName, Guid RestaurantId, string Restau
 record Entry(Guid Id, bool Test, Guid? LeaseToken, Guid TransportAttemptId, string State, int Bytes);
 record Batch(Ticket[] Jobs, Ticket[] TestTickets);
 record Ticket(Guid? JobId, Guid? TestId, Guid? LeaseToken, string PrinterHost, int PrinterPort,
-    byte[] PayloadBase64, string PayloadSha256);
+    byte[] PayloadBase64, string PayloadSha256, string? Transport = null)
+{
+    public string Kind => string.IsNullOrWhiteSpace(Transport) ? "Tcp9100" : Transport.Trim();
+}
 
 sealed class PrinterQueue
 {

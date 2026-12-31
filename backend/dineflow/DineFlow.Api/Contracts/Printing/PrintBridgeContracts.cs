@@ -4,8 +4,8 @@ public record ResolvePrintJobRequest(string Action, string? Note, string? Statio
 public record PairingCodeRequest(Guid? RestaurantId, string? Label, int? TtlMinutes);
 public record TestStationRequest(Guid? RestaurantId);
 public record BridgeStationRequest(string StationKey, Guid? RestaurantId, string Name, string StationRole,
-    bool AutoPrintEnabled, string PrinterHost, int PrinterPort, int PaperWidthMm, bool CutPaper,
-    bool BeepOnPrint, bool OpenCashDrawer, Guid? BridgeDeviceId, Guid[]? RoutingCategoryIds);
+    bool AutoPrintEnabled, string PrinterHost, int? PrinterPort, int PaperWidthMm, bool CutPaper,
+    bool BeepOnPrint, bool OpenCashDrawer, Guid? BridgeDeviceId, Guid[]? RoutingCategoryIds, string? Transport = null);
 public record PairRequest(string PairingCode, string Name, string? Platform, string? AgentVersion,
     string? Hostname, string? LocalIpAddress);
 public record StationStatus(string StationKey, string PrinterStatus, string? LastError);
@@ -16,9 +16,9 @@ public record BridgeJobStatus(Guid LeaseToken, Guid? TransportAttemptId, string 
     string? Detail, string? Error, long? BytesSent);
 public record BridgeTestStatus(string Status, string? Error);
 public record BridgeClaimedJobResponse(Guid JobId, Guid LeaseToken, DateTime LeaseExpiresAt,
-    Guid OrderId, string StationKey, string PrinterHost, int PrinterPort, byte[] PayloadBase64, string PayloadSha256);
+    Guid OrderId, string StationKey, string PrinterHost, int PrinterPort, byte[] PayloadBase64, string PayloadSha256, string Transport);
 public record BridgeTestTicketResponse(Guid TestId, string StationKey, string PrinterHost,
-    int PrinterPort, byte[] PayloadBase64, string PayloadSha256);
+    int PrinterPort, byte[] PayloadBase64, string PayloadSha256, string Transport);
 public record PrintBridgeDeviceResponse(Guid Id, Guid RestaurantId, string Name, string TokenPrefix,
     string? Platform, string? AgentVersion, string? Hostname, string? LocalIpAddress, bool Online,
     DateTime? LastHeartbeatAt, string? LastError, bool IsRevoked, DateTime? RevokedAt, DateTime CreatedAt,

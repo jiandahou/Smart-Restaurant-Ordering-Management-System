@@ -58,6 +58,60 @@ public class PrintBridgeIntegrationTests : IAsyncLifetime
             bridgeDeviceId = device, routingCategoryIds = categories
         }));
 
+    private Task<HttpResponseMessage> ConfigurePrinter(string? transport, string host, int? port) =>
+        staff.PutAsJsonAsync(Bridge + "stations/kitchen", new
+        {
+            stationKey = "kitchen", name = "Kitchen", stationRole = "kitchen", autoPrintEnabled = true,
+            transport, printerHost = host, printerPort = port, paperWidthMm = 80, bridgeDeviceId = device
+        });
+
+    [RequiresPostgresFact]
+    public Task SerialStation() => CheckPrinter("serialbluetooth", " COM4 ", 0, "SerialBluetooth", 9600, "Serial COM4 @ 9600");
+
+    [RequiresPostgresFact]
+    public Task UsbQueue() => CheckPrinter("USB", "star", null, "Usb", null, "USB star");
+
+    [RequiresPostgresFact]
+    public Task UsbDevice() => CheckPrinter("Usb", "/dev/usb/lp0", 0, "Usb", null, "USB /dev/usb/lp0");
+
+    private async Task CheckPrinter(string input, string host, int? port, string transport, int? expectedPort, string display)
+    {
+        var station = await Json(ConfigurePrinter(input, host, port));
+        Assert.Equal(transport, station.GetProperty("transport").GetString());
+        Assert.Equal(transport, station.GetProperty("connectionType").GetString());
+        Assert.Equal(display, station.GetProperty("printerName").GetString());
+        Assert.Equal(expectedPort, station.GetProperty("printerPort").Deserialize<int?>());
+        await Seed(1);
+        await Json(staff.PostAsJsonAsync(Bridge + "stations/kitchen/test", new { }));
+        var batch = await Claim();
+        foreach (var key in new[] { "jobs", "testTickets" })
+        {
+            var ticket = Assert.Single(batch.GetProperty(key).EnumerateArray());
+            Assert.Equal(transport, ticket.GetProperty("transport").GetString());
+            Assert.Equal(host.Trim(), ticket.GetProperty("printerHost").GetString());
+            Assert.Equal(expectedPort ?? 0, ticket.GetProperty("printerPort").GetInt32());
+        }
+    }
+
+    [RequiresPostgresFact]
+    public async Task PrinterValidation()
+    {
+        Assert.Equal("Tcp9100", (await Station("kitchen")).GetProperty("transport").GetString());
+        Assert.Equal(9600, (await Json(ConfigurePrinter("SerialBluetooth", "COM4", null))).GetProperty("printerPort").GetInt32());
+        Assert.Equal("USB POS80 Printer", (await Json(ConfigurePrinter("Usb", " POS80 Printer ", null))).GetProperty("printerName").GetString());
+        foreach (var (transport, host, port) in new (string?, string, int?)[]
+        {
+            ("Usb", " -d", null), ("Usb", "star", 1), ("Usb", "star\n", null),
+            ("SerialBluetooth", "-p", 9600), ("SerialBluetooth", "COM4", 1199),
+            ("SerialBluetooth", "COM4", 921601), ("Other", "star", 9100),
+            (null, "localhost", null), ("Tcp9100", "bad host", 9100), ("Tcp9100", "localhost", 65536)
+        })
+        {
+            using var response = await ConfigurePrinter(transport, host, port);
+            Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        }
+    }
+
     private Task<JsonElement> Claim() => Json(agent.PostAsJsonAsync(Agent + "jobs/claim", new { maxJobs = 10 }));
 
     private Task Seed(int count, bool split = false) => api.UseDbAsync(async db =>

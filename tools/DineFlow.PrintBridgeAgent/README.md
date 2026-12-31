@@ -1,6 +1,6 @@
 # DineFlow Print Bridge
 
-The agent needs outbound access to the DineFlow API and TCP access to the configured printers. It runs without a browser or a local HTTP listener. Run the following from this directory.
+The agent needs outbound access to the DineFlow API and access to the configured network or local printers. It runs without a browser or a local HTTP listener. Run the following from this directory.
 
 ## Build and pair
 
@@ -23,13 +23,31 @@ Assign stations to the paired device in printing settings and send a test ticket
 
 Pair, status, run and install-autostart accept `--data-dir DIR` (default is DineFlowPrintBridge under the account's LocalApplicationData). Use one persistent private directory per agent. Protect device.json and ledger.json with account-only ACLs on Windows. POSIX files are created with mode 0600. Stop the service before pairing again. Revoke lost devices from the staff UI.
 
-## Wi-Fi printer timing
+## Choose a printer transport
 
-The HS-M80 (ATBM1.0.0) can still be printing after TCP accepts a ticket. The agent waits **5,000 ms** after a send finishes before opening the next connection to the same case-insensitive host and port. Orders, reprints and test tickets share this queue. Use the same host spelling across stations because DNS aliases and IP addresses have separate queues. Cooldowns are held in memory and reset on restart.
+Run discovery as the service account on the bridge machine. It works without pairing and does not open the listed printers or send tickets.
+
+```sh
+./DineFlow.PrintBridgeAgent list-devices
+```
+
+| Transport | Printer host | Printer port |
+| --- | --- | --- |
+| `Tcp9100` (default) | IP address or DNS name | TCP port 1–65535, usually 9100 |
+| `SerialBluetooth` | Paired Bluetooth SPP or USB serial port such as `COM4`, `/dev/cu.StarMicronics`, `/dev/rfcomm0` or `/dev/ttyUSB0` | Baud rate 1200–921600, default 9600 if empty or zero |
+| `Usb` | Installed queue name such as `star` or `POS80 Printer`, or a Linux raw printer device such as `/dev/usb/lp0` | Leave empty or use zero |
+
+Pair Bluetooth in the OS first and select the outgoing serial port. Match the printer's baud rate. Serial uses 8 data bits, no parity, one stop bit and enabled DTR/RTS. The agent closes the port after each ticket.
+
+For USB, install a queue that accepts raw ESC/POS bytes. On macOS and Linux the agent checks the queue with `lpstat -p` and submits with `lp -d QUEUE -o raw`. On Windows, copy the exact name from Settings → Printers & scanners. The agent uses the Windows RAW spooler. For direct Linux device output, give the service account write access and avoid sharing the device with an active queue. Use a single destination per physical printer.
+
+## Printer timing
+
+The HS-M80 (ATBM1.0.0) can still be printing after TCP accepts a ticket. The agent waits **5,000 ms** after a send finishes before opening the next connection to the same case-insensitive transport, host and port. Orders, reprints and test tickets share this queue. Use the same host spelling across stations because DNS aliases and IP addresses have separate queues. Cooldowns are held in memory and reset on restart.
 
 Set `run --cooldown-ms 5000` or `DINEFLOW_BRIDGE_COOLDOWN_MS=5000`. The command-line value takes precedence. Values are clamped to 0–60,000 ms. Zero disables the cooldown.
 
-Different printers can send concurrently. The agent limits new claims based on the busiest queue to leave time on the 90-second lease. It waits before connecting and reporting Sending, which renews the lease. Each write is at most 2,048 bytes with 15 ms between writes. After flushing, the agent shuts down the TCP send side and waits 250 ms before closing to give the final cut command time to drain.
+Different printers can send concurrently. The agent limits new claims based on the busiest queue to leave time on the 90-second lease. It waits before connecting and reporting Sending, which renews the lease. Each TCP write is at most 2,048 bytes with 15 ms between writes. After flushing, the agent shuts down the TCP send side and waits 250 ms before closing to give the final cut command time to drain.
 
 ## Startup
 
@@ -52,6 +70,6 @@ Use the same account to uninstall. Uninstallation stops the launchd or systemd j
 
 ## Delivery and test-only fault injection
 
-A refused connection is retryable. After the server accepts Sending, the agent persists Sending before the first write. A crash there requires physical inspection. Successful writes become BytesWritten before Completed is sent. On restart the agent resends outstanding acknowledgements without opening the printer. Acknowledged IDs stay in the ledger. Keep the ledger across restarts and upgrades. TCP success indicates a local write and flush, not proof of paper output. For an intentional second copy use Resolve → Reprint to obtain a new ID.
+A refused connection, missing queue or device open failure is retryable for orders. After the server accepts Sending, the agent persists Sending before the first write. A crash there requires physical inspection. Successful writes become BytesWritten before Completed is sent. On restart the agent resends outstanding acknowledgements without opening the printer. Acknowledged IDs stay in the ledger. Keep the ledger across restarts and upgrades. Completion means a local write or queue submission succeeded. Check the printer for actual paper output. For an intentional second copy use Resolve → Reprint to obtain a new ID.
 
 For automated tests only, create a marker file and run with `--drop-next-ack-file PATH`. The next successfully written order consumes the marker and skips one ACK. Alternatively use `--drop-next-ack` or `DINEFLOW_BRIDGE_DROP_ACK_ONCE=1` for one skip per process. Run once with the fault, then once normally and verify one PNG in the simulator. Use a fresh test order for each fault.

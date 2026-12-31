@@ -95,10 +95,29 @@ public sealed class PrintBridgeController(AppDbContext db, UserManager<Applicati
         var name = NormalizeRequired(request.Name, 160);
         var role = request.StationRole.Trim().ToLowerInvariant().Replace(' ', '-').Replace('_', '-');
         if (key == null || key.Contains(':') || key != request.StationKey.Trim().ToLowerInvariant() || name == null ||
-            host == null || host.Any(c => char.IsControl(c) || char.IsWhiteSpace(c)) ||
-            Uri.CheckHostName(host) == UriHostNameType.Unknown || request.PrinterPort is < 1 or > 65535 ||
+            host == null || request.PrinterHost.Any(char.IsControl) ||
             request.PaperWidthMm is not (58 or 80) || role is not ("kitchen" or "bar" or "front-counter" or "all"))
-            return BadRequest(new { message = "Invalid station key, name, role, host, port or paper width." });
+            return BadRequest(new { message = "Invalid station key, name, role, host or paper width." });
+
+        var port = request.PrinterPort;
+        string transport;
+        switch (request.Transport?.Trim().ToLowerInvariant() ?? "tcp9100")
+        {
+            case "tcp9100" when !request.PrinterHost.Any(char.IsWhiteSpace) &&
+                Uri.CheckHostName(host) != UriHostNameType.Unknown && port is >= 1 and <= 65535:
+                transport = "Tcp9100";
+                break;
+            case "serialbluetooth" when !host.StartsWith('-') && port is null or 0 or (>= 1200 and <= 921600):
+                transport = "SerialBluetooth";
+                if (port is null or 0) port = 9600;
+                break;
+            case "usb" when !host.StartsWith('-') && port is null or 0:
+                transport = "Usb";
+                port = null;
+                break;
+            default:
+                return BadRequest(new { message = "Invalid printer transport, host, port or baud rate." });
+        }
         var access = await ResolveRestaurantAsync(request.RestaurantId, ct);
         if (access.Error != null) return access.Error;
         var device = request.BridgeDeviceId == null ? null : await _dbContext.PrintBridgeDevices.SingleOrDefaultAsync(
@@ -118,10 +137,10 @@ public sealed class PrintBridgeController(AppDbContext db, UserManager<Applicati
         station.AutoPrintEnabled = request.AutoPrintEnabled;
         station.Name = name;
         station.StationRole = role;
-        station.Transport = station.ConnectionType = "Tcp9100";
+        station.Transport = station.ConnectionType = transport;
         station.PrinterHost = host;
-        station.PrinterPort = request.PrinterPort;
-        station.PrinterName = NormalizeOptional($"{host}:{request.PrinterPort}", 240);
+        station.PrinterPort = port;
+        station.PrinterName = NormalizeOptional(BridgePrinterName(station), 240);
         station.BridgeDevice = device;
         station.BridgeDeviceId = device?.Id;
         station.PaperWidthMm = request.PaperWidthMm;
@@ -242,8 +261,8 @@ public sealed class PrintBridgeController(AppDbContext db, UserManager<Applicati
             if (station.AutoPrintEnabled) await Enqueue(station, now, ct);
             if (station.PendingTestId is not Guid testId || station.LastTestStatus != "Pending") continue;
             var payload = Renderer.RenderTestTicket(station);
-            testTickets.Add(new(testId, station.StationKey, station.PrinterHost!, station.PrinterPort!.Value,
-                payload.Bytes, payload.PayloadSha256));
+            testTickets.Add(new(testId, station.StationKey, station.PrinterHost!, station.PrinterPort ?? 0,
+                payload.Bytes, payload.PayloadSha256, station.Transport));
             station.LastTestStatus = "Claimed";
         }
         await _dbContext.SaveChangesAsync(ct);
@@ -274,7 +293,7 @@ public sealed class PrintBridgeController(AppDbContext db, UserManager<Applicati
             Claim(job, station, now);
             job.PayloadSha256 = payload.PayloadSha256;
             jobs.Add(new(job.Id, job.LeaseToken!.Value, job.LeaseExpiresAt!.Value, job.OrderId,
-                station.StationKey, station.PrinterHost!, station.PrinterPort!.Value, payload.Bytes, payload.PayloadSha256));
+                station.StationKey, station.PrinterHost!, station.PrinterPort ?? 0, payload.Bytes, payload.PayloadSha256, station.Transport));
         }
         await _dbContext.SaveChangesAsync(ct);
         var counts = await GetOpenCountsAsync(device.RestaurantId, ct);

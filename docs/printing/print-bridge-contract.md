@@ -50,9 +50,9 @@ Online definition: `!IsRevoked && LastHeartbeatAt.HasValue && (now - LastHeartbe
 ### `PrintStation` new columns (backwards-compatible defaults)
 - `Mode` (string 40, default `"QzTray"`): `"QzTray"` | `"PrintBridge"`
 - `StationRole` (string 60, default `"kitchen"`): `"kitchen"` | `"bar"` | `"front-counter"` | `"all"`
-- `Transport` (string 40, default `"Qz"`): `"Qz"` | `"Tcp9100"`
-- `PrinterHost` (string 255?)
-- `PrinterPort` (int?)
+- `Transport` (string 40, default `"Qz"`): `"Qz"` | `"Tcp9100"` | `"SerialBluetooth"` | `"Usb"`
+- `PrinterHost` (string 255?) — LAN IP/host (`Tcp9100`), serial/Bluetooth port e.g. `COM4` / `/dev/rfcomm0` (`SerialBluetooth`), or OS queue / `/dev/usb/lp0` (`Usb`)
+- `PrinterPort` (int?) — TCP port `1..65535` (`Tcp9100`), baud rate `1200..921600` (`SerialBluetooth`), or `null` (`Usb`)
 - `PaperWidthMm` (int, default `80`): `58` or `80`
 - `CutPaper` (bool, default `true`)
 - `BeepOnPrint` (bool, default `false`)
