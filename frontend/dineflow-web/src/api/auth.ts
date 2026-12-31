@@ -3119,6 +3119,34 @@ export function voidCounterPayment(
   )
 }
 
+export type AdminPaymentRefundResponse = {
+  refundId: string
+  paymentId: string
+  amountCents: number
+  status: string
+  orderPaymentStatus: string
+}
+
+/** Issues a full or partial refund against a specific online split/order payment contribution. */
+export function refundAdminPayment(
+  paymentId: string,
+  payload: { amountCents?: number; reason?: string } = {},
+  idempotencyKey?: string,
+) {
+  const headers: Record<string, string> = {}
+  if (idempotencyKey) {
+    headers['Idempotency-Key'] = idempotencyKey
+  }
+  return request<AdminPaymentRefundResponse>(
+    `/api/payments/${encodeURIComponent(paymentId)}/refund`,
+    {
+      method: 'POST',
+      headers,
+      body: JSON.stringify(payload),
+    },
+  )
+}
+
 /** Records money already handed back at the counter. Omit amountCents to refund the remainder. */
 export function refundCounterPayment(
   paymentId: string,

@@ -40,7 +40,11 @@ function TransactionDetails({ order, environment, actions, disabled }: Pick<Prop
         <OrderReceipt order={order} />
         <OrderCustomer order={order} />
       </div>
-      <PaymentDetail order={order}>
+      <PaymentDetail
+        order={order}
+        busy={disabled || actions.transactionBusy}
+        onRefundContribution={(contribution, trigger) => actions.openContributionRefund(order, contribution, trigger)}
+      >
         {payment && <>
           <dl className="ledger-identifiers">
             {payment.provider === 'Square' ? <div><dt>Provider</dt><dd>Square</dd></div> : (
@@ -80,8 +84,11 @@ export function PaymentOrders({ orders, actions, environment, sort, onSort, disa
       {orders.map((order) => {
         const expanded = expandedId === order.id
         const created = new Date(order.createdAt)
-        const method = order.paymentMethod === 'PayAtCounter' ? 'Pay at counter'
-          : order.latestPayment?.provider ?? 'Online'
+        const method = order.paymentSummary?.isMixedTender
+          ? 'Mixed'
+          : order.paymentMethod === 'PayAtCounter'
+            ? 'Pay at counter'
+            : order.latestPayment?.provider ?? 'Online'
         const attempts = order.paymentAttempts
         return (
           <article key={order.id} className="ledger-order" data-expanded={expanded} aria-label={order.orderNumber}>

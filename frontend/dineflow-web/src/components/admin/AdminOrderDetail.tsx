@@ -1,18 +1,24 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { ArrowRight, ChevronDown, CreditCard, History, MessageSquareText, ReceiptText, ShieldAlert, Undo2, UserRound } from 'lucide-react'
-import { getAdminOrderStatusHistory, type AdminOrder, type AdminOrderItem, type AdminOrderStatusHistory } from '@/api/auth'
+import { getAdminOrderStatusHistory, type AdminOrder, type AdminOrderItem, type AdminOrderPaymentContribution, type AdminOrderStatusHistory } from '@/api/auth'
 import { adminOrderTypeLabels } from '@/lib/adminOrderManagement'
 import { formatMoney } from '@/lib/formatMoney'
 import { buildReceiptLinePricing } from '@/lib/receipt'
 import { describeRefundedItem } from '@/lib/refundedItemDisplay'
 import { formatServiceCode, hasServiceCode } from '@/lib/serviceCode'
 import { isSafetyNoteText } from '@/lib/staffOrderManagement'
+import {
+  contributionLabel,
+  getContributionPendingRefundCents,
+  isOnlineContributionProvider,
+} from '../orders/contributionRefundHelpers'
 import { OrderItemDetails } from '../orders/OrderItemOptionBadges'
 import { PaymentRefundHistory } from '../orders/PaymentRefundHistory'
 import { getPaymentStatusLabel, PaymentStatusBadge } from '../orders/PaymentStatusBadge'
 import { Button } from '../ui/button'
 
 const dateTime = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' })
+const shortTime = new Intl.DateTimeFormat(undefined, { timeStyle: 'short' })
 
 function OrderTime({ value }: { value: string }) {
   return <time dateTime={value}>{dateTime.format(new Date(value))}</time>
@@ -124,11 +130,27 @@ function OrderHistory({ order }: { order: AdminOrder }) {
   )
 }
 
-export function PaymentDetail({ order, children }: { order: AdminOrder; children?: ReactNode }) {
+export function PaymentDetail({
+  order,
+  children,
+  onRefundContribution,
+  canRefundOnline = true,
+  canRefundOffline = true,
+  busy = false,
+}: {
+  order: AdminOrder
+  children?: ReactNode
+  onRefundContribution?: (contribution: AdminOrderPaymentContribution, trigger?: HTMLButtonElement | null) => void
+  canRefundOnline?: boolean
+  canRefundOffline?: boolean
+  busy?: boolean
+}) {
   const payment = order.latestPayment
   const summary = order.paymentSummary
   const contributions = order.payments ?? []
   const showSplitSummary = Boolean(summary && (summary.isSplit || contributions.length > 1 || order.paymentStatus === 'PartiallyPaid'))
+  const showContributionsList = contributions.length > 1
+    || ((Boolean(summary?.isSplit) || order.paymentStatus === 'PartiallyPaid') && contributions.length > 0)
   const counter = order.paymentMethod === 'PayAtCounter'
   return (
     <section className="orders-panel orders-payment-detail">
@@ -161,22 +183,68 @@ export function PaymentDetail({ order, children }: { order: AdminOrder; children
           </>
         )}
       </dl>
-      {contributions.length > 1 && (
+      {showContributionsList && (
         <div className="mt-3 space-y-1.5 border-t pt-3">
           <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Split contributions</p>
           <ul className="space-y-1.5 text-xs">
-            {contributions.map((entry) => (
-              <li key={entry.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-muted/20 px-2.5 py-1.5">
-                <span className="font-medium text-foreground">
-                  {entry.tenderType || entry.provider}
-                  {entry.splitMode ? ` · ${entry.splitMode}` : ''}
-                </span>
-                <span className="flex items-center gap-2 tabular-nums">
-                  <PaymentStatusBadge status={entry.status} />
-                  <strong>{formatMoney(entry.amountCents / 100, order.currency)}</strong>
-                </span>
-              </li>
-            ))}
+            {contributions.map((entry) => {
+              const isOnline = isOnlineContributionProvider(entry.provider)
+              const label = contributionLabel(entry)
+              const shortRef = entry.id.slice(0, 6)
+              const pendingCents = getContributionPendingRefundCents(entry)
+              const allowedByRole = isOnline ? canRefundOnline : canRefundOffline
+              const canRefundEntry = Boolean(
+                onRefundContribution
+                && allowedByRole
+                && entry.refundableAmountCents > 0
+                && pendingCents === 0
+                && entry.status !== 'Pending'
+                && entry.status !== 'Failed',
+              )
+              return (
+                <li key={entry.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-muted/20 px-2.5 py-2">
+                  <div className="min-w-0">
+                    <span className="font-medium text-foreground">
+                      {label}
+                      {entry.splitMode ? ` · ${entry.splitMode}` : ''}
+                    </span>
+                    <p className="mt-0.5 text-[11px] text-muted-foreground tabular-nums">
+                      #{shortRef}
+                      {entry.paidAt ? ` · ${shortTime.format(new Date(entry.paidAt))}` : ''}
+                      {entry.refundedAmountCents > 0
+                        ? ` · Refunded ${formatMoney(entry.refundedAmountCents / 100, order.currency)}`
+                        : ''}
+                      {entry.refundedAmountCents > 0 && entry.refundableAmountCents > 0
+                        ? ` · Left ${formatMoney(entry.refundableAmountCents / 100, order.currency)}`
+                        : ''}
+                    </p>
+                    {pendingCents > 0 && (
+                      <p className="mt-0.5 text-[11px] font-medium text-amber-800 tabular-nums">
+                        Refund awaiting confirmation ({formatMoney(pendingCents / 100, order.currency)})
+                      </p>
+                    )}
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2 tabular-nums">
+                    <PaymentStatusBadge status={entry.status} />
+                    <strong>{formatMoney(entry.amountCents / 100, order.currency)}</strong>
+                    {canRefundEntry && (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        className="h-7 px-2 text-xs"
+                        disabled={busy}
+                        aria-label={`${isOnline ? 'Refund' : 'Record offline refund for'} ${label} payment #${shortRef} of ${formatMoney(entry.refundableAmountCents / 100, order.currency)}`}
+                        onClick={(event) => onRefundContribution?.(entry, event.currentTarget)}
+                      >
+                        <Undo2 className="size-3" aria-hidden="true" />
+                        {isOnline ? 'Refund' : 'Offline refund'}
+                      </Button>
+                    )}
+                  </div>
+                </li>
+              )
+            })}
           </ul>
         </div>
       )}
@@ -241,10 +309,30 @@ export function OrderCustomer({ order }: { order: AdminOrder }) {
   )
 }
 
-export function AdminOrderDetail({ order }: { order: AdminOrder }) {
+export function AdminOrderDetail({
+  order,
+  onRefundContribution,
+  canRefundOnline = true,
+  canRefundOffline = true,
+  busy = false,
+}: {
+  order: AdminOrder
+  onRefundContribution?: (contribution: AdminOrderPaymentContribution, trigger?: HTMLButtonElement | null) => void
+  canRefundOnline?: boolean
+  canRefundOffline?: boolean
+  busy?: boolean
+}) {
   // With no recorded transaction the payment is just two lines. Keep it below the receipt
   // in the two-column layout, so the customer and timeline can sit together opposite it.
-  const payment = <PaymentDetail order={order} />
+  const payment = (
+    <PaymentDetail
+      order={order}
+      onRefundContribution={onRefundContribution}
+      canRefundOnline={canRefundOnline}
+      canRefundOffline={canRefundOffline}
+      busy={busy}
+    />
+  )
   const customer = <OrderCustomer order={order} />
 
   return (

@@ -3,7 +3,7 @@ import {
   Ban, Banknote, BellRing, CalendarClock, Check, ChefHat, ChevronDown, ChevronRight, CircleCheck,
   CircleX, CreditCard, Ellipsis, MessageSquareText, RotateCcw, ShieldAlert, Undo2,
 } from 'lucide-react'
-import type { AdminOrder, OrderTransitionAction } from '@/api/auth'
+import type { AdminOrder, AdminOrderPaymentContribution, OrderTransitionAction } from '@/api/auth'
 import dineInArt from '@/assets/order-dine-in.svg'
 import takeawayArt from '@/assets/order-takeaway.svg'
 import { adminOrderTypeLabels, splitAdminOrderActions, transitionLabels } from '@/lib/adminOrderManagement'
@@ -35,6 +35,9 @@ type RowProps = {
   onTransition?: (action: OrderTransitionAction) => void
   onSettle?: () => void
   onRefund?: () => void
+  onRefundContribution?: (contribution: AdminOrderPaymentContribution, trigger?: HTMLButtonElement | null) => void
+  canRefundOnline?: boolean
+  canRefundOffline?: boolean
   onReview?: () => void
 }
 
@@ -222,7 +225,19 @@ export function AdminOrderRow(props: RowProps) {
           <OrderActions {...props} />
         </td>
       </tr>
-      {expanded && <tr role="row" className="orders-detail-row"><td role="cell" colSpan={7}><AdminOrderDetail order={order} /></td></tr>}
+      {expanded && (
+        <tr role="row" className="orders-detail-row">
+          <td role="cell" colSpan={7}>
+            <AdminOrderDetail
+              order={order}
+              onRefundContribution={props.onRefundContribution}
+              canRefundOnline={props.canRefundOnline}
+              canRefundOffline={props.canRefundOffline}
+              busy={busy}
+            />
+          </td>
+        </tr>
+      )}
     </tbody>
   )
 }
