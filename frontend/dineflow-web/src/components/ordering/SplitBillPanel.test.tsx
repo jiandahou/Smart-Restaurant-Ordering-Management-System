@@ -3,7 +3,12 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { SplitBillApiError, type SplitBillResponse } from '@/api/splitBill'
 import { getSafeMenuReturnPath } from '@/lib/customerMenuNavigation'
+import { getFrontCounterBlockReason } from '@/lib/frontCounterManagement'
 import { orderStillMatches } from '@/lib/frontCounterSettlement'
+import { PaymentDetail } from '@/components/admin/AdminOrderDetail'
+import { AdminOrderRow } from '@/components/admin/AdminOrderRow'
+import { CounterOrderBill } from '@/components/service/CounterPickup'
+import type { CounterRegister } from '@/components/service/useCounterRegister'
 import type { AdminOrder } from '@/api/auth'
 
 const api = vi.hoisted(() => ({
@@ -389,5 +394,78 @@ describe('SplitBillPanel', () => {
       { kind: 'order', order: baseOrder, action: 'recordPayment' },
       { ...baseOrder, paymentRevision: 3, paymentSummary: { ...baseOrder.paymentSummary!, paidCents: 6667, remainingCents: 3333 } },
     )).toBe(false)
+  })
+
+  it('shows remaining amount due on Front Counter and aggregated refunds + Mixed label in Admin (DF-02, DF-03, P2)', () => {
+    const partialOrder = {
+      id: 'ord-partial',
+      orderNumber: 'ORD-20261231-321049',
+      restaurantId: 'r-1',
+      restaurantName: 'The DineFlow Kitchen',
+      tableId: 't-1',
+      tableNumber: 'T1',
+      pickupCode: 'T1-004',
+      orderType: 'DineIn',
+      currency: 'AUD',
+      totalAmount: 25.41,
+      status: 'Pending',
+      paymentStatus: 'PartiallyPaid',
+      paymentMethod: 'Online',
+      paymentAttempts: 2,
+      canProcess: false,
+      availableActions: [],
+      createdAt: '2026-12-31T02:04:26Z',
+      updatedAt: '2026-12-31T02:04:45Z',
+      items: [],
+      paymentSummary: {
+        totalCents: 2541, paidCents: 1691, reservedCents: 0, remainingCents: 850,
+        refundedCents: 0, netCollectedCents: 1691, paymentCount: 2, isSplit: true, isMixedTender: false,
+      },
+      payments: [
+        { id: 'p1', provider: 'Square', tenderType: null, status: 'Paid', amountCents: 950, refundedAmountCents: 0, refundableAmountCents: 950, platformFeeAmountCents: 0, paidAt: null, splitMode: 'Items' },
+        { id: 'p2', provider: 'Square', tenderType: null, status: 'Paid', amountCents: 741, refundedAmountCents: 0, refundableAmountCents: 741, platformFeeAmountCents: 0, paidAt: null, splitMode: 'Items' },
+      ],
+    } as unknown as AdminOrder
+
+    expect(getFrontCounterBlockReason(partialOrder)).toMatch(/Partially paid online/i)
+
+    const stubTill = { openOrder: vi.fn(), openReversal: vi.fn(), printReceipt: vi.fn() } as unknown as CounterRegister
+    const { unmount } = render(<CounterOrderBill order={partialOrder} till={stubTill} disabled={false} openTable={vi.fn()} />)
+    expect(screen.getByText(/A\$8\.50/)).toBeInTheDocument()
+    expect(screen.getByText(/A\$16\.91 paid of A\$25\.41/i)).toBeInTheDocument()
+    unmount()
+
+    const mixedOrder = {
+      ...partialOrder,
+      paymentStatus: 'Paid',
+      paymentAttempts: 3,
+      latestPayment: {
+        id: 'p3', provider: 'CounterCard', status: 'Paid', amountCents: 850, currency: 'aud',
+        refundCount: 0, refundedAmountCents: 0, refundableAmountCents: 850, hasPendingRefund: false,
+        refunds: [], createdAt: '2026-12-31T02:07:10Z', updatedAt: '2026-12-31T02:07:10Z', paidAt: '2026-12-31T02:07:10Z', failedAt: null,
+      },
+      paymentSummary: {
+        totalCents: 2541, paidCents: 2541, reservedCents: 0, remainingCents: 0,
+        refundedCents: 0, netCollectedCents: 2541, paymentCount: 3, isSplit: true, isMixedTender: true,
+      },
+      payments: [
+        { id: 'p3', provider: 'CounterCard', tenderType: 'Card', status: 'Paid', amountCents: 850, refundedAmountCents: 0, refundableAmountCents: 850, platformFeeAmountCents: 0, paidAt: null, splitMode: null },
+        { id: 'p2', provider: 'Square', tenderType: null, status: 'Paid', amountCents: 741, refundedAmountCents: 0, refundableAmountCents: 741, platformFeeAmountCents: 0, paidAt: null, splitMode: 'Items' },
+        { id: 'p1', provider: 'Square', tenderType: null, status: 'Paid', amountCents: 950, refundedAmountCents: 0, refundableAmountCents: 950, platformFeeAmountCents: 0, paidAt: null, splitMode: 'Items' },
+      ],
+    } as unknown as AdminOrder
+
+    const { container, unmount: unmountDetail } = render(<PaymentDetail order={mixedOrder} />)
+    expect(container.querySelector('.order-refund-summary')?.textContent).toMatch(/A\$25\.41\s*still refundable/i)
+    expect(screen.getByText(/Online refundable A\$16\.91/i)).toBeInTheDocument()
+    expect(screen.getByText(/Offline refundable A\$8\.50/i)).toBeInTheDocument()
+    unmountDetail()
+
+    render(
+      <table>
+        <AdminOrderRow order={mixedOrder} expanded={false} busy={false} onToggle={vi.fn()} />
+      </table>,
+    )
+    expect(screen.getByText('Mixed')).toBeInTheDocument()
   })
 })

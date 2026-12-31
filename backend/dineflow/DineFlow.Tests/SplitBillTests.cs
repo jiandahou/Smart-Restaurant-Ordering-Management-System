@@ -1,3 +1,4 @@
+using DineFlow.Api.Controllers;
 using DineFlow.Api.Contracts.Payments;
 using DineFlow.Api.Services;
 using DineFlow.Infrastructure.Orders;
@@ -14,6 +15,32 @@ public class SplitBillTests
         var bill = new SplitBill(order, Guid.NewGuid(), true, null, [], PaymentProviders.Stripe);
         bill.Configure(new(mode, mode == "Equal" ? 3 : null, 0));
         return bill;
+    }
+
+    [Theory]
+    [InlineData(OrderStatus.Cancelled)]
+    [InlineData(OrderStatus.Rejected)]
+    public void TerminalSummaryKeepsPartialCaptureAndRefundWithoutAmountDue(OrderStatus status)
+    {
+        var order = new Order
+        {
+            Status = status, TotalAmount = 24.32m, PaymentStatus = PaymentStatus.Refunded,
+            Payments =
+            [
+                new() { Status = PaymentStatus.Refunded, AmountCents = 811,
+                    Refunds = [new() { AmountCents = 811, Status = PaymentRefundStatus.Succeeded }] },
+                new() { Status = PaymentStatus.Pending, AmountCents = 400, ReservationStatus = PaymentReservationStatus.Held }
+            ]
+        };
+        var response = AdminOrdersController.MapToAdminResponse(order);
+        var summary = response.PaymentSummary;
+        Assert.Equal(0, response.RemainingCents);
+        Assert.Equal(0, summary.RemainingCents);
+        Assert.Equal(0, summary.ReservedCents);
+        Assert.Equal(2432, summary.TotalCents);
+        Assert.Equal(811, summary.PaidCents);
+        Assert.Equal(811, summary.RefundedCents);
+        Assert.Equal(0, summary.NetCollectedCents);
     }
 
     [Fact]

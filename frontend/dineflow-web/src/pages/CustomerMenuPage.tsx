@@ -41,7 +41,7 @@ import {
   X,
 } from 'lucide-react'
 import { toast } from 'sonner'
-import { saveSplitCartSession } from '@/api/splitBill'
+import { getSplitCartSession, joinTableSplitBill, saveSplitCartSession } from '@/api/splitBill'
 import {
   addCartItem,
   cartFromConflict,
@@ -463,6 +463,7 @@ export function CustomerMenuPage() {
   const [clearingCart, setClearingCart] = useState(false)
   const [savingCartNote, setSavingCartNote] = useState(false)
   const [checkingOut, setCheckingOut] = useState(false)
+  const [joiningSplitBill, setJoiningSplitBill] = useState(false)
   const [choosingDiner, setChoosingDiner] = useState(false)
   const [selectingOrderType, setSelectingOrderType] = useState(false)
   const [selectedItem, setSelectedItem] = useState<PublicMenuItem | null>(null)
@@ -1490,6 +1491,35 @@ export function CustomerMenuPage() {
     }
   }
 
+  const activeSplitBill = qrToken && context.restaurant.onlinePaymentsEnabled && context.activeSplitBill && context.activeSplitBill.remainingCents > 0
+    ? context.activeSplitBill
+    : null
+
+  const handleJoinActiveSplitBill = async () => {
+    if (!qrToken || !activeSplitBill || joiningSplitBill) return
+    setJoiningSplitBill(true)
+    try {
+      const existingToken = getSplitCartSession(activeSplitBill.cartId)
+        ?? (cart.id === activeSplitBill.cartId ? participantToken : null)
+      const joined = await joinTableSplitBill(activeSplitBill.cartId, qrToken, existingToken)
+      saveSplitCartSession(joined.cartId, joined.participantToken)
+      navigate(`/checkout?cart=${encodeURIComponent(joined.cartId)}&split=1`, {
+        state: {
+          splitCartId: joined.cartId,
+          participantToken: joined.participantToken,
+          restaurantName: context.restaurant.name,
+          tableNumber: context.table?.tableNumber ?? null,
+          returnPath: `/table/${encodeURIComponent(qrToken)}`,
+        },
+      })
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'This split bill is no longer open.')
+      setRetryKey((key) => key + 1)
+    } finally {
+      setJoiningSplitBill(false)
+    }
+  }
+
   return (
     <main className={cn('menu-page', cart.items.length > 0 && 'has-cart')}>
       <UnpaidOrderDialog
@@ -1559,6 +1589,40 @@ export function CustomerMenuPage() {
         {context.restaurant.abn && <span>ABN {context.restaurant.abn}</span>}
         {context.restaurant.customerSurchargeNotice && <strong>{context.restaurant.customerSurchargeNotice}</strong>}
       </div>
+
+      {activeSplitBill && (
+        <section
+          className="mx-auto mt-3 flex w-full max-w-5xl flex-wrap items-center justify-between gap-3 rounded-2xl border border-emerald-200 bg-emerald-50/80 px-4 py-3 text-sm text-emerald-950"
+          aria-label="Active table split bill"
+        >
+          <div className="flex min-w-0 items-start gap-2.5">
+            <Users className="mt-0.5 size-4 shrink-0 text-emerald-700" aria-hidden="true" />
+            <div className="min-w-0 space-y-0.5">
+              <p className="font-semibold">
+                Split bill open{context.table?.tableNumber ? ` for Table ${context.table.tableNumber}` : ''}
+              </p>
+              <p className="text-xs text-emerald-900/80">
+                {activeSplitBill.orderNumber}
+                {' · '}
+                {activeSplitBill.paidCents > 0
+                  ? `${currencyFormatter.format(activeSplitBill.paidCents / 100)} of ${currencyFormatter.format(activeSplitBill.totalCents / 100)} paid · `
+                  : ''}
+                {currencyFormatter.format(activeSplitBill.remainingCents / 100)} remaining
+              </p>
+            </div>
+          </div>
+          <Button
+            type="button"
+            size="sm"
+            className="min-h-10 shrink-0 rounded-xl"
+            disabled={joiningSplitBill}
+            onClick={() => void handleJoinActiveSplitBill()}
+          >
+            {joiningSplitBill ? <Loader2 className="size-4 animate-spin" /> : <Users className="size-4" />}
+            {joiningSplitBill ? 'Joining…' : 'Join split bill'}
+          </Button>
+        </section>
+      )}
 
       <div className="menu-browse">
         <div className="menu-tools" ref={toolbarRef}>

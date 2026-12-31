@@ -2,6 +2,7 @@ using DineFlow.Api.Contracts.Ordering;
 using DineFlow.Api.Services;
 using DineFlow.Api.Options;
 using Microsoft.Extensions.Options;
+using DineFlow.Infrastructure.Carts;
 using DineFlow.Infrastructure.Orders;
 using DineFlow.Infrastructure.Persistence;
 using Microsoft.AspNetCore.Authorization;
@@ -44,6 +45,7 @@ public class PublicOrderingController(
     }
 
     [HttpGet("tables/{qrToken}")]
+    [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
     public async Task<IActionResult> ResolveTableOrderingContext(
         string qrToken,
         CancellationToken cancellationToken)
@@ -66,9 +68,13 @@ public class PublicOrderingController(
             return NotFound(new { message = "Table QR code is invalid or unavailable." });
         }
 
+        var venue = MapRestaurant(context.Restaurant);
         return Ok(new PublicOrderingContextResponse
         {
-            Restaurant = MapRestaurant(context.Restaurant),
+            Restaurant = venue,
+            ActiveSplitBill = venue.OnlinePaymentsEnabled
+                ? await FindActiveBillAsync(context.Table.Id, venue, cancellationToken)
+                : null,
             Table = new PublicOrderingTableResponse
             {
                 Id = context.Table.Id,
@@ -79,6 +85,33 @@ public class PublicOrderingController(
             AvailableOrderTypes = [OrderType.DineIn.ToString()],
             MenuEntryUrl = $"/table/{context.Table.QrToken}"
         });
+    }
+
+    private async Task<PublicActiveSplitBillResponse?> FindActiveBillAsync(
+        Guid tableId, PublicOrderingRestaurantResponse restaurant, CancellationToken ct)
+    {
+        var orders = SplitBill.OpenTableOrders(dbContext.Orders.AsNoTracking(), restaurant.Id);
+        var candidates = from cart in dbContext.Carts
+                         join order in orders on cart.OrderId equals order.Id
+                         where cart.TableId == tableId && cart.RestaurantId == restaurant.Id &&
+                               cart.Status == CartStatus.Submitted && cart.OrderType == OrderType.DineIn &&
+                               order.CartId == cart.Id
+                         orderby order.CreatedAt descending, order.Id descending
+                         select order;
+
+        // Submission creates the order. A newer order may already be covered by captured payments.
+        foreach (var order in await candidates.Include(o => o.Payments).ThenInclude(p => p.Refunds).ToListAsync(ct))
+        {
+            var balance = OrderPaymentBalanceService.Calculate(order);
+            if (balance.RemainingCents <= 0) continue;
+
+            var plan = await dbContext.OrderPaymentPlans.AsNoTracking().SingleOrDefaultAsync(p => p.OrderId == order.Id, ct);
+            return new(order.CartId!.Value, order.Id, order.OrderNumber,
+                plan?.Currency ?? restaurant.Currency.ToUpperInvariant(), balance.TotalCents, balance.PaidCents,
+                balance.ReservedCents, balance.RemainingCents, OrderPaymentBalanceService.Status(order, balance).ToString(),
+                plan?.Mode.ToString(), plan?.SplitCount);
+        }
+        return null;
     }
 
     private PublicOrderingRestaurantResponse MapRestaurant(DineFlow.Infrastructure.Restaurant.Restaurant restaurant)

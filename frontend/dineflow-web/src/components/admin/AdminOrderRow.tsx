@@ -211,7 +211,7 @@ export function AdminOrderRow(props: RowProps) {
             <small>
               {formatMoney(order.paymentSummary.paidCents / 100, order.currency)} / {formatMoney(order.paymentSummary.totalCents / 100, order.currency)}
             </small>
-          ) : <small>{counter ? 'Pay at counter' : 'Online'}</small>}
+          ) : <small>{order.paymentSummary?.isMixedTender ? 'Mixed' : counter ? 'Pay at counter' : 'Online'}</small>}
         </td>
         <td role="cell" className="orders-created">
           <time dateTime={order.createdAt}><strong>{time.format(created)}</strong> <span>{date.format(created)}</span></time>

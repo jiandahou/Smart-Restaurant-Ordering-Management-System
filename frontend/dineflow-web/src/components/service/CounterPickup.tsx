@@ -93,8 +93,10 @@ function PickupRow({ order, selected, onSelect }: { order: AdminOrder; selected:
           : note && <span><MessageSquareText aria-hidden="true" />Note</span>}
       </span>
       <span className="pickup-balance">
-        <strong>{formatMoney(order.totalAmount, order.currency)}</strong>
-        {due > 0 ? <b>Payment due</b> : <PaymentStatusBadge status={order.paymentStatus} />}
+        <strong>{formatMoney(due > 0 ? due : order.totalAmount, order.currency)}</strong>
+        {order.paymentStatus === 'PartiallyPaid' && due > 0 && order.paymentSummary ? (
+          <b>{formatMoney(order.paymentSummary.paidCents / 100, order.currency)} paid of {formatMoney(order.paymentSummary.totalCents / 100, order.currency)}</b>
+        ) : due > 0 ? <b>Payment due</b> : <PaymentStatusBadge status={order.paymentStatus} />}
       </span>
       <ChevronRight className="pickup-arrow" aria-hidden="true" />
     </button>
@@ -150,7 +152,12 @@ export function CounterOrderBill({ order, till, disabled, openTable }: {
         </div>
         <div>
           <span>{due > 0 ? 'Amount due' : 'Order total'}</span>
-          <strong>{formatMoney(order.totalAmount, order.currency)}</strong>
+          <strong>{formatMoney(due > 0 ? due : order.totalAmount, order.currency)}</strong>
+          {order.paymentStatus === 'PartiallyPaid' && due > 0 && order.paymentSummary && (
+            <small>
+              {formatMoney(order.paymentSummary.paidCents / 100, order.currency)} paid of {formatMoney(order.paymentSummary.totalCents / 100, order.currency)}
+            </small>
+          )}
         </div>
       </header>
       <div className="counter-bill-meta">
@@ -165,7 +172,7 @@ export function CounterOrderBill({ order, till, disabled, openTable }: {
       <div className="counter-bill-status">
         <OrderStatusBadge status={order.status} paymentStatus={order.paymentStatus} canProcess={canStaffProcessOrder(order)} />
         <PaymentStatusBadge status={order.paymentStatus} />
-        <span>{order.paymentMethod === 'Online' ? 'Online' : order.latestPayment?.provider === 'CounterCash' ? 'Cash' : order.latestPayment?.provider === 'CounterCard' ? 'Card' : 'Pay at counter'}</span>
+        <span>{order.paymentSummary?.isMixedTender ? 'Mixed' : order.paymentMethod === 'Online' ? 'Online' : order.latestPayment?.provider === 'CounterCash' ? 'Cash' : order.latestPayment?.provider === 'CounterCard' ? 'Card' : 'Pay at counter'}</span>
       </div>
       {order.scheduledTime && <time className="ticket-scheduled" dateTime={order.scheduledTime}>
         <CalendarClock aria-hidden="true" />Due {date.format(new Date(order.scheduledTime))}

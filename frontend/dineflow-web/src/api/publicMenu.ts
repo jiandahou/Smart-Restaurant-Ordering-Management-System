@@ -33,12 +33,27 @@ export type PublicOrderingTable = {
   capacity: number
 }
 
+export type PublicActiveSplitBill = {
+  cartId: string
+  orderId: string
+  orderNumber: string
+  currency: string
+  totalCents: number
+  paidCents: number
+  reservedCents: number
+  remainingCents: number
+  paymentStatus: string
+  mode: 'Equal' | 'Items' | 'Custom' | null
+  splitCount: number | null
+}
+
 export type PublicOrderingContext = {
   restaurant: PublicOrderingRestaurant
   table: PublicOrderingTable | null
   orderType: 'DineIn' | 'Takeaway' | string
   availableOrderTypes: Array<'DineIn' | 'Takeaway' | string>
   menuEntryUrl: string
+  activeSplitBill?: PublicActiveSplitBill | null
 }
 
 export type PublicMenuItem = {

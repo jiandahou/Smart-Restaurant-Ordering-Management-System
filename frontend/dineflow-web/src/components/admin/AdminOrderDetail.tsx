@@ -139,7 +139,7 @@ export function PaymentDetail({ order, children }: { order: AdminOrder; children
         {showSplitSummary && summary && (
           <>
             <div><dt>Collected</dt><dd>{formatMoney(summary.paidCents / 100, order.currency)} of {formatMoney(summary.totalCents / 100, order.currency)}</dd></div>
-            {summary.remainingCents > 0 && (
+            {summary.remainingCents > 0 && order.status !== 'Cancelled' && order.status !== 'Rejected' && (
               <div><dt>Remaining due</dt><dd>{formatMoney(summary.remainingCents / 100, order.currency)}</dd></div>
             )}
             {summary.reservedCents > 0 && (
@@ -185,7 +185,27 @@ export function PaymentDetail({ order, children }: { order: AdminOrder; children
       {payment && (
         <>
           <h3><Undo2 aria-hidden="true" />Refunds</h3>
-          <PaymentRefundHistory payment={payment} fallbackCurrency={order.currency} />
+          <PaymentRefundHistory
+            payment={payment}
+            fallbackCurrency={order.currency}
+            orderRefundSummary={showSplitSummary && summary ? (() => {
+              const onlineRefundableCents = contributions
+                .filter((entry) => entry.provider === 'Square' || entry.provider === 'Stripe')
+                .reduce((sum, entry) => sum + Math.max(0, entry.refundableAmountCents), 0)
+              const counterRefundableCents = contributions
+                .filter((entry) => entry.provider !== 'Square' && entry.provider !== 'Stripe')
+                .reduce((sum, entry) => sum + Math.max(0, entry.refundableAmountCents), 0)
+              const totalRefundableCents = contributions.length > 0
+                ? onlineRefundableCents + counterRefundableCents
+                : Math.max(0, summary.paidCents - summary.refundedCents)
+              return {
+                refundedAmountCents: summary.refundedCents,
+                refundableAmountCents: totalRefundableCents,
+                onlineRefundableCents,
+                counterRefundableCents,
+              }
+            })() : null}
+          />
         </>
       )}
     </section>

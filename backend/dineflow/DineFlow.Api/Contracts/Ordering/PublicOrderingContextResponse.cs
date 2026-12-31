@@ -1,7 +1,14 @@
 namespace DineFlow.Api.Contracts.Ordering;
 
+public sealed record PublicActiveSplitBillResponse(
+    Guid CartId, Guid OrderId, string OrderNumber, string Currency,
+    long TotalCents, long PaidCents, long ReservedCents, long RemainingCents,
+    string PaymentStatus, string? Mode, int? SplitCount);
+
 public sealed class PublicOrderingContextResponse
 {
+    public PublicActiveSplitBillResponse? ActiveSplitBill { get; init; }
+
     public required PublicOrderingRestaurantResponse Restaurant { get; init; }
 
     public PublicOrderingTableResponse? Table { get; init; }

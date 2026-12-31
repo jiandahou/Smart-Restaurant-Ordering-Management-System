@@ -15,6 +15,12 @@ internal sealed class BillError(string code, string message, int status = 409) :
 internal sealed class SplitBill(Order order, Guid participant, bool submitter, OrderPaymentPlan? plan,
     List<PaymentSplitAllocation> allocations, string? provider)
 {
+    public static IQueryable<Order> OpenTableOrders(IQueryable<Order> orders, Guid restaurantId) =>
+        orders.Where(o => o.RestaurantId == restaurantId && o.OrderType == OrderType.DineIn &&
+            o.Status != OrderStatus.Cancelled && o.Status != OrderStatus.Rejected && o.Status != OrderStatus.Completed &&
+            o.PaymentStatus != PaymentStatus.Paid && o.PaymentStatus != PaymentStatus.Refunded &&
+            o.PaymentStatus != PaymentStatus.NotRequired);
+
     public Order Order => order;
     public Guid Participant => participant;
     public OrderPaymentPlan? Plan { get; set; } = plan;

@@ -105,6 +105,13 @@ export function getFrontCounterBlockReason(order: AdminOrder) {
     return 'This order was fully refunded and cannot be charged or completed.'
   }
 
+  if (order.paymentStatus === 'PartiallyPaid' && order.status !== 'Cancelled' && order.status !== 'Rejected') {
+    if ((order.paymentSummary?.reservedCents ?? 0) > 0) {
+      return 'Another diner is completing an online payment. Wait for it to finish before collecting at the counter.'
+    }
+    return 'Partially paid online. Collect the remaining balance here to release the kitchen.'
+  }
+
   if (paymentState === 'awaiting' || paymentState === 'failed') {
     return canSwitchToCounterPayment(order)
       ? 'The online payment was never completed. Take payment here instead to release the kitchen.'

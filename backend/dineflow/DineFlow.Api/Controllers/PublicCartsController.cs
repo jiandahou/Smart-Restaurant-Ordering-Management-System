@@ -246,18 +246,8 @@ public class PublicCartsController(
             }
         }
 
-        var participantToken = GenerateParticipantToken();
-        var participant = new CartParticipant
-        {
-            Id = Guid.NewGuid(),
-            CartId = cart.Id,
-            CustomerId = User.FindFirstValue(ClaimTypes.NameIdentifier),
-            ParticipantTokenHash = CartAccessService.HashParticipantToken(participantToken),
-            JoinedAt = now,
-            LastSeenAt = now
-        };
-
-        await dbContext.CartParticipants.AddAsync(participant, cancellationToken);
+        var (participant, participantToken) = cartAccessService.AddParticipant(
+            cart.Id, User.FindFirstValue(ClaimTypes.NameIdentifier), now);
         await dbContext.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
 
@@ -1738,11 +1728,6 @@ public class PublicCartsController(
         };
 
         return new CartAccessResult(access.Cart, access.Participant, errorResult);
-    }
-
-    private static string GenerateParticipantToken()
-    {
-        return WebEncoders.Base64UrlEncode(RandomNumberGenerator.GetBytes(32));
     }
 
     private static string GetParticipantDisplayName(CartParticipant participant, CartResponse snapshot)

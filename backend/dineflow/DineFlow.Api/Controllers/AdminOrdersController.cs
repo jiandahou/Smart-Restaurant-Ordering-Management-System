@@ -1232,6 +1232,7 @@ public class AdminOrdersController : ControllerBase
         var attributedRefundAmounts = RefundRequestItemPolicy.BuildAttributedRefundAmounts(order);
 
         var balance = OrderPaymentBalanceService.Calculate(order);
+        var terminal = order.Status is OrderStatus.Cancelled or OrderStatus.Rejected;
         var captured = order.Payments.Where(OrderPaymentBalanceService.Captured).ToList();
         var payments = order.Payments.Where(p => OrderPaymentBalanceService.Captured(p) ||
                 p.VoidedAt == null && p.Status == PaymentStatus.Pending)
@@ -1247,11 +1248,12 @@ public class AdminOrdersController : ControllerBase
         {
             PaymentRevision = balance.Revision,
             Payments = payments,
-            PaymentSummary = new(balance.TotalCents, balance.PaidCents, balance.ReservedCents, balance.RemainingCents,
+            PaymentSummary = new(balance.TotalCents, balance.PaidCents,
+                terminal ? 0 : balance.ReservedCents, terminal ? 0 : balance.RemainingCents,
                 balance.RefundedCents, balance.PaidCents - balance.RefundedCents, captured.Count,
                 captured.Count > 1 || payments.Any(p => p.SplitMode != null),
                 captured.Select(p => (p.Provider, p.TenderType)).Distinct().Count() > 1),
-            OfflineRefundDueCents = order.Status is OrderStatus.Cancelled or OrderStatus.Rejected
+            OfflineRefundDueCents = terminal
                 ? payments.Where(p => !PaymentProviders.IsOnline(p.Provider)).Sum(p => p.RefundableAmountCents) : 0,
             Id = order.Id,
             PendingRefundRequest = BuildPendingRefundRequest(order, latestPayment),

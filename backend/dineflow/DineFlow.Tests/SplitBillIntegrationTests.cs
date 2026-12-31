@@ -66,6 +66,103 @@ public sealed partial class SquarePaymentIntegrationTests
         Assert.Equal(code, JsonSerializer.Deserialize<JsonElement>(json).GetProperty("code").GetString());
     }
 
+    private async Task<JsonElement> ActiveBill() =>
+        (await Read(await _guestClient.GetAsync("/api/public/ordering/tables/table-two"))).GetProperty("activeSplitBill");
+
+    [RequiresPostgresFact]
+    public async Task SplitBillTableJoinReusesSubmitterAndLetsLateDinerPayRemainingShare()
+    {
+        await Connect();
+        var (path, _, _) = await SplitCart();
+        var qr = new { qrToken = "table-two" };
+        var unpaid = await ActiveBill();
+        Assert.Equal(_order, unpaid.GetProperty("orderId").GetGuid());
+        Assert.Equal(2000, unpaid.GetProperty("remainingCents").GetInt64());
+        Assert.Equal(JsonValueKind.Null, unpaid.GetProperty("mode").ValueKind);
+        var takeaway = await Read(await _guestClient.GetAsync($"/api/public/ordering/restaurants/{_venue}"));
+        Assert.Equal(JsonValueKind.Null, takeaway.GetProperty("activeSplitBill").ValueKind);
+
+        const string header = "X-Cart-Participant-Token";
+        var owner = await Read(await _guestClient.PostAsJsonAsync(path + "/join", qr));
+        Assert.Equal(_guestClient.DefaultRequestHeaders.GetValues(header).Single(), owner.GetProperty("participantToken").GetString());
+        await _api.UseDbAsync(async db =>
+        {
+            Assert.Equal((await db.Carts.SingleAsync()).SubmittedByParticipantId, owner.GetProperty("participantId").GetGuid());
+            Assert.Equal(2, await db.CartParticipants.CountAsync());
+        });
+        Assert.True((await Read(await _guestClient.GetAsync(path))).GetProperty("canConfigure").GetBoolean());
+        await Read(await _guestClient.PutAsJsonAsync(path, new { mode = "Equal", splitCount = 2, expectedRevision = 0 }));
+        object Share(int index, int revision) => new
+        {
+            expectedRevision = revision, shareIndices = new[] { index },
+            checkout = new { squareToken = "cnon:card-nonce-ok", amountCents = 1000, locationId = Location }
+        };
+        await Read(await Submit(_guestClient, path + "/payments", Share(0, 1)));
+        var partial = await ActiveBill();
+        Assert.Equal("Equal", partial.GetProperty("mode").GetString());
+        Assert.Equal(2, partial.GetProperty("splitCount").GetInt32());
+        Assert.Equal("PartiallyPaid", partial.GetProperty("paymentStatus").GetString());
+        Assert.Equal(1000, partial.GetProperty("paidCents").GetInt64());
+        Assert.Equal(1000, partial.GetProperty("remainingCents").GetInt64());
+
+        using var late = _api.CreateClient();
+        var joined = await Read(await late.PostAsJsonAsync(path + "/join", qr));
+        Assert.Equal(partial.GetProperty("cartId").GetGuid(), joined.GetProperty("cartId").GetGuid());
+        Assert.Equal(_order, joined.GetProperty("orderId").GetGuid());
+        Assert.Equal("SQ-123", joined.GetProperty("orderNumber").GetString());
+        Assert.NotEqual(owner.GetProperty("participantId").GetGuid(), joined.GetProperty("participantId").GetGuid());
+        late.DefaultRequestHeaders.Add(header, joined.GetProperty("participantToken").GetString());
+        var bill = await Read(await late.GetAsync(path));
+        Assert.False(bill.GetProperty("canConfigure").GetBoolean());
+        Assert.Equal("Paid", bill.GetProperty("shares")[0].GetProperty("status").GetString());
+        Assert.False(bill.GetProperty("shares")[0].GetProperty("isMine").GetBoolean());
+        await Error(await late.PostAsJsonAsync(path + "/quote", Share(0, 3)), "ALLOCATION_UNAVAILABLE");
+        var quote = await Read(await late.PostAsJsonAsync(path + "/quote", Share(1, 3)));
+        Assert.Equal(1000, quote.GetProperty("amountCents").GetInt64());
+        var paid = await Read(await Submit(late, path + "/payments", Share(1, 3)));
+        Assert.True(paid.GetProperty("isFullyPaid").GetBoolean());
+        Assert.Equal(JsonValueKind.Null, (await ActiveBill()).ValueKind);
+        await Error(await late.PostAsJsonAsync(path + "/join", qr), "BILL_UNAVAILABLE");
+    }
+
+    [RequiresPostgresFact]
+    public async Task SplitBillJoinRequiresTableQrAndOpenOrderEvenWithParticipantToken()
+    {
+        var (path, _, _) = await SplitCart();
+        foreach (var qrToken in new[] { "wrong-table", "", " " })
+            await Error(await _guestClient.PostAsJsonAsync(path + "/join", new { qrToken }),
+                "FORBIDDEN", HttpStatusCode.Forbidden);
+        await _api.UseDbAsync(async db =>
+        {
+            (await db.Orders.SingleAsync()).Status = OrderStatus.Cancelled;
+            await db.SaveChangesAsync();
+        });
+        Assert.Equal(JsonValueKind.Null, (await ActiveBill()).ValueKind);
+        await Error(await _guestClient.PostAsJsonAsync(path + "/join", new { qrToken = "table-two" }), "BILL_UNAVAILABLE");
+    }
+
+    [RequiresPostgresFact]
+    public async Task SplitBillJoinDoesNotGrantConfigurationOrBypassDisabledPayments()
+    {
+        var (path, _, _) = await SplitCart();
+        using var late = _api.CreateClient();
+        var qr = new { qrToken = "table-two" };
+        var joined = await Read(await late.PostAsJsonAsync(path + "/join", qr));
+        late.DefaultRequestHeaders.Add("X-Cart-Participant-Token", joined.GetProperty("participantToken").GetString());
+        Assert.False((await Read(await late.GetAsync(path))).GetProperty("canConfigure").GetBoolean());
+        await Error(await late.PutAsJsonAsync(path, new { mode = "Custom", expectedRevision = 0 }),
+            "FORBIDDEN", HttpStatusCode.Forbidden);
+        Assert.True((await Read(await _guestClient.GetAsync(path))).GetProperty("canConfigure").GetBoolean());
+
+        await _api.UseDbAsync(async db =>
+        {
+            (await db.Restaurants.SingleAsync()).StripeChargesEnabled = false;
+            await db.SaveChangesAsync();
+        });
+        Assert.Equal(JsonValueKind.Null, (await ActiveBill()).ValueKind);
+        await Error(await late.PostAsJsonAsync(path + "/join", qr), "BILL_UNAVAILABLE");
+    }
+
     [RequiresPostgresFact]
     public async Task SplitSquareItemsAreExclusiveAndOnlyLastCaptureAccepts()
     {
@@ -127,6 +224,13 @@ public sealed partial class SquarePaymentIntegrationTests
         Assert.Equal("secret-private", response.GetProperty("stripe").GetProperty("clientSecret").GetString());
         Assert.Equal(1000, Assert.Single(_stripe.LastCheckout!.LineItems).PriceData.UnitAmount);
         var url = path + "/payments/" + response.GetProperty("paymentId").GetString();
+        Assert.Equal(1000, (await ActiveBill()).GetProperty("reservedCents").GetInt64());
+        using var late = _api.CreateClient();
+        var joined = await Read(await late.PostAsJsonAsync(path + "/join", new { qrToken = "table-two" }));
+        late.DefaultRequestHeaders.Add("X-Cart-Participant-Token", joined.GetProperty("participantToken").GetString());
+        var held = await Read(await late.GetAsync(path));
+        Assert.Equal("Reserved", held.GetProperty("shares")[0].GetProperty("status").GetString());
+        Assert.False(held.GetProperty("shares")[0].GetProperty("isMine").GetBoolean());
         var view = await Read(await _guestClient.GetAsync(path));
         Assert.DoesNotContain("secret-private", view.ToString());
         Assert.DoesNotContain("cs_split", view.ToString());

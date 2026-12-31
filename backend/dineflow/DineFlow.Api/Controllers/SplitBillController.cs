@@ -69,6 +69,47 @@ public sealed class SplitBillController(AppDbContext db, CartAccessService acces
         return bill;
     }
 
+    [HttpPost("join")]
+    public async Task<IActionResult> Join(Guid cartId, JoinSplitBillRequest request, CancellationToken ct)
+    {
+        var source = HttpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown";
+        if (failures.IsLockedOut(source)) throw new BillError("RATE_LIMITED", "Try again later.", 429);
+
+        var cart = string.IsNullOrWhiteSpace(request.QrToken) ? null : await db.Carts
+            .SingleOrDefaultAsync(c => c.Id == cartId && c.Table != null && c.Table.IsActive &&
+                c.Table.RestaurantId == c.RestaurantId && c.Table.QrToken == request.QrToken, ct);
+        if (cart == null)
+        {
+            if (failures.RecordFailure(source)) throw new BillError("RATE_LIMITED", "Try again later.", 429);
+            throw new BillError("FORBIDDEN", "A valid table QR token is required to join this split bill.", 403);
+        }
+        failures.Clear(source);
+
+        static BillError Unavailable() => new("BILL_UNAVAILABLE", "This table split bill is no longer open.");
+        if (cart.Status != CartStatus.Submitted || cart.OrderType != OrderType.DineIn || cart.OrderId is not Guid id)
+            throw Unavailable();
+
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        var order = await SplitBill.OpenTableOrders(db.OrderForPayment(id), cart.RestaurantId)
+            .SingleOrDefaultAsync(o => o.CartId == cartId, ct) ?? throw Unavailable();
+        var venue = await db.PaymentVenue(cart.RestaurantId).SingleOrDefaultAsync(ct);
+        if (venue == null || !venue.IsActive || !squareOptions.Value.AllowsOnlinePayment(venue))
+            throw Unavailable();
+        await db.Entry(order).Collection(o => o.Payments).Query().Include(p => p.Refunds).LoadAsync(ct);
+        if (OrderPaymentBalanceService.Calculate(order).RemainingCents <= 0) throw Unavailable();
+
+        var token = Request.Headers["X-Cart-Participant-Token"].ToString();
+        var participant = (await access.AuthorizeAsync(cartId, token, ct)).Participant;
+        if (participant == null)
+        {
+            (participant, token) = access.AddParticipant(cartId, null, DateTime.UtcNow);
+            await db.SaveChangesAsync(ct);
+        }
+        await tx.CommitAsync(ct);
+        return Ok(new { cartId, participantId = participant.Id, participantToken = token,
+            orderId = order.Id, order.OrderNumber });
+    }
+
     [HttpGet]
     public async Task<IActionResult> Get(Guid cartId, CancellationToken ct) =>
         Ok((await ReadAsync(cartId, ct)).Response());

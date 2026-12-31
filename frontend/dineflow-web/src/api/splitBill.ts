@@ -289,6 +289,60 @@ export type CancelSplitPaymentResult = {
   bill: SplitBillResponse
 }
 
+export type JoinSplitBillResponse = {
+  cartId: string
+  participantId: string
+  participantToken: string
+  orderId: string
+  orderNumber: string
+}
+
+export async function joinTableSplitBill(
+  cartId: string,
+  qrToken: string,
+  existingParticipantToken?: string | null,
+): Promise<JoinSplitBillResponse> {
+  const headers = new Headers()
+  headers.set('Accept', 'application/json')
+  headers.set('Content-Type', 'application/json')
+  if (existingParticipantToken) {
+    headers.set(cartParticipantTokenHeader, existingParticipantToken)
+  }
+
+  const response = await fetch(
+    `/api/public/carts/${encodeURIComponent(cartId)}/split-bill/join`,
+    {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ qrToken }),
+      credentials: 'include',
+    },
+  )
+  const text = await response.text()
+  let parsed: Record<string, unknown> | null = null
+  if (text) {
+    try {
+      parsed = JSON.parse(text) as Record<string, unknown>
+    } catch {
+      parsed = null
+    }
+  }
+  if (!response.ok) {
+    const code = typeof parsed?.code === 'string' ? parsed.code : `HTTP_${response.status}`
+    const message = typeof parsed?.message === 'string' && parsed.message.trim()
+      ? parsed.message
+      : `Request failed (${response.status}).`
+    const currentRevision = typeof parsed?.currentRevision === 'number' ? parsed.currentRevision : undefined
+    const retryable = typeof parsed?.retryable === 'boolean' ? parsed.retryable : response.status >= 500
+    throw new SplitBillApiError(message, response.status, code, currentRevision, retryable)
+  }
+  const result = (parsed ?? {}) as unknown as JoinSplitBillResponse
+  if (result.participantToken) {
+    saveSplitCartSession(cartId, result.participantToken)
+  }
+  return result
+}
+
 export async function cancelSplitPayment(
   cartId: string,
   participantToken: string,
