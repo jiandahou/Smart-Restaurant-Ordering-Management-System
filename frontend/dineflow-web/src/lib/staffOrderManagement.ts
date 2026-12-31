@@ -18,7 +18,7 @@ const fulfillmentEligibleStatuses = new Set<AdminPaymentStatus>([
   'NotRequired',
 ])
 
-const paymentAwaitingStatuses = new Set<AdminPaymentStatus>(['Pending', 'Unpaid'])
+const paymentAwaitingStatuses = new Set<AdminPaymentStatus>(['Pending', 'Unpaid', 'PartiallyPaid'])
 const paymentFailedStatuses = new Set<AdminPaymentStatus>(['Failed', 'Cancelled', 'Expired'])
 
 const expectedNextAction: Partial<Record<AdminOrder['status'], OrderTransitionAction>> = {
@@ -43,7 +43,7 @@ const expectedNextAction: Partial<Record<AdminOrder['status'], OrderTransitionAc
  * needs a person.
  * </p>
  */
-const moneyHoldingPaymentStatuses = new Set<AdminPaymentStatus>(['Paid', 'PartiallyRefunded'])
+const moneyHoldingPaymentStatuses = new Set<AdminPaymentStatus>(['Paid', 'PartiallyPaid', 'PartiallyRefunded'])
 
 /**
  * Whether this order is still sitting on money the customer handed over.
@@ -68,6 +68,9 @@ const moneyHoldingPaymentStatuses = new Set<AdminPaymentStatus>(['Paid', 'Partia
  * </p>
  */
 function holdsCustomerMoney(order: AdminOrder) {
+  if (order.paymentSummary) {
+    return order.paymentSummary.netCollectedCents > 0
+  }
   const payment = order.latestPayment
   if (payment) {
     return moneyHoldingPaymentStatuses.has(payment.status) && (payment.refundableAmountCents > 0 || !!payment.hasPendingRefund)
@@ -131,7 +134,9 @@ export function canStaffProcessOrder(order: AdminOrder) {
 export function getStaffPaymentMessage(order: AdminOrder) {
   switch (getStaffPaymentState(order)) {
     case 'awaiting':
-      return 'Awaiting online payment. Kitchen processing is paused.'
+      return order.paymentStatus === 'PartiallyPaid'
+        ? 'Partially paid online. Kitchen processing waits until the full bill is settled.'
+        : 'Awaiting online payment. Kitchen processing is paused.'
     case 'failed':
       return 'Online payment needs attention before kitchen processing.'
     case 'refunded':

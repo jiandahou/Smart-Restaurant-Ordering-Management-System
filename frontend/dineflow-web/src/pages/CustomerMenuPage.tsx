@@ -37,9 +37,11 @@ import {
   Utensils,
   UserPlus,
   UserRound,
+  Users,
   X,
 } from 'lucide-react'
 import { toast } from 'sonner'
+import { saveSplitCartSession } from '@/api/splitBill'
 import {
   addCartItem,
   cartFromConflict,
@@ -1686,6 +1688,20 @@ export function CustomerMenuPage() {
         onClearCart={clearCart}
         onOrderNoteSave={saveCartNote}
         onCheckout={() => void handleCheckout()}
+        onSplitBill={cart.tableId && context.restaurant.onlinePaymentsEnabled ? () => {
+          saveSplitCartSession(cart.id, participantToken)
+          navigate(`/checkout?cart=${encodeURIComponent(cart.id)}&split=1`, {
+            state: {
+              splitCartId: cart.id,
+              participantToken,
+              restaurantName: context.restaurant.name,
+              tableNumber: context.table?.tableNumber ?? null,
+              returnPath: qrToken
+                ? `/table/${encodeURIComponent(qrToken)}`
+                : buildRestaurantMenuPath(context.restaurant.id, cart.orderType),
+            },
+          })
+        } : undefined}
         onNewOrder={() => {
           setCartOpen(false)
           setRetryKey((key) => key + 1)
@@ -2783,6 +2799,7 @@ export function CartSummaryBar({
   onClearCart,
   onOrderNoteSave,
   onCheckout,
+  onSplitBill,
   onNewOrder,
 }: {
   cart: Cart
@@ -2810,6 +2827,7 @@ export function CartSummaryBar({
   onClearCart: () => Promise<void> | void
   onOrderNoteSave: (note: string) => Promise<void> | void
   onCheckout: () => void
+  onSplitBill?: () => void
   onNewOrder: () => void
 }) {
   // Let the dialog generate its own title ID for aria-labelledby.
@@ -3093,6 +3111,19 @@ export function CartSummaryBar({
                   </div>
                 </div>
               ) : null}
+
+              {isSubmitted && onSplitBill && (
+                <Button
+                  type="button"
+                  variant={resume ? 'secondary' : 'default'}
+                  className="min-h-12 w-full rounded-xl text-base whitespace-normal"
+                  disabled={busy}
+                  onClick={onSplitBill}
+                >
+                  <Users className="size-4" />
+                  Split bill &amp; pay your share
+                </Button>
+              )}
 
               {!waitingForDiner && (
                 <Button

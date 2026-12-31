@@ -349,8 +349,11 @@ public class AdminOrdersController : ControllerBase
             {
                 Currency = group.Key,
                 Amount = group.Sum(order =>
-                    order.TotalAmount
-                    - order.Payments
+                    (order.Payments.Any() ? order.Payments
+                        .Where(p => p.VoidedAt == null && (p.Status == PaymentStatus.Paid ||
+                            p.Status == PaymentStatus.PartiallyRefunded || p.Status == PaymentStatus.Refunded))
+                        .Sum(p => p.AmountCents) / 100m : order.TotalAmount)
+                    - order.Payments.Where(p => p.VoidedAt == null)
                         .SelectMany(payment => payment.Refunds)
                         .Where(refund => refund.Status == PaymentRefundStatus.Succeeded)
                         .Sum(refund => refund.AmountCents) / 100m),
@@ -365,6 +368,7 @@ public class AdminOrdersController : ControllerBase
         return Ok(summary);
     }
 
+    [HttpPost("{orderId:guid}/record-counter-payment")]
     [HttpPost("{orderId:guid}/counter-payment")]
     public async Task<ActionResult<AdminOrderResponse>> RecordCounterPayment(
         Guid orderId,
@@ -380,6 +384,8 @@ public class AdminOrdersController : ControllerBase
             });
         }
 
+        await using var transaction = await _dbContext.Database.BeginTransactionAsync(cancellationToken);
+        await _dbContext.OrderForPayment(orderId).AsNoTracking().ToListAsync(cancellationToken);
         var order = await _dbContext.Orders
             .WithLatestStatusChange()
             .Include(item => item.OrderItems)
@@ -404,6 +410,10 @@ public class AdminOrdersController : ControllerBase
             return Forbid();
         }
 
+        if (order.Payments.Any(p => p.ReservationStatus == PaymentReservationStatus.Held))
+            return Conflict(new { message = "A split payment is in progress." });
+        var balance = OrderPaymentBalanceService.Calculate(order);
+
         // Settling twice is the same money, not more of it: a repeated click answers with the order
         // rather than an error the operator has to interpret at a queue.
         if (order.PaymentMethod == PaymentMethod.PayAtCounter &&
@@ -414,7 +424,7 @@ public class AdminOrdersController : ControllerBase
 
         // One rule, stated once. The screens mirror this predicate rather than each deciding for
         // themselves, which is how Admin Orders came to offer an action Admin Payments refused.
-        if (!OrderPaymentEligibility.CanSettleAtCounter(order.PaymentMethod, order.PaymentStatus, order.Status))
+        if (balance.RemainingCents <= 0 || !OrderPaymentEligibility.CanSettleAtCounter(order))
         {
             return Conflict(new
             {
@@ -427,7 +437,6 @@ public class AdminOrdersController : ControllerBase
 
         var now = DateTime.UtcNow;
         var previousPaymentStatus = order.PaymentStatus;
-        order.PaymentStatus = PaymentStatus.Paid;
         order.UpdatedAt = now;
         var counterPayment = new Payment
         {
@@ -435,7 +444,7 @@ public class AdminOrdersController : ControllerBase
             OrderId = order.Id,
             Order = order,
             Provider = PaymentProviders.Counter,
-            AmountCents = PricingCalculator.ToMinorCurrencyUnits(order.TotalAmount),
+            AmountCents = balance.RemainingCents,
             Currency = string.IsNullOrWhiteSpace(order.Restaurant?.Currency)
                 ? "aud"
                 : order.Restaurant.Currency.ToLowerInvariant(),
@@ -446,6 +455,7 @@ public class AdminOrdersController : ControllerBase
             RecordedByUserId = User.FindFirstValue(ClaimTypes.NameIdentifier)
         };
         _dbContext.Payments.Add(counterPayment);
+        await OrderPaymentBalanceService.RefreshAsync(_dbContext, order, counterPayment, cancellationToken);
         _reportLogWriter.AddAudit(
             "Payment.CounterRecorded",
             "Order",
@@ -488,8 +498,10 @@ public class AdminOrdersController : ControllerBase
             },
             PaymentProviders.Counter);
 
-        await _orderAutoAcceptanceService.TryAcceptAsync(order, cancellationToken);
+        if (!balance.IsFullyPaid && OrderPaymentBalanceService.Calculate(order).IsFullyPaid)
+            await _orderAutoAcceptanceService.TryAcceptAsync(order, cancellationToken);
         await _dbContext.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
         await _orderRealtimeNotifier.OrderPaymentUpdatedAsync(order, cancellationToken);
         return Ok(MapToAdminResponse(order));
     }
@@ -682,6 +694,14 @@ public class AdminOrdersController : ControllerBase
             });
         }
 
+        // The stock moves through raw UPDATEs that land immediately, while the status moves through
+        // the change tracker. Without a transaction around both, a failure between them leaves an
+        // order that was never closed holding nothing, or one that was closed holding everything.
+        await using var transaction = await _dbContext.Database.BeginTransactionAsync(cancellationToken);
+
+        if (action is OrderTransitionAction.Reject or OrderTransitionAction.Cancel)
+            await _dbContext.OrderForPayment(orderId).AsNoTracking().ToListAsync(cancellationToken);
+
         var order = await _dbContext.Orders
             .WithLatestStatusChange()
             .Include(item => item.OrderItems)
@@ -739,11 +759,6 @@ public class AdminOrdersController : ControllerBase
 
         var previousStatus = order.Status;
         var now = DateTime.UtcNow;
-
-        // The stock moves through raw UPDATEs that land immediately, while the status moves through
-        // the change tracker. Without a transaction around both, a failure between them leaves an
-        // order that was never closed holding nothing, or one that was closed holding everything.
-        await using var transaction = await _dbContext.Database.BeginTransactionAsync(cancellationToken);
 
         // The tracked order is only a snapshot. Two staff tabs can both have read Accepted and both
         // reach this point, so the database row itself is the lock: exactly one request may replace
@@ -908,6 +923,16 @@ public class AdminOrdersController : ControllerBase
             return null;
         }
 
+        var offline = order.Payments.Where(p => OrderPaymentBalanceService.Captured(p) &&
+            !PaymentProviders.IsOnline(p.Provider)).Sum(p => p.AmountCents - GetSucceededRefundedAmount(p));
+        if (offline > 0 && !skipRefund)
+        {
+            _reportLogWriter.AddAudit("Order.OfflineRefundRequired", "Order", order.Id.ToString(),
+                order.RestaurantId, $"Return {offline} cents at the counter for {order.OrderNumber}.",
+                after: new { offlineRefundDueCents = offline });
+            await _dbContext.SaveChangesAsync(cancellationToken);
+        }
+
         var owed = TurnedAwayOrderRefund.AmountOwedCents(order, closedByCustomer: false);
 
         if (owed is null)
@@ -931,14 +956,12 @@ public class AdminOrdersController : ControllerBase
             return null;
         }
 
-        var result = await _orderRefundProcessor.RefundAsync(
+        var result = await _orderRefundProcessor.RefundAllAsync(
             order,
             requestedByUserId: User.FindFirstValue(ClaimTypes.NameIdentifier),
             reason: $"Order {closedAs.ToString().ToLowerInvariant()} by the restaurant.",
             source: "order-turned-away",
             cancellationToken,
-            idempotencyKeySeed: $"turned-away:{order.Id}",
-            requestedAmountCents: owed.Value,
             customerExplanation: TurnedAwayOrderRefund.CustomerExplanation(closedAs));
 
         if (result.IsSuccess)
@@ -1208,8 +1231,28 @@ public class AdminOrdersController : ControllerBase
             .ToList();
         var attributedRefundAmounts = RefundRequestItemPolicy.BuildAttributedRefundAmounts(order);
 
+        var balance = OrderPaymentBalanceService.Calculate(order);
+        var captured = order.Payments.Where(OrderPaymentBalanceService.Captured).ToList();
+        var payments = order.Payments.Where(p => OrderPaymentBalanceService.Captured(p) ||
+                p.VoidedAt == null && p.Status == PaymentStatus.Pending)
+            .OrderByDescending(p => p.CreatedAt).ThenByDescending(p => p.Id)
+            .Select(p => new AdminOrderPayment(p.Id, p.Provider, p.TenderType, p.Status.ToString(),
+                p.AmountCents, GetSucceededRefundedAmount(p),
+                !OrderPaymentBalanceService.Captured(p) || p.Status == PaymentStatus.Refunded ? 0 :
+                    Math.Max(0, p.AmountCents - p.Refunds.Where(r => r.Status is PaymentRefundStatus.Succeeded
+                        or PaymentRefundStatus.Pending).Sum(r => r.AmountCents)),
+                p.PlatformFeeAmountCents, p.PaidAt, p.SplitMode?.ToString())).ToList();
+
         return new AdminOrderResponse
         {
+            PaymentRevision = balance.Revision,
+            Payments = payments,
+            PaymentSummary = new(balance.TotalCents, balance.PaidCents, balance.ReservedCents, balance.RemainingCents,
+                balance.RefundedCents, balance.PaidCents - balance.RefundedCents, captured.Count,
+                captured.Count > 1 || payments.Any(p => p.SplitMode != null),
+                captured.Select(p => (p.Provider, p.TenderType)).Distinct().Count() > 1),
+            OfflineRefundDueCents = order.Status is OrderStatus.Cancelled or OrderStatus.Rejected
+                ? payments.Where(p => !PaymentProviders.IsOnline(p.Provider)).Sum(p => p.RefundableAmountCents) : 0,
             Id = order.Id,
             PendingRefundRequest = BuildPendingRefundRequest(order, latestPayment),
             RestaurantId = order.RestaurantId,

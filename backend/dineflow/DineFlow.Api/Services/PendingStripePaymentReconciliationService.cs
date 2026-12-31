@@ -59,7 +59,8 @@ public sealed class PendingStripePaymentReconciliationService(
                     payment.Status == PaymentStatus.Pending &&
                     payment.CreatedAt <= pendingCutoff &&
                     (payment.LastSyncedAt == null || payment.LastSyncedAt <= syncCutoff) &&
-                    (payment.ProviderPaymentIntentId != null || payment.ProviderCheckoutSessionId != null) &&
+                    (payment.ProviderPaymentIntentId != null || payment.ProviderCheckoutSessionId != null ||
+                     payment.ReservationStatus == PaymentReservationStatus.Held && payment.ProviderRequestExpiresAt > now) &&
                     (payment.ProviderPaymentIntentId == null || !payment.ProviderPaymentIntentId.Contains("_demo_")))
                 .OrderBy(payment => payment.CreatedAt)
                 .Take(BatchSize)
@@ -67,6 +68,20 @@ public sealed class PendingStripePaymentReconciliationService(
 
             foreach (var payment in payments)
             {
+                // Recover a lost create response using the same Stripe key and fixed expiry.
+                if (payment.ReservationStatus == PaymentReservationStatus.Held &&
+                    payment.ProviderCheckoutSessionId == null && payment.ProviderPaymentIntentId == null)
+                {
+                    try
+                    {
+                        await scope.ServiceProvider.GetRequiredService<StripeOrderCheckoutService>().OpenSplitAsync(payment);
+                    }
+                    catch (Exception error) when (error is Stripe.StripeException or HttpRequestException or OperationCanceledException)
+                    {
+                        logger.LogWarning("Cannot yet recover Stripe session for {PaymentId}.", payment.Id);
+                    }
+                    continue;
+                }
                 var result = await paymentSyncService.SyncCheckoutSessionAsync(
                     payment,
                     actorUserId: null,

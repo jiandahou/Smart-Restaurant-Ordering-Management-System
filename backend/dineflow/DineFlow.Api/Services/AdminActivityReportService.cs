@@ -209,6 +209,8 @@ public sealed class AdminActivityReportService(AppDbContext dbContext)
 
         var paymentsQuery = dbContext.Payments
             .AsNoTracking()
+            .Where(payment => payment.VoidedAt == null && (payment.Status == PaymentStatus.Paid ||
+                payment.Status == PaymentStatus.PartiallyRefunded || payment.Status == PaymentStatus.Refunded))
             .Where(payment => payment.PaidAt >= today && payment.PaidAt < tomorrow);
         paymentsQuery = ScopePayments(paymentsQuery, currentRestaurantId, requestedRestaurantId, isPlatformOwner);
 
@@ -234,6 +236,9 @@ public sealed class AdminActivityReportService(AppDbContext dbContext)
             {
                 Currency = group.Key,
                 Count = group.Count(),
+                OrderCount = group.Select(payment => payment.OrderId).Distinct().Count(),
+                PlatformFeeAmountCents = group.Sum(payment => payment.PlatformFeeAmountCents),
+                ProcessorFeeAmountCents = group.Sum(payment => payment.StripeFeeAmountCents ?? payment.SquareFeeAmountCents ?? 0),
                 AmountCents = group.Sum(payment => payment.AmountCents)
             })
             .OrderBy(total => total.Currency)
@@ -244,6 +249,7 @@ public sealed class AdminActivityReportService(AppDbContext dbContext)
             {
                 Currency = group.Key,
                 Count = group.Count(),
+                OrderCount = group.Select(refund => refund.OrderId).Distinct().Count(),
                 AmountCents = group.Sum(refund => refund.AmountCents)
             })
             .OrderBy(total => total.Currency)

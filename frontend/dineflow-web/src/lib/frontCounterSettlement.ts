@@ -32,6 +32,9 @@ export function orderStillMatches(pending: Extract<Settlement, { kind: 'order' }
     && (current.paymentStatus === order.paymentStatus || current.paymentStatus === 'Unpaid')
   return current.status === order.status && current.paymentStatus === order.paymentStatus
     && current.paymentMethod === order.paymentMethod && getFrontCounterOrderAction(current) === action
+    && current.paymentRevision === order.paymentRevision
+    && current.paymentSummary?.remainingCents === order.paymentSummary?.remainingCents
+    && current.paymentSummary?.reservedCents === order.paymentSummary?.reservedCents
 }
 
 // The floor and the bill arrive independently. Do not collect while they disagree.

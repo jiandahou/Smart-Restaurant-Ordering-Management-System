@@ -126,13 +126,28 @@ function OrderHistory({ order }: { order: AdminOrder }) {
 
 export function PaymentDetail({ order, children }: { order: AdminOrder; children?: ReactNode }) {
   const payment = order.latestPayment
+  const summary = order.paymentSummary
+  const contributions = order.payments ?? []
+  const showSplitSummary = Boolean(summary && (summary.isSplit || contributions.length > 1 || order.paymentStatus === 'PartiallyPaid'))
   const counter = order.paymentMethod === 'PayAtCounter'
   return (
     <section className="orders-panel orders-payment-detail">
       <h3><CreditCard aria-hidden="true" />Payment <PaymentStatusBadge status={order.paymentStatus} /></h3>
       <dl>
-        <div><dt>Method</dt><dd>{counter ? 'Pay at counter' : 'Online'}</dd></div>
+        <div><dt>Method</dt><dd>{summary?.isMixedTender ? 'Mixed payment methods' : counter ? 'Pay at counter' : 'Online'}</dd></div>
         <div><dt>Attempts</dt><dd>{order.paymentAttempts}</dd></div>
+        {showSplitSummary && summary && (
+          <>
+            <div><dt>Collected</dt><dd>{formatMoney(summary.paidCents / 100, order.currency)} of {formatMoney(summary.totalCents / 100, order.currency)}</dd></div>
+            {summary.remainingCents > 0 && (
+              <div><dt>Remaining due</dt><dd>{formatMoney(summary.remainingCents / 100, order.currency)}</dd></div>
+            )}
+            {summary.reservedCents > 0 && (
+              <div><dt>In progress</dt><dd>{formatMoney(summary.reservedCents / 100, order.currency)}</dd></div>
+            )}
+            <div><dt>Contributions</dt><dd>{summary.paymentCount}</dd></div>
+          </>
+        )}
         {payment && (
           <>
             {payment.status !== order.paymentStatus && (
@@ -146,6 +161,25 @@ export function PaymentDetail({ order, children }: { order: AdminOrder; children
           </>
         )}
       </dl>
+      {contributions.length > 1 && (
+        <div className="mt-3 space-y-1.5 border-t pt-3">
+          <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Split contributions</p>
+          <ul className="space-y-1.5 text-xs">
+            {contributions.map((entry) => (
+              <li key={entry.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-muted/20 px-2.5 py-1.5">
+                <span className="font-medium text-foreground">
+                  {entry.tenderType || entry.provider}
+                  {entry.splitMode ? ` · ${entry.splitMode}` : ''}
+                </span>
+                <span className="flex items-center gap-2 tabular-nums">
+                  <PaymentStatusBadge status={entry.status} />
+                  <strong>{formatMoney(entry.amountCents / 100, order.currency)}</strong>
+                </span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
       {children}
       {payment?.failureReason && <p className="orders-payment-failure">{payment.failureReason}</p>}
       {payment && (

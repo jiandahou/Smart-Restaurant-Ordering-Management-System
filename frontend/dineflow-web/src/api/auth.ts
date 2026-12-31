@@ -787,6 +787,7 @@ export type AdminOrderStatus =
 export type AdminPaymentStatus =
   | 'Unpaid'
   | 'Pending'
+  | 'PartiallyPaid'
   | 'Paid'
   | 'Failed'
   | 'Cancelled'
@@ -924,6 +925,31 @@ export type AdminOrderPendingRefundRequest = {
 
 type TransitionRefund = { failed: boolean; pending?: boolean; message: string; amountCents: number }
 
+export type AdminOrderPaymentSummary = {
+  totalCents: number
+  paidCents: number
+  reservedCents: number
+  remainingCents: number
+  refundedCents: number
+  netCollectedCents: number
+  paymentCount: number
+  isSplit: boolean
+  isMixedTender: boolean
+}
+
+export type AdminOrderPaymentContribution = {
+  id: string
+  provider: string
+  tenderType?: string | null
+  status: AdminPaymentStatus
+  amountCents: number
+  refundedAmountCents: number
+  refundableAmountCents: number
+  platformFeeAmountCents: number
+  paidAt: string | null
+  splitMode?: string | null
+}
+
 export type AdminOrder = {
   id: string
   refundOutcome?: TransitionRefund
@@ -971,6 +997,12 @@ export type AdminOrder = {
   updatedAt: string | null
   paymentAttempts: number
   latestPayment: AdminOrderPayment | null
+  paymentSummary?: AdminOrderPaymentSummary | null
+  payments?: AdminOrderPaymentContribution[] | null
+  paymentRevision?: number
+  remainingCents?: number
+  paidAmountCents?: number
+  offlineRefundDueCents?: number
   items: AdminOrderItem[]
 }
 
@@ -1086,12 +1118,30 @@ export type FrontCounterTender = 'Cash' | 'Card'
 export type FrontCounterRecordPaymentRequest = {
   tender: FrontCounterTender
   amountReceived?: number
+  amountReceivedCents?: number
+  amountCents?: number
+  expectedRevision?: number
+}
+
+export type RefundPaymentByIdRequest = {
+  amountCents?: number
+  reason?: string
+}
+
+export type RefundPaymentByIdResponse = {
+  refundId: string
+  paymentId: string
+  amountCents: number
+  status: string
+  orderPaymentStatus: AdminPaymentStatus
 }
 
 export type FrontCounterRecordPaymentResponse = {
   order: AdminOrder
   amountReceived: number
   changeDue: number
+  amountReceivedCents?: number
+  changeDueCents?: number
 }
 
 export type FrontCounterSettleTableSessionResponse = {

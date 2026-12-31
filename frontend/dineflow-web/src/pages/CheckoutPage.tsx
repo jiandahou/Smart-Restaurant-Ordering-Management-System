@@ -1,9 +1,11 @@
 import '../styles/checkout.css'
 import { BrandLogo } from '@/components/BrandLogo'
 import { EmbeddedCheckout } from '@/components/ordering/EmbeddedCheckout'
+import { SplitBillPanel, SplitCheckoutView } from '@/components/ordering/SplitBillPanel'
+import { getSplitCartSession, saveSplitCartSession } from '@/api/splitBill'
 import { useEffect, useState } from 'react'
 import { Navigate, useLocation, useNavigate, useNavigationType, useSearchParams } from 'react-router-dom'
-import { AlertCircle, ArrowLeft, Banknote, CheckCircle, CreditCard, Loader2, Receipt, ShoppingBag, Utensils } from 'lucide-react'
+import { AlertCircle, ArrowLeft, Banknote, CheckCircle, CreditCard, Loader2, Receipt, ShoppingBag, Users, Utensils } from 'lucide-react'
 import { toast } from 'sonner'
 import { createPublicPaymentSession, selectOrderPaymentMethod, type SubmittedOrder } from '@/api/carts'
 import { Badge } from '@/components/ui/badge'
@@ -59,13 +61,26 @@ export function CheckoutPage() {
   return <CheckoutEntry key={useLocation().key} />
 }
 
+type SplitOnlyNavigationState = {
+  splitCartId: string
+  participantToken: string
+  restaurantName?: string | null
+  tableNumber?: string | null
+  returnPath?: string
+}
+
 function CheckoutEntry() {
   const location = useLocation()
   const navigation = useNavigationType()
   const navigate = useNavigate()
   const [searchParams] = useSearchParams()
   const [pageState, setPageState] = useState<PageState>({ status: 'ready' })
-  const handedOver = location.state as CheckoutNavigationState | null
+  const rawState = location.state as (CheckoutNavigationState | SplitOnlyNavigationState | null)
+  const handedOver = rawState && 'order' in rawState ? rawState : null
+  const splitOnlyState = rawState && 'splitCartId' in rawState ? rawState : null
+  const splitCartQuery = searchParams.get('cart')?.trim() || ''
+  const splitRequested = searchParams.get('split') === '1'
+  const [splitActive, setSplitActive] = useState(splitRequested)
   /**
    * An order id in the URL means this page was reopened from My Orders or the menu prompt rather
    * than reached at the end of a cart. Everything it needs is on the order itself — except the
@@ -186,6 +201,22 @@ function CheckoutEntry() {
   }, [handedOver, navigation, snapshot, confirming, polling])
 
   if (!routerState?.order) {
+    const activeSplitCartId = splitOnlyState?.splitCartId || splitCartQuery
+    const activeSplitToken = splitOnlyState?.participantToken || (activeSplitCartId ? getSplitCartSession(activeSplitCartId) : null)
+    if (activeSplitCartId && activeSplitToken) {
+      const splitReturnPath = splitOnlyState?.returnPath ?? '/my-orders'
+      return (
+        <SplitCheckoutView
+          cartId={activeSplitCartId}
+          participantToken={activeSplitToken}
+          initialRestaurantName={splitOnlyState?.restaurantName}
+          initialTableNumber={splitOnlyState?.tableNumber}
+          onBack={() => navigate(splitReturnPath)}
+          onViewOrders={() => navigate('/my-orders')}
+        />
+      )
+    }
+
     // Still fetching, or the fetch failed: either way there is nothing to bill for yet, and
     // redirecting mid-load would throw away an order the customer asked to reopen.
     if (reopenOrderId) {
@@ -420,6 +451,8 @@ function CheckoutEntry() {
   const isPaying = pageState.status === 'paying' || submitting
   const isOnlinePaying = pageState.status === 'paying' && pageState.method === 'online'
   const isCounterPaying = pageState.status === 'paying' && pageState.method === 'counter'
+  const canSplitBill = Boolean(isDineIn && cartId && participantToken && onlinePaymentsEnabled)
+  const showingSplitBill = canSplitBill && (splitActive || (latest?.paymentStatus ?? order.paymentStatus) === 'PartiallyPaid')
 
   return (
     <main className="checkout-page">
@@ -497,7 +530,16 @@ function CheckoutEntry() {
         </Card>
 
         <section className="checkout-methods" aria-labelledby="payment-heading">
-          <h2 id="payment-heading">Payment</h2>
+          <h2 id="payment-heading">{showingSplitBill ? 'Split bill' : 'Payment'}</h2>
+          {showingSplitBill ? (
+            <SplitBillPanel
+              cartId={cartId}
+              participantToken={participantToken}
+              onBackToFullPayment={() => setSplitActive(false)}
+              onViewOrders={() => navigate('/my-orders')}
+              onReturnToMenu={() => navigate(returnPath)}
+            />
+          ) : <>
           {pageState.status === 'error' ? (
             <div className="flex items-start gap-2 rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2">
               <AlertCircle className="mt-0.5 size-4 shrink-0 text-destructive" />
@@ -558,6 +600,22 @@ function CheckoutEntry() {
           </Button>
           )}
 
+          {canSplitBill && !confirming && pageState.status !== 'form' && pageState.status !== 'hosted' ? (
+            <Button
+              type="button"
+              variant="secondary"
+              className="min-h-12 w-full rounded-xl text-base whitespace-normal"
+              disabled={isPaying}
+              onClick={() => {
+                saveSplitCartSession(cartId, participantToken)
+                setSplitActive(true)
+              }}
+            >
+              <Users className="size-5" />
+              Split bill with table
+            </Button>
+          ) : null}
+
           {paymentPolicy === 'PayAtCounterAllowed' && !confirming && pageState.status !== 'hosted'
             && !(pageState.status === 'form' && pageState.session.mode === 'stripeEmbedded') ? (
             <Button
@@ -596,6 +654,7 @@ function CheckoutEntry() {
               ? 'Online payment is required before the restaurant can process this order.'
               : 'Choose secure online payment or settle this order at the counter.'}
           </p>
+          </>}
           <p className="text-center text-xs leading-5 text-muted-foreground">
             Your acceptance was recorded when the order was submitted.{' '}
             <a className="underline" href="/terms/customer" target="_blank">Terms</a>

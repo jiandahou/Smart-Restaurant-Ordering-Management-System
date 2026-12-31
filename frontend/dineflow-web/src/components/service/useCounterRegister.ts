@@ -185,7 +185,14 @@ export function useCounterRegister(data: CounterData) {
       } else {
         const { order, action } = pending
         if (action !== 'complete') {
-          const response = await recordFrontCounterPayment(order.id, payload, scope)
+          const orderPayload = order.paymentSummary?.isSplit || order.paymentStatus === 'PartiallyPaid' || order.paymentRevision !== undefined
+            ? {
+                ...payload,
+                amountCents: Math.round(amounts.due * 100),
+                ...(order.paymentRevision !== undefined ? { expectedRevision: order.paymentRevision } : {}),
+              }
+            : payload
+          const response = await recordFrontCounterPayment(order.id, orderPayload, scope)
           paidOrder = response.order
           taken = { tender, amountReceived: response.amountReceived, changeDue: response.changeDue }
         }

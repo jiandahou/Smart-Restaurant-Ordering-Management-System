@@ -4,6 +4,7 @@ import { cn } from '@/lib/utils'
 export const paymentStatusOptions = [
   'Unpaid',
   'Pending',
+  'PartiallyPaid',
   'Paid',
   'Failed',
   'Refunded',
@@ -16,6 +17,7 @@ export const paymentStatusOptions = [
 const paymentStatusLabels: Record<string, string> = {
   Unpaid: 'Unpaid',
   Pending: 'Pending',
+  PartiallyPaid: 'Partially paid',
   Paid: 'Paid',
   Failed: 'Failed',
   Refunded: 'Refunded',
@@ -27,6 +29,7 @@ const paymentStatusLabels: Record<string, string> = {
 
 const paymentStatusTones: Record<string, string> = {
   Pending: 'warning',
+  PartiallyPaid: 'warning',
   Paid: 'success',
   Failed: 'danger',
   Refunded: 'info',

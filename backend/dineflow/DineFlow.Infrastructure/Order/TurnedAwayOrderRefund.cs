@@ -53,12 +53,13 @@ public static class TurnedAwayOrderRefund
 
         // Counter payments are settled in cash at the till, so there is nothing for the platform to
         // send back — the restaurant hands it over, or never took it.
-        if (order.PaymentMethod != PaymentMethod.Online)
+        if (order.PaymentMethod != PaymentMethod.Online && !order.Payments.Any(p => p.SplitMode != null))
         {
             return null;
         }
 
         var owed = order.Payments
+            .Where(payment => payment.VoidedAt == null && PaymentProviders.IsOnline(payment.Provider))
             .Where(payment => payment.Status is PaymentStatus.Paid or PaymentStatus.PartiallyRefunded)
             .Sum(payment => payment.AmountCents - payment.Refunds
                 .Where(refund => refund.Status == PaymentRefundStatus.Succeeded)

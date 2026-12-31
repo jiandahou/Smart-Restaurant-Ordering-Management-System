@@ -29,6 +29,8 @@ public sealed class SquareOrderPaymentProvider(
         {
             var order = await db.OrderForPayment(orderId).SingleOrDefaultAsync(ct);
             if (order == null) return CheckoutStartResult.Failure(404, "Order not found.");
+            if (await db.HasSplitAsync(orderId, ct))
+                return CheckoutStartResult.Failure(409, "Use split checkout for this order.");
             var refusal = OnlineCheckoutEligibility.Refuse(order.Status, order.PaymentStatus, order.PaymentMethod);
             if (refusal != null) return CheckoutStartResult.Failure(409, refusal);
 
@@ -109,21 +111,42 @@ public sealed class SquareOrderPaymentProvider(
             await tx.CommitAsync(ct);
         }
 
+        await ChargeAsync(payment, access, options!.SquareToken!);
+        return Result(payment);
+    }
+
+    internal async Task ChargeSplitAsync(Payment payment, string token)
+    {
+        string access;
+        try
+        {
+            access = await sellers.AccessTokenAsync(payment.Order!.RestaurantId!.Value,
+                payment.SquareMerchantId!, CancellationToken.None);
+        }
+        catch (SquareException)
+        {
+            await reconciler.ReportUnconfirmedAsync(payment, true, CancellationToken.None);
+            return;
+        }
+        await ChargeAsync(payment, access, token);
+    }
+
+    private async Task ChargeAsync(Payment payment, string access, string token)
+    {
         // A browser closing after tokenisation must not interrupt saving the result.
         // The HTTP client bounds this call. Neither the token nor the request body is persisted.
         try
         {
-            var result = await api.ChargeAsync(access, payment, options!.SquareToken!, CancellationToken.None);
+            var result = await api.ChargeAsync(access, payment, token, CancellationToken.None);
             await reconciler.ApplyAsync(payment, result, null, CancellationToken.None);
         }
         catch (SquareException ex)
         {
             await reconciler.ReportUnconfirmedAsync(payment, ex.Declined || ex.Unauthorised, CancellationToken.None);
         }
-        return Result(payment);
     }
 
-    private static bool IsWebToken(string token) =>
+    internal static bool IsWebToken(string token) =>
         token.Length is > 9 and <= 1024 && !token.Any(char.IsWhiteSpace)
             && token.StartsWith("cnon:", StringComparison.Ordinal);
 

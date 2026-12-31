@@ -60,6 +60,16 @@ export function canSwitchToCounterPayment(order: AdminOrder) {
 export function getFrontCounterOrderAction(order: AdminOrder): FrontCounterOrderAction {
   const paymentState = getStaffPaymentState(order)
 
+  if (
+    order.paymentStatus === 'PartiallyPaid'
+    && order.status !== 'Cancelled'
+    && order.status !== 'Rejected'
+    && (order.paymentSummary?.reservedCents ?? 0) === 0
+    && (order.paymentSummary?.remainingCents ?? 1) > 0
+  ) {
+    return order.status === 'Ready' ? 'payAndComplete' : 'recordPayment'
+  }
+
   if (paymentState === 'counterDue') {
     return order.status === 'Ready' ? 'payAndComplete' : 'recordPayment'
   }
@@ -163,7 +173,12 @@ export function getTableSettlementBlockReason(table: SettleableTable) {
 }
 
 export function getFrontCounterAmountDue(order: AdminOrder) {
-  return getStaffPaymentState(order) === 'counterDue' ? order.totalAmount : 0
+  if (order.paymentStatus === 'PartiallyPaid' && order.paymentSummary) {
+    return Math.max(0, order.paymentSummary.remainingCents) / 100
+  }
+  return getStaffPaymentState(order) === 'counterDue'
+    ? (order.paymentSummary ? Math.max(0, order.paymentSummary.remainingCents) / 100 : order.totalAmount)
+    : 0
 }
 
 export function matchesFrontCounterQueue(
@@ -176,7 +191,12 @@ export function matchesFrontCounterQueue(
   const paymentState: StaffPaymentState = getStaffPaymentState(order)
 
   if (queue === 'carried') return carriedOver
-  if (queue === 'paymentDue') return paymentState === 'counterDue'
+  if (queue === 'paymentDue') {
+    return paymentState === 'counterDue'
+      || (order.paymentStatus === 'PartiallyPaid'
+        && (order.paymentSummary?.reservedCents ?? 0) === 0
+        && (order.paymentSummary?.remainingCents ?? 1) > 0)
+  }
   if (queue === 'paymentIssue') return isStaffPaymentHold(order)
   if (queue === 'ready') {
     return order.status === 'Ready'

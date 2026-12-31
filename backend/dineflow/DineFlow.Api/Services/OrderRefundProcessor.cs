@@ -7,7 +7,8 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using Npgsql;
 using Stripe;
-using PaymentMethod = DineFlow.Infrastructure.Payments.PaymentMethod;
+using System.Security.Cryptography;
+using System.Text;
 
 namespace DineFlow.Api.Services;
 
@@ -63,6 +64,40 @@ public sealed class OrderRefundProcessor
         _logger = logger;
     }
 
+    // The local row is also Square's idempotency key. Scope client keys to a single
+    // payment and give closure retries the same identity even after a transaction rollback.
+    private static Guid RefundId(Guid paymentId, string key) =>
+        new(SHA256.HashData(Encoding.UTF8.GetBytes($"refund:{paymentId:N}:{key}")).AsSpan(0, 16));
+
+    public async Task<OrderRefundProcessResult> RefundAllAsync(Order order, string? requestedByUserId,
+        string? reason, string source, CancellationToken cancellationToken, string? customerExplanation = null)
+    {
+        await _dbContext.Entry(order).Collection(o => o.Payments).Query()
+            .Include(p => p.Refunds).LoadAsync(cancellationToken);
+        OrderRefundProcessResult? failure = null, last = null;
+        foreach (var payment in order.Payments.Where(OrderPaymentBalanceService.Captured)
+                     .Where(p => PaymentProviders.IsOnline(p.Provider) && p.Status != PaymentStatus.Refunded)
+                     .OrderBy(p => p.Id).ToList())
+        {
+            // Reconciliation may finish an earlier partial refund. Only after it has
+            // succeeded can the closure reserve the rest of this contribution.
+            while (GetSucceededRefundedAmount(payment) < payment.AmountCents)
+            {
+                var refunded = GetSucceededRefundedAmount(payment);
+                var attempt = payment.Refunds.Count(r => r.Status == PaymentRefundStatus.Failed);
+                last = await RefundAsync(order, requestedByUserId, reason, source, cancellationToken,
+                    customerExplanation: order.Payments.Count > 1
+                        ? "The restaurant is returning this payment for your order." : customerExplanation,
+                    paymentId: payment.Id, refundId: RefundId(payment.Id, $"closure:{refunded}:{attempt}"));
+                if (last.IsSuccess && GetSucceededRefundedAmount(payment) > refunded) continue;
+                if (failure == null || failure.Refund?.Status == PaymentRefundStatus.Pending)
+                    failure = last.IsSuccess ? OrderRefundProcessResult.Failure(409, "Check the remaining refund balance.") : last;
+                break;
+            }
+        }
+        return failure ?? last ?? OrderRefundProcessResult.Failure(409, "No refundable online payment was found.");
+    }
+
     public async Task<OrderRefundProcessResult> RefundAsync(
         Order order,
         string? requestedByUserId,
@@ -75,7 +110,10 @@ public sealed class OrderRefundProcessor
         IReadOnlyList<RefundItemAllocation>? itemAllocations = null,
         /// Customer-facing wording for why this refund happened. Only automated callers set it:
         /// a staff-entered `reason` is an internal note and is never forwarded to the customer.
-        string? customerExplanation = null)
+        string? customerExplanation = null,
+        Guid? paymentId = null,
+        Guid? refundId = null,
+        string? clientKey = null)
     {
         await _dbContext.Entry(order)
             .Collection(item => item.Payments)
@@ -92,23 +130,26 @@ public sealed class OrderRefundProcessor
                 .LoadAsync(cancellationToken);
         }
 
-        if (order.PaymentMethod != PaymentMethod.Online)
+        if (paymentId.HasValue && clientKey != null)
         {
-            return OrderRefundProcessResult.Failure(
-                StatusCodes.Status409Conflict,
-                "Only online payments can be refunded here.");
+            refundId = RefundId(paymentId.Value, $"client:{clientKey}");
+            var replay = order.Payments.SelectMany(p => p.Refunds).SingleOrDefault(r => r.Id == refundId);
+            if (replay != null)
+            {
+                if (requestedAmountCents.HasValue && requestedAmountCents != replay.AmountCents || reason != replay.Reason)
+                    return OrderRefundProcessResult.Failure(409, "Idempotency key already used with different parameters.");
+                if (replay.Status == PaymentRefundStatus.Succeeded) return OrderRefundProcessResult.Success(replay);
+                if (replay.Status == PaymentRefundStatus.Failed)
+                    return OrderRefundProcessResult.Failure(409, "The previous refund failed.", replay.FailureReason, replay);
+            }
         }
 
-        if (order.PaymentStatus is not (PaymentStatus.Paid or PaymentStatus.PartiallyRefunded))
-        {
-            return OrderRefundProcessResult.Failure(
-                StatusCodes.Status409Conflict,
-                "Only paid online orders can be refunded.",
-                $"Payment status is {order.PaymentStatus}.");
-        }
+        if (!paymentId.HasValue && order.PaymentStatus is not (PaymentStatus.Paid or PaymentStatus.PartiallyRefunded))
+            return OrderRefundProcessResult.Failure(409, "Only paid online orders can be refunded.");
 
         var payment = order.Payments
             .Where(item =>
+                (!paymentId.HasValue || item.Id == paymentId) && item.VoidedAt == null &&
                 PaymentProviders.IsOnline(item.Provider) &&
                 item.Status is PaymentStatus.Paid or PaymentStatus.PartiallyRefunded &&
                 !string.IsNullOrWhiteSpace(item.ProviderPaymentIntentId))
@@ -137,6 +178,10 @@ public sealed class OrderRefundProcessor
         // A refund stuck in Pending — a crash, a timed-out Stripe call, or a dropped webhook — must
         // not block this payment forever, so reconcile it against Stripe before deciding anything.
         var existingPending = payment.Refunds.FirstOrDefault(item => item.Status == PaymentRefundStatus.Pending);
+        if (existingPending != null && source == "admin-payment" &&
+            (refundId != null && existingPending.Id != refundId ||
+             requestedAmountCents.HasValue && existingPending.AmountCents != requestedAmountCents))
+            return OrderRefundProcessResult.Failure(409, "Another refund is pending for this payment.");
         if (square && existingPending is not null)
         {
             // A retry can only resolve the preceding attempt. Never attach a new request
@@ -168,6 +213,9 @@ public sealed class OrderRefundProcessor
                 return OrderRefundProcessResult.Success(reconciliation.Refund);
             }
 
+            if (reconciliation.Outcome == PendingRefundReconciliationOutcome.Failed && clientKey != null)
+                return OrderRefundProcessResult.Failure(409, "The previous refund failed.", reconciliation.Refund.FailureReason, reconciliation.Refund);
+
             if (reconciliation.Outcome == PendingRefundReconciliationOutcome.AwaitingProvider)
             {
                 return OrderRefundProcessResult.Failure(
@@ -197,7 +245,7 @@ public sealed class OrderRefundProcessor
             var reconciledAt = DateTime.UtcNow;
             payment.Status = PaymentStatus.Refunded;
             payment.UpdatedAt = reconciledAt;
-            order.PaymentStatus = PaymentStatus.Refunded;
+            await OrderPaymentBalanceService.RefreshAsync(_dbContext, order, payment, cancellationToken);
             order.UpdatedAt = reconciledAt;
             await _dbContext.SaveChangesAsync(cancellationToken);
 
@@ -250,6 +298,7 @@ public sealed class OrderRefundProcessor
                 requestedByUserId,
                 source,
                 itemAllocations,
+                refundId,
                 cancellationToken);
 
             if (creationResult.Refund is null)
@@ -271,7 +320,7 @@ public sealed class OrderRefundProcessor
                 PaymentIntent = payment.ProviderPaymentIntentId,
                 Amount = refundAmountCents,
                 RefundApplicationFee = payment.PlatformFeeAmountCents > 0,
-                Metadata = BuildRefundMetadata(order, payment, refund, reason)
+                Metadata = BuildRefundMetadata(order, payment, refund, refund.Reason)
             };
             var requestOptions = new RequestOptions
             {
@@ -284,6 +333,9 @@ public sealed class OrderRefundProcessor
                 requestOptions,
                 cancellationToken);
 
+            await using var settlement = _dbContext.Database.CurrentTransaction == null
+                ? await _dbContext.Database.BeginTransactionAsync(cancellationToken) : null;
+            if (settlement != null) await LockRefundOrderAsync(order, cancellationToken);
             var completedAt = DateTime.UtcNow;
             refund.ProviderRefundId = stripeRefund.Id;
             refund.Status = MapStripeRefundStatus(stripeRefund.Status);
@@ -300,6 +352,7 @@ public sealed class OrderRefundProcessor
             }
 
             ApplyRefundAggregateStatus(order, payment, refund, completedAt);
+            await OrderPaymentBalanceService.RefreshAsync(_dbContext, order, payment, cancellationToken);
             await _refundedOrderCloser.CloseIfFullyRefundedAsync(
                 order,
                 requestedByUserId,
@@ -361,6 +414,7 @@ public sealed class OrderRefundProcessor
                     source
                 });
             await _dbContext.SaveChangesAsync(cancellationToken);
+            if (settlement != null) await settlement.CommitAsync(cancellationToken);
 
             if (refund.Status == PaymentRefundStatus.Succeeded)
             {
@@ -571,6 +625,21 @@ public sealed class OrderRefundProcessor
             .Select(request => request.RequesterEmail)
             .FirstOrDefault(email => !string.IsNullOrWhiteSpace(email));
 
+    // A provider call may overlap a counter void or another contribution's refund.
+    // Refresh tracked siblings under the order lock before applying Stripe's result.
+    private async Task LockRefundOrderAsync(Order order, CancellationToken ct)
+    {
+        await _dbContext.OrderForPayment(order.Id).AsNoTracking().SingleAsync(ct);
+        await _dbContext.Entry(order).ReloadAsync(ct);
+        foreach (var payment in order.Payments)
+        {
+            await _dbContext.Entry(payment).ReloadAsync(ct);
+            foreach (var row in payment.Refunds.Where(r => r.Status == PaymentRefundStatus.Pending &&
+                         _dbContext.Entry(r).State == EntityState.Unchanged))
+                await _dbContext.Entry(row).ReloadAsync(ct);
+        }
+    }
+
     private static long GetSucceededRefundedAmount(Payment payment) =>
         payment.Refunds
             .Where(refund => refund.Status == PaymentRefundStatus.Succeeded)
@@ -637,6 +706,9 @@ public sealed class OrderRefundProcessor
                     "Stripe still reports the original refund as pending; no second refund was created.");
             }
 
+            await using var settlement = _dbContext.Database.CurrentTransaction == null
+                ? await _dbContext.Database.BeginTransactionAsync(cancellationToken) : null;
+            if (settlement != null) await LockRefundOrderAsync(order, cancellationToken);
             var reconciledAt = DateTime.UtcNow;
             pendingRefund.Status = status;
             pendingRefund.UpdatedAt = reconciledAt;
@@ -653,6 +725,7 @@ public sealed class OrderRefundProcessor
             }
 
             ApplyRefundAggregateStatus(order, payment, pendingRefund, reconciledAt);
+            await OrderPaymentBalanceService.RefreshAsync(_dbContext, order, payment, cancellationToken);
             await _refundedOrderCloser.CloseIfFullyRefundedAsync(
                 order,
                 actorUserId: null,
@@ -660,6 +733,7 @@ public sealed class OrderRefundProcessor
                 cancellationToken);
             await SynchronizeRefundRequestsAsync(_dbContext, pendingRefund, reconciledAt, cancellationToken);
             await _dbContext.SaveChangesAsync(cancellationToken);
+            if (settlement != null) await settlement.CommitAsync(cancellationToken);
             _logger.LogInformation(
                 "Reconciled stuck pending refund {RefundId} to {Status} from Stripe.",
                 pendingRefund.Id,
@@ -765,7 +839,6 @@ public sealed class OrderRefundProcessor
 
         payment.Status = nextStatus;
         payment.UpdatedAt = updatedAt;
-        order.PaymentStatus = payment.Status;
         order.UpdatedAt = updatedAt;
     }
 
@@ -805,6 +878,7 @@ public sealed class OrderRefundProcessor
         string? requestedByUserId,
         string source,
         IReadOnlyList<RefundItemAllocation>? itemAllocations,
+        Guid? refundId,
         CancellationToken cancellationToken)
     {
         await using var transaction = _dbContext.Database.CurrentTransaction == null
@@ -818,6 +892,9 @@ public sealed class OrderRefundProcessor
             .FromSql($"SELECT * FROM \"Payments\" WHERE \"Id\" = {payment.Id} FOR UPDATE")
             .AsNoTracking()
             .ToListAsync(cancellationToken);
+
+        if (refundId.HasValue && await _dbContext.PaymentRefunds.AnyAsync(r => r.Id == refundId, cancellationToken))
+            return (null, OrderRefundProcessResult.Failure(409, "This refund was already submitted. Refresh and try again."));
 
         var reserved = await _dbContext.PaymentRefunds.Where(r => r.PaymentId == payment.Id
             && (r.Status == PaymentRefundStatus.Succeeded || r.Status == PaymentRefundStatus.Pending))
@@ -934,7 +1011,7 @@ public sealed class OrderRefundProcessor
         var now = DateTime.UtcNow;
         var refund = new PaymentRefund
         {
-            Id = Guid.NewGuid(),
+            Id = refundId ?? Guid.NewGuid(),
             PaymentId = payment.Id,
             Payment = payment,
             OrderId = order.Id,

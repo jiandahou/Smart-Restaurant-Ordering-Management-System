@@ -33,6 +33,8 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : IdentityDbCo
     public DbSet<TableSession> TableSessions => Set<TableSession>();
     public DbSet<RestaurantEntity> Restaurants => Set<RestaurantEntity>();
 
+    public DbSet<OrderPaymentPlan> OrderPaymentPlans => Set<OrderPaymentPlan>();
+    public DbSet<PaymentSplitAllocation> PaymentSplitAllocations => Set<PaymentSplitAllocation>();
     public DbSet<Payment> Payments => Set<Payment>();
     public DbSet<PaymentRefund> PaymentRefunds => Set<PaymentRefund>();
     public DbSet<PaymentRefundItem> PaymentRefundItems => Set<PaymentRefundItem>();
@@ -714,9 +716,38 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : IdentityDbCo
             entity.HasIndex(history => new { history.OrderId, history.CreatedAt });
         });
 
+        builder.Entity<Order>().Property(o => o.PaidAmountCents).HasDefaultValue(0L);
+        builder.Entity<Order>().Property(o => o.RefundedAmountCents).HasDefaultValue(0L);
+        builder.Entity<Order>().Property(o => o.PaymentRevision).HasDefaultValue(0L);
+        builder.Entity<OrderPaymentPlan>(entity =>
+        {
+            entity.HasKey(p => p.OrderId);
+            entity.HasOne<Order>().WithOne().HasForeignKey<OrderPaymentPlan>(p => p.OrderId);
+            entity.Property(p => p.Currency).HasMaxLength(8);
+        });
+        builder.Entity<PaymentSplitAllocation>(entity =>
+        {
+            entity.HasOne<Order>().WithMany().HasForeignKey(a => a.OrderId);
+            entity.HasOne<Payment>().WithMany().HasForeignKey(a => a.PaymentId);
+            entity.HasOne<OrderItem>().WithMany().HasForeignKey(a => a.OrderItemId);
+            entity.HasIndex(a => new { a.OrderId, a.OrderItemId, a.UnitIndex })
+                .IsUnique().HasDatabaseName("UX_SplitAllocation_ItemUnit")
+                .HasFilter("\"ReleasedAt\" IS NULL AND \"OrderItemId\" IS NOT NULL");
+            entity.HasIndex(a => new { a.OrderId, a.ShareIndex })
+                .IsUnique().HasDatabaseName("UX_SplitAllocation_EqualShare")
+                .HasFilter("\"ReleasedAt\" IS NULL AND \"ShareIndex\" IS NOT NULL");
+        });
+
         builder.Entity<Payment>(entity =>
         {
             entity.HasKey(payment => payment.Id);
+            entity.Property(p => p.RequestHash).HasMaxLength(64);
+            entity.HasIndex(p => new { p.OrderId, p.ClientRequestId }).IsUnique()
+                .HasDatabaseName("UX_Payments_Order_ClientRequest").HasFilter("\"ClientRequestId\" IS NOT NULL");
+            entity.HasIndex(p => p.OrderId, "UX_Payments_OneHeldSplit").IsUnique()
+                .HasFilter("\"ReservationStatus\" = 1");
+            entity.HasIndex(p => new { p.OrderId, p.ReservationStatus })
+                .HasDatabaseName("IX_Payments_Order_Reservation");
             entity.Property(payment => payment.Provider).HasMaxLength(64).IsRequired();
             entity.Property(payment => payment.ProviderCheckoutSessionId).HasMaxLength(255);
             entity.Property(payment => payment.ProviderPaymentIntentId).HasMaxLength(255);

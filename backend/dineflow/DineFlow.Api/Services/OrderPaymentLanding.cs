@@ -36,21 +36,21 @@ public sealed class OrderPaymentLanding(
     ReportLogWriter reportLogWriter,
     ILogger<OrderPaymentLanding> logger)
 {
-    /// <summary>
-    /// Called where the order is first known to be paid, in place of accepting it outright.
-    /// </summary>
-    public async Task OnPaidAsync(Order order, string? actorUserId, CancellationToken cancellationToken)
+    public async Task ReconcileAsync(Order order, Payment payment, string? actorUserId, CancellationToken ct)
     {
-        if (order.Status is not (OrderStatus.Cancelled or OrderStatus.Rejected))
+        var wasFullyPaid = order.FullyPaidAt.HasValue;
+        await OrderPaymentBalanceService.RefreshAsync(dbContext, order, payment, ct);
+        if (payment.Status != PaymentStatus.Paid) return;
+        if (order.Status is OrderStatus.Cancelled or OrderStatus.Rejected)
         {
-            await autoAcceptance.TryAcceptAsync(order, cancellationToken);
+            await RefundMoneyForAnOrderNobodyWillMakeAsync(order, actorUserId, ct);
             return;
         }
-
-        await RefundMoneyForAnOrderNobodyWillMakeAsync(order, actorUserId, cancellationToken);
+        if (!wasFullyPaid && OrderPaymentBalanceService.Calculate(order).IsFullyPaid)
+            await autoAcceptance.TryAcceptAsync(order, ct);
     }
 
-    private async Task RefundMoneyForAnOrderNobodyWillMakeAsync(
+    internal async Task RefundMoneyForAnOrderNobodyWillMakeAsync(
         Order order,
         string? actorUserId,
         CancellationToken cancellationToken)
@@ -73,15 +73,12 @@ public sealed class OrderPaymentLanding(
             order.Status,
             owed.Value);
 
-        var result = await refundProcessor.RefundAsync(
+        var result = await refundProcessor.RefundAllAsync(
             order,
             requestedByUserId: actorUserId,
             reason: $"Payment arrived after the order was {order.Status.ToString().ToLowerInvariant()}.",
             source: "payment-after-closure",
             cancellationToken,
-            // Seeded on the order so a webhook Stripe delivers twice cannot refund twice.
-            idempotencyKeySeed: $"payment-after-closure:{order.Id}",
-            requestedAmountCents: owed.Value,
             customerExplanation: TurnedAwayOrderRefund.CustomerExplanation(order.Status));
 
         if (result.IsSuccess)

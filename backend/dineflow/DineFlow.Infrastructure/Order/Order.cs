@@ -53,6 +53,11 @@ public class Order
 
     public PaymentMethod PaymentMethod { get; set; } = PaymentMethod.Online;
 
+    public long PaidAmountCents { get; set; }
+    public long RefundedAmountCents { get; set; }
+    public long PaymentRevision { get; set; }
+    public DateTime? FullyPaidAt { get; set; }
+
     public decimal TotalAmount { get; set; }
 
     public string? CustomerNote { get; set; }
