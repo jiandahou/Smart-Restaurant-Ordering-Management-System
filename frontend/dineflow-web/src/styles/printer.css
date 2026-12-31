@@ -338,6 +338,69 @@
 .print-preview-paper img { display: block; width: 100%; height: auto; image-rendering: pixelated; }
 .print-preview-paper.is-native img { width: auto; max-width: none; }
 
+.print-bridge-guide {
+  padding: .75rem .875rem;
+  border-radius: .75rem;
+  border: 1px solid var(--border);
+  background: var(--card);
+}
+.print-bridge-guide-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: .75rem;
+  list-style: none;
+  cursor: pointer;
+  font-size: .82rem;
+  font-weight: 650;
+  color: var(--foreground);
+}
+.print-bridge-guide-summary::-webkit-details-marker { display: none; }
+.print-bridge-guide-body {
+  display: grid;
+  gap: .75rem;
+  margin-top: .75rem;
+  padding-top: .75rem;
+  border-top: 1px solid var(--border);
+}
+.print-bridge-download-box {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: .75rem;
+  padding: .75rem;
+  border-radius: .625rem;
+  border: 1px solid var(--border);
+  background: var(--secondary);
+}
+.print-bridge-download-hint {
+  display: grid;
+  gap: .15rem;
+  font-size: .74rem;
+  color: var(--foreground);
+}
+.print-bridge-download-hint small {
+  font-size: .68rem;
+  color: var(--muted-foreground);
+}
+.print-bridge-steps {
+  display: grid;
+  gap: .75rem;
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+.print-bridge-steps li {
+  display: grid;
+  gap: .35rem;
+  font-size: .76rem;
+  line-height: 1.5;
+}
+.print-bridge-steps li strong { font-weight: 660; color: var(--foreground); }
+.print-bridge-steps li p { color: var(--muted-foreground); }
+.print-bridge-steps .print-bridge-command code { white-space: pre-wrap; }
+
 @media (max-width: 38rem) {
   .print-bridge-switches { grid-template-columns: minmax(0, 1fr); }
 }

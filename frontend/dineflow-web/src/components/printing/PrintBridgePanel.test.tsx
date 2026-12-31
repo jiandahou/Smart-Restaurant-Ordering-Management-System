@@ -153,4 +153,16 @@ describe('PrintBridgePanel', () => {
       expect(sendBridgeTestTicket).toHaveBeenCalledWith('kitchen', restaurantId)
     })
   })
+
+  it('shows platform download guide and auto-start commands', async () => {
+    const user = userEvent.setup()
+    render(<PrintBridgePanel restaurantId={restaurantId} paperWidthMm={80} />)
+    await screen.findByText('Back Office Pi')
+
+    await user.click(screen.getByText(/download print bridge & auto-start setup guide/i))
+    expect(screen.getByText(/DineFlow\.PrintBridgeAgent(\.exe)? install-autostart$/i)).toBeInTheDocument()
+
+    await user.click(screen.getByRole('tab', { name: /raspberry pi/i }))
+    expect(screen.getByText(/systemd service/i)).toBeInTheDocument()
+  })
 })

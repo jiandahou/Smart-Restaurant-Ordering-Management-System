@@ -10,9 +10,9 @@ const string Version = "1.0.0";
 var json = new JsonSerializerOptions(JsonSerializerDefaults.Web);
 string? Option(string key) => Array.IndexOf(args, "--" + key) is var i && i >= 0 && i + 1 < args.Length ? args[i + 1] : null;
 var command = args.FirstOrDefault();
-if (command is not ("pair" or "status" or "run"))
+if (command is not ("pair" or "status" or "run" or "install-autostart" or "uninstall-autostart"))
 {
-    Console.Error.WriteLine("Usage: pair --server URL --code CODE | run [--once] [--cooldown-ms MS] | status [--data-dir DIR]");
+    Console.Error.WriteLine("Usage: pair --server URL --code CODE | run [--once] [--cooldown-ms MS] | status [--data-dir DIR] | install-autostart [--data-dir DIR] [--cooldown-ms MS] [--allow-insecure-http] [--dry-run] | uninstall-autostart [--dry-run]");
     return 2;
 }
 
@@ -40,6 +40,12 @@ T Read<T>(string path) => JsonSerializer.Deserialize<T>(File.ReadAllBytes(path),
 
 try
 {
+    if (command is "install-autostart" or "uninstall-autostart")
+    {
+        AutoStart.Configure(args, directory);
+        return 0;
+    }
+
     Directory.CreateDirectory(directory);
     using var guard = command == "status" ? null :
         new FileStream(Path.Combine(directory, "agent.lock"), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
@@ -282,4 +288,174 @@ sealed class PrinterQueue
     public Task Tail { get; set; } = Task.CompletedTask;
     public int Pending { get; set; }
     public long? FinishedAt { get; set; }
+}
+
+static class AutoStart
+{
+    [DllImport("libc")]
+    private static extern uint getuid();
+
+    static string Checked(string value)
+    {
+        if (string.IsNullOrWhiteSpace(value) || value.Any(char.IsControl))
+            throw new ArgumentException("Empty values and control characters are not allowed.");
+        return value;
+    }
+
+    public static void Configure(string[] args, string directory)
+    {
+        bool install = args[0] == "install-autostart";
+        bool dry = args.Contains("--dry-run");
+        var seen = new HashSet<string>();
+        for (int i = 1; i < args.Length; i++)
+        {
+            var key = Checked(args[i]);
+            if (!seen.Add(key)) throw new ArgumentException($"Duplicate option {key}");
+            if (key == "--dry-run" || install && key == "--allow-insecure-http") continue;
+            if (!install || key is not ("--data-dir" or "--cooldown-ms"))
+                throw new ArgumentException($"Unknown option {key}");
+            if (++i == args.Length || Checked(args[i]).StartsWith("--", StringComparison.Ordinal))
+                throw new ArgumentException($"Missing value for {key}");
+            if (key == "--cooldown-ms" && !int.TryParse(args[i], out _))
+                throw new ArgumentException("Expected integer milliseconds.");
+        }
+
+        var launch = new List<string>();
+        if (install)
+        {
+            directory = Checked(Path.GetFullPath(Checked(directory)));
+            if (!File.Exists(Path.Combine(directory, "device.json")))
+                throw new FileNotFoundException($"Pair first. No device.json in {directory}.");
+            var exe = Checked(Environment.ProcessPath ?? throw new InvalidOperationException("Missing executable path."));
+            launch.Add(exe);
+            if (Path.GetFileNameWithoutExtension(exe).Equals("dotnet", StringComparison.OrdinalIgnoreCase))
+                launch.Add(Checked(Environment.GetCommandLineArgs()[0]));
+            launch.AddRange(["run", "--data-dir", directory]);
+            int cooldown = Array.IndexOf(args, "--cooldown-ms");
+            if (cooldown >= 0) launch.AddRange(["--cooldown-ms", args[cooldown + 1]]);
+            if (seen.Contains("--allow-insecure-http")) launch.Add("--allow-insecure-http");
+        }
+
+        void Execute(string tool, params string[] arguments)
+        {
+            Console.WriteLine($"{(dry ? "[dry-run] " : "")}{tool} {JsonSerializer.Serialize(arguments)}");
+            if (dry) return;
+            var info = new ProcessStartInfo(tool) { UseShellExecute = false };
+            foreach (var argument in arguments) info.ArgumentList.Add(argument);
+            using var process = Process.Start(info) ?? throw new InvalidOperationException($"Cannot start {tool}");
+            process.WaitForExit();
+            // launchd may already have removed the job at logout.
+            if (tool == "/bin/launchctl" && !install && process.ExitCode is 3 or 113) return;
+            if (process.ExitCode != 0) throw new InvalidOperationException($"{tool} exited with {process.ExitCode}.");
+        }
+
+        void Write(string path, string contents)
+        {
+            if (dry)
+            {
+                Console.WriteLine($"[dry-run] Write {path}\n{contents}");
+                return;
+            }
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            var temp = path + "." + Guid.NewGuid().ToString("N");
+            try
+            {
+                File.WriteAllText(temp, contents + "\n");
+                File.Move(temp, path, true);
+            }
+            finally { File.Delete(temp); }
+        }
+
+        void Remove(string path)
+        {
+            if (dry) Console.WriteLine($"[dry-run] Delete {path}");
+            else File.Delete(path);
+        }
+
+        var home = Checked(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile));
+        if (OperatingSystem.IsMacOS())
+        {
+            const string label = "com.dineflow.printbridge";
+            var path = Path.Combine(home, "Library", "LaunchAgents", label + ".plist");
+            var domain = $"gui/{getuid()}";
+            if (install)
+            {
+                static string Xml(string value) => new System.Xml.Linq.XElement("string", value).ToString();
+                Write(path, $"""
+                    <?xml version="1.0" encoding="UTF-8"?>
+                    <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+                    <plist version="1.0">
+                    <dict>
+                      <key>Label</key>{Xml(label)}
+                      <key>ProgramArguments</key>
+                      <array>{string.Concat(launch.Select(Xml))}</array>
+                      <key>RunAtLoad</key><true/>
+                      <key>KeepAlive</key><true/>
+                      <key>StandardOutPath</key>{Xml(Path.Combine(directory, "stdout.log"))}
+                      <key>StandardErrorPath</key>{Xml(Path.Combine(directory, "stderr.log"))}
+                    </dict>
+                    </plist>
+                    """);
+                Execute("/bin/launchctl", "bootstrap", domain, path);
+            }
+            else
+            {
+                Execute("/bin/launchctl", "bootout", $"{domain}/{label}");
+                Remove(path);
+            }
+        }
+        else if (OperatingSystem.IsLinux())
+        {
+            const string unit = "dineflow-print-bridge.service";
+            bool root = getuid() == 0;
+            var path = Path.Combine(root ? "/etc/systemd/system" : Path.Combine(home, ".config/systemd/user"), unit);
+            void Systemctl(params string[] options) =>
+                Execute("systemctl", root ? options : ["--user", .. options]);
+            if (install)
+            {
+                // The ':' prefix disables environment expansion. Double '%' to suppress specifiers.
+                static string Quote(string arg) => "\"" + arg.Replace("\\", "\\\\").Replace("\"", "\\\"").Replace("%", "%%") + "\"";
+                Write(path, $"""
+                    [Unit]
+                    Description=DineFlow Print Bridge
+
+                    [Service]
+                    ExecStart=:{string.Join(" ", launch.Select(Quote))}
+                    Restart=always
+                    RestartSec=5
+
+                    [Install]
+                    WantedBy={(root ? "multi-user.target" : "default.target")}
+                    """);
+                Systemctl("daemon-reload");
+                Systemctl("enable", "--now", unit);
+            }
+            else
+            {
+                Systemctl("disable", "--now", unit);
+                Remove(path);
+                Systemctl("daemon-reload");
+            }
+        }
+        else if (OperatingSystem.IsWindows())
+        {
+            const string task = "DineFlowPrintBridge";
+            var tool = Path.Combine(Environment.SystemDirectory, "schtasks.exe");
+            if (install)
+            {
+                // Task Scheduler expands environment references. Reject ambiguous literal paths.
+                static string Quote(string arg)
+                {
+                    if (arg.Contains('"') || arg.Contains('%'))
+                        throw new ArgumentException("Windows task arguments cannot contain quotes or percent signs.");
+                    return "\"" + arg + new string('\\', arg.Length - arg.TrimEnd('\\').Length) + "\"";
+                }
+                using var account = System.Security.Principal.WindowsIdentity.GetCurrent();
+                Execute(tool, "/Create", "/F", "/SC", "ONLOGON", "/TN", task, "/TR",
+                    string.Join(" ", launch.Select(Quote)), "/RU", Checked(account.Name), "/IT");
+            }
+            else Execute(tool, "/Delete", "/TN", task, "/F");
+        }
+        else throw new PlatformNotSupportedException("Auto-start supports macOS, Linux and Windows.");
+    }
 }

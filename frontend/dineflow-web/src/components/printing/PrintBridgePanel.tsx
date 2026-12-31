@@ -55,6 +55,7 @@ import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Switch } from '@/components/ui/switch'
 import { cn } from '@/lib/utils'
+import { PrintBridgeSetupGuide } from './PrintBridgeSetupGuide'
 
 const roleLabels: Record<string, string> = {
   kitchen: 'Kitchen',
@@ -520,6 +521,12 @@ export function PrintBridgePanel({
             <p>Pair a Raspberry Pi, mini PC, or Mac running the Print Bridge agent.</p>
           </div>
         </div>
+
+        <PrintBridgeSetupGuide
+          serverOrigin={serverOrigin}
+          activePairingCode={issuedCode?.code}
+          defaultOpen={activeDevices.length === 0}
+        />
 
         <div className="print-bridge-pair-bar">
           <Input

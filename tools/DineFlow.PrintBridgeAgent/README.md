@@ -21,7 +21,7 @@ Copy the executable from `bin/Release/net8.0/<rid>/publish/`. Create a pairing c
 
 Assign stations to the paired device in printing settings and send a test ticket. Use the API origin without `/api`. Loopback HTTP is supported. Non-loopback HTTP requires `--allow-insecure-http` on each connection and exposes credentials on the network. A run-time `--server` override sends the device credential to that server, so use only trusted destinations.
 
-All commands accept `--data-dir DIR` (default is DineFlowPrintBridge under the account's LocalApplicationData). Use one persistent private directory per agent. Protect device.json and ledger.json with account-only ACLs on Windows. POSIX files are created with mode 0600. Stop the service before pairing again. Revoke lost devices from the staff UI.
+Pair, status, run and install-autostart accept `--data-dir DIR` (default is DineFlowPrintBridge under the account's LocalApplicationData). Use one persistent private directory per agent. Protect device.json and ledger.json with account-only ACLs on Windows. POSIX files are created with mode 0600. Stop the service before pairing again. Revoke lost devices from the staff UI.
 
 ## Wi-Fi printer timing
 
@@ -33,9 +33,22 @@ Different printers can send concurrently. The agent limits new claims based on t
 
 ## Startup
 
-* Linux ARM64 — create a dedicated dineflow user and a private directory /var/lib/dineflow-print-bridge owned by that account. Install the binary at /opt/dineflow/DineFlow.PrintBridgeAgent. Pair as dineflow with `--data-dir /var/lib/dineflow-print-bridge`. Copy deploy/systemd/dineflow-print-bridge.service to /etc/systemd/system/, then run `sudo systemctl daemon-reload` and `sudo systemctl enable --now dineflow-print-bridge`.
-* macOS — install at /usr/local/bin/DineFlow.PrintBridgeAgent and pair using the default data directory. Copy deploy/launchd/com.dineflow.printbridge.plist to ~/Library/LaunchAgents/ and run `launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.dineflow.printbridge.plist`. This runs at user login.
-* Windows x64 — pair with `--data-dir C:\ProgramData\DineFlowBridge`. In Task Scheduler create a task under that account, select “Run whether user is logged on or not”, trigger at startup, and start the published .exe with arguments `run --data-dir C:\ProgramData\DineFlowBridge`. Disable the execution time limit, enable restart on failure, and select “Do not start a new instance”.
+Place the published executable in its permanent location and pair first. Use the same account and data directory for installation. Preview the registration before installing. Stop any manually started copy before a real install so it releases the agent lock.
+
+```sh
+./DineFlow.PrintBridgeAgent install-autostart --data-dir "/path/to/bridge data" --cooldown-ms 5000 --dry-run
+./DineFlow.PrintBridgeAgent install-autostart --data-dir "/path/to/bridge data" --cooldown-ms 5000
+./DineFlow.PrintBridgeAgent uninstall-autostart --dry-run
+./DineFlow.PrintBridgeAgent uninstall-autostart
+```
+
+Installation requires an existing `device.json`, even with `--dry-run`. Both `--data-dir DIR` and `--cooldown-ms MS` are optional. Add `--allow-insecure-http` at install time only if needed for a trusted non-loopback HTTP server. The registration launches the current executable with `run`, the absolute data directory and the supplied runtime options. Dry runs print the proposed changes without writing files or invoking service managers.
+
+* macOS loads `~/Library/LaunchAgents/com.dineflow.printbridge.plist` in the current GUI session, starts at login and keeps the agent running. Check `stdout.log` and `stderr.log` in the data directory.
+* Linux enables and starts `~/.config/systemd/user/dineflow-print-bridge.service` with the user manager. UID 0 installs a system service under `/etc/systemd/system/` running as root. Both restart after five seconds on exit.
+* Windows registers the interactive task `DineFlowPrintBridge` for the current account. It starts at logon. Avoid percent signs in paths because Task Scheduler expands environment variables.
+
+Use the same account to uninstall. Uninstallation stops the launchd or systemd job, or deletes the Windows task without stopping an already running instance. It preserves pairing, ledger and logs. Uninstall before moving the executable or changing startup options.
 
 ## Delivery and test-only fault injection
 
