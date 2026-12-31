@@ -29,12 +29,21 @@ function formatDate(value: string | null) {
   }).format(new Date(value))
 }
 
+export type OrderRefundSummaryOverride = {
+  refundedAmountCents: number
+  refundableAmountCents: number
+  onlineRefundableCents?: number
+  counterRefundableCents?: number
+}
+
 export function PaymentRefundHistory({
   payment,
   fallbackCurrency,
+  orderRefundSummary,
 }: {
   payment: AdminOrderPayment | null
   fallbackCurrency?: string | null
+  orderRefundSummary?: OrderRefundSummaryOverride | null
 }) {
   if (!payment) {
     return <div className="order-refund-empty">No refunds: this order has no payment attempt.</div>
@@ -42,19 +51,34 @@ export function PaymentRefundHistory({
 
   const refunds = payment.refunds ?? []
   const currency = payment.currency || fallbackCurrency
+  const refundedCents = orderRefundSummary ? orderRefundSummary.refundedAmountCents : payment.refundedAmountCents
+  const refundableCents = orderRefundSummary ? orderRefundSummary.refundableAmountCents : payment.refundableAmountCents
+  const showTenderBreakdown = Boolean(
+    orderRefundSummary
+    && ((orderRefundSummary.onlineRefundableCents ?? 0) > 0 || (orderRefundSummary.counterRefundableCents ?? 0) > 0)
+    && (orderRefundSummary.onlineRefundableCents ?? 0) > 0
+    && (orderRefundSummary.counterRefundableCents ?? 0) > 0,
+  )
 
   return (
     <div className="order-refund-history">
       <div className="order-refund-summary">
         <span>
-          <strong>{formatPaymentAmount(payment.refundedAmountCents, currency)}</strong>
+          <strong>{formatPaymentAmount(refundedCents, currency)}</strong>
           {' refunded'}
         </span>
         <span>
-          <strong>{formatPaymentAmount(payment.refundableAmountCents, currency)}</strong>
+          <strong>{formatPaymentAmount(refundableCents, currency)}</strong>
           {' still refundable'}
         </span>
       </div>
+      {showTenderBreakdown && orderRefundSummary && (
+        <p className="mt-1.5 text-xs text-muted-foreground tabular-nums">
+          Online refundable {formatPaymentAmount(orderRefundSummary.onlineRefundableCents ?? 0, currency)}
+          {' · '}
+          Offline refundable {formatPaymentAmount(orderRefundSummary.counterRefundableCents ?? 0, currency)}
+        </p>
+      )}
       {refunds.length > 0 ? (
         <div className="order-refund-list">
           {refunds.map((refund) => (

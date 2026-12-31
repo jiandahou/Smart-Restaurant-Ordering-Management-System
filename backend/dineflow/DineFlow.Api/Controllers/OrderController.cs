@@ -451,11 +451,11 @@ public class OrderController : ControllerBase
         var previousStatus = order.Status;
         var previousPaymentStatus = order.PaymentStatus;
 
+        var closedByRefund = false;
         if (cancellableForRefund)
         {
-            // Refund before cancelling: if Stripe rejects it the order stays exactly as it was,
-            // rather than becoming a cancelled order whose money never came back.
-            var refundResult = await _orderRefundProcessor.RefundAsync(
+            // Persist each provider outcome, including when another contribution fails.
+            var refundResult = await _orderRefundProcessor.RefundAllAsync(
                 order,
                 requestedByUserId: currentUserId,
                 reason: cancellationReason,
@@ -468,7 +468,7 @@ public class OrderController : ControllerBase
             {
                 // Keep the reserved refund and its idempotency key even if confirmation
                 // arrives after this cancellation request finishes.
-                if (refundResult.Refund != null) await transaction.CommitAsync(cancellationToken);
+                await transaction.CommitAsync(cancellationToken);
                 return StatusCode(refundResult.StatusCode == 202 ? 409 : refundResult.StatusCode, new
                 {
                     message = refundResult.Message,
@@ -476,6 +476,7 @@ public class OrderController : ControllerBase
                 });
             }
 
+            closedByRefund = order.Status == OrderStatus.Cancelled;
             order.Status = OrderStatus.Cancelled;
             order.UpdatedAt = now;
         }
@@ -505,7 +506,7 @@ public class OrderController : ControllerBase
         // kitchen had already given away.
         await _checkoutSessionExpiry.ExpireOpenSessionsAsync(order, "customer-cancel", cancellationToken);
 
-        await _orderStockLedger.ReleaseAsync(order, now, cancellationToken);
+        if (!closedByRefund) await _orderStockLedger.ReleaseAsync(order, now, cancellationToken);
 
         _dbContext.OrderStatusHistories.Add(new OrderStatusHistory
         {
@@ -532,7 +533,7 @@ public class OrderController : ControllerBase
             after: new
             {
                 status = OrderStatus.Cancelled.ToString(),
-                paymentStatus = PaymentStatus.Cancelled.ToString(),
+                paymentStatus = order.PaymentStatus.ToString(),
                 reason = cancellationReason
             });
         _reportLogWriter.AddOrderEvent(
@@ -543,7 +544,7 @@ public class OrderController : ControllerBase
             {
                 previousStatus = previousStatus.ToString(),
                 status = OrderStatus.Cancelled.ToString(),
-                paymentStatus = PaymentStatus.Cancelled.ToString(),
+                paymentStatus = order.PaymentStatus.ToString(),
                 reason = cancellationReason
             });
 

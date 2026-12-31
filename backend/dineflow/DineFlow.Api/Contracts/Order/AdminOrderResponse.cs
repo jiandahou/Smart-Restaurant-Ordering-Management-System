@@ -2,8 +2,22 @@ using DineFlow.Api.Contracts.Payments;
 
 namespace DineFlow.Api.Contracts.Order;
 
+public sealed record AdminPaymentSummary(long TotalCents, long PaidCents, long ReservedCents, long RemainingCents,
+    long RefundedCents, long NetCollectedCents, int PaymentCount, bool IsSplit, bool IsMixedTender);
+
+public sealed record AdminOrderPayment(Guid Id, string Provider, string? TenderType, string Status,
+    long AmountCents, long RefundedAmountCents, long RefundableAmountCents, long PlatformFeeAmountCents,
+    DateTime? PaidAt, string? SplitMode);
+
 public sealed class AdminOrderResponse
 {
+    public AdminPaymentSummary PaymentSummary { get; init; } = new(0, 0, 0, 0, 0, 0, 0, false, false);
+    public IReadOnlyList<AdminOrderPayment> Payments { get; init; } = [];
+    public long RemainingCents => PaymentSummary.RemainingCents;
+    public long PaidAmountCents => PaymentSummary.PaidCents;
+    public long PaymentRevision { get; init; }
+    public long OfflineRefundDueCents { get; init; }
+
     /// <summary>
     /// A refund the customer has asked for and nobody has answered yet.
     /// </summary>

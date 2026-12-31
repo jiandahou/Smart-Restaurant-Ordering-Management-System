@@ -74,7 +74,10 @@ public sealed class UnacceptableOrderRefundService(
                 .Where(order =>
                     order.Status == OrderStatus.Pending &&
                     order.PaymentMethod == PaymentMethod.Online &&
-                    order.PaymentStatus == PaymentStatus.Paid &&
+                    (order.PaymentStatus == PaymentStatus.Paid ||
+                     order.PaymentStatus == PaymentStatus.PartiallyRefunded &&
+                     order.Payments.Any(p => p.SplitMode != null && p.VoidedAt == null &&
+                        (p.Status == PaymentStatus.Paid || p.Status == PaymentStatus.PartiallyRefunded))) &&
                     order.CreatedAt <= cutoff &&
                     order.Restaurant != null)
                 .OrderBy(order => order.CreatedAt)
@@ -137,14 +140,12 @@ public sealed class UnacceptableOrderRefundService(
             ? "The restaurant"
             : order.Restaurant!.Name;
 
-        var result = await refundProcessor.RefundAsync(
+        var result = await refundProcessor.RefundAllAsync(
             order,
             requestedByUserId: null,
             reason: reason,
             source: "auto-unacceptable-order",
             cancellationToken: cancellationToken,
-            // One key per order so a retried sweep cannot refund the same order twice.
-            idempotencyKeySeed: $"unacceptable-order-{order.Id:N}",
             // Nobody asked for this refund, so the mail has to say why it happened — otherwise the
             // customer sees money come back with no explanation and no idea whether to reorder.
             customerExplanation: $"{restaurantName} was not able to accept this order, so it has "

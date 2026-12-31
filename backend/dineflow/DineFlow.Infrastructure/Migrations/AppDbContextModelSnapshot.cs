@@ -862,6 +862,9 @@ namespace DineFlow.Infrastructure.Migrations
                     b.Property<string>("CustomerNote")
                         .HasColumnType("text");
 
+                    b.Property<DateTime?>("FullyPaidAt")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<string>("GuestAccessTokenHash")
                         .HasMaxLength(64)
                         .HasColumnType("character varying(64)");
@@ -885,8 +888,18 @@ namespace DineFlow.Infrastructure.Migrations
                     b.Property<int>("OrderType")
                         .HasColumnType("integer");
 
+                    b.Property<long>("PaidAmountCents")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasDefaultValue(0L);
+
                     b.Property<int>("PaymentMethod")
                         .HasColumnType("integer");
+
+                    b.Property<long>("PaymentRevision")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasDefaultValue(0L);
 
                     b.Property<int>("PaymentStatus")
                         .HasColumnType("integer");
@@ -896,6 +909,11 @@ namespace DineFlow.Infrastructure.Migrations
 
                     b.Property<int?>("PickupNumber")
                         .HasColumnType("integer");
+
+                    b.Property<long>("RefundedAmountCents")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasDefaultValue(0L);
 
                     b.Property<Guid?>("RestaurantId")
                         .HasColumnType("uuid");
@@ -1128,6 +1146,45 @@ namespace DineFlow.Infrastructure.Migrations
                         });
                 });
 
+            modelBuilder.Entity("DineFlow.Infrastructure.Payments.OrderPaymentPlan", b =>
+                {
+                    b.Property<Guid>("OrderId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime?>("ClosedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("CreatedByParticipantId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("CreatedByUserId")
+                        .HasColumnType("text");
+
+                    b.Property<string>("Currency")
+                        .IsRequired()
+                        .HasMaxLength(8)
+                        .HasColumnType("character varying(8)");
+
+                    b.Property<int>("Mode")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("PlatformFeeBps")
+                        .HasColumnType("integer");
+
+                    b.Property<int?>("SplitCount")
+                        .HasColumnType("integer");
+
+                    b.Property<long>("TotalAmountCents")
+                        .HasColumnType("bigint");
+
+                    b.HasKey("OrderId");
+
+                    b.ToTable("OrderPaymentPlans");
+                });
+
             modelBuilder.Entity("DineFlow.Infrastructure.Payments.Payment", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1140,12 +1197,18 @@ namespace DineFlow.Infrastructure.Migrations
                     b.Property<long?>("AmountReceivedCents")
                         .HasColumnType("bigint");
 
+                    b.Property<Guid?>("CartParticipantId")
+                        .HasColumnType("uuid");
+
                     b.Property<long?>("ChangeDueCents")
                         .HasColumnType("bigint");
 
                     b.Property<string>("CheckoutUrl")
                         .HasMaxLength(2048)
                         .HasColumnType("character varying(2048)");
+
+                    b.Property<Guid?>("ClientRequestId")
+                        .HasColumnType("uuid");
 
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("timestamp with time zone");
@@ -1229,6 +1292,9 @@ namespace DineFlow.Infrastructure.Migrations
                         .HasMaxLength(2048)
                         .HasColumnType("character varying(2048)");
 
+                    b.Property<DateTime?>("ProviderRequestExpiresAt")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<string>("ReceiptEmail")
                         .HasMaxLength(256)
                         .HasColumnType("character varying(256)");
@@ -1236,6 +1302,19 @@ namespace DineFlow.Infrastructure.Migrations
                     b.Property<string>("RecordedByUserId")
                         .HasMaxLength(450)
                         .HasColumnType("character varying(450)");
+
+                    b.Property<string>("RequestHash")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<DateTime?>("ReservationExpiresAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int?>("ReservationStatus")
+                        .HasColumnType("integer");
+
+                    b.Property<int?>("SplitMode")
+                        .HasColumnType("integer");
 
                     b.Property<long?>("SquareFeeAmountCents")
                         .HasColumnType("bigint");
@@ -1289,9 +1368,21 @@ namespace DineFlow.Infrastructure.Migrations
 
                     b.HasIndex("ProviderPaymentIntentId");
 
+                    b.HasIndex("OrderId", "ClientRequestId")
+                        .IsUnique()
+                        .HasDatabaseName("UX_Payments_Order_ClientRequest")
+                        .HasFilter("\"ClientRequestId\" IS NOT NULL");
+
+                    b.HasIndex("OrderId", "ReservationStatus")
+                        .HasDatabaseName("IX_Payments_Order_Reservation");
+
                     b.HasIndex("Provider", "ProviderPaymentIntentId")
                         .IsUnique()
                         .HasFilter("\"Provider\" = 'Square' AND \"ProviderPaymentIntentId\" IS NOT NULL");
+
+                    b.HasIndex(new[] { "OrderId" }, "UX_Payments_OneHeldSplit")
+                        .IsUnique()
+                        .HasFilter("\"ReservationStatus\" = 1");
 
                     b.ToTable("Payments");
                 });
@@ -1558,6 +1649,55 @@ namespace DineFlow.Infrastructure.Migrations
 
                             t.HasCheckConstraint("CK_PaymentRefundRequestItems_Quantity", "\"Quantity\" > 0");
                         });
+                });
+
+            modelBuilder.Entity("DineFlow.Infrastructure.Payments.PaymentSplitAllocation", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<long>("AmountCents")
+                        .HasColumnType("bigint");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("OrderId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("OrderItemId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("PaymentId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime?>("ReleasedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int?>("ShareIndex")
+                        .HasColumnType("integer");
+
+                    b.Property<int?>("UnitIndex")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("OrderItemId");
+
+                    b.HasIndex("PaymentId");
+
+                    b.HasIndex("OrderId", "ShareIndex")
+                        .IsUnique()
+                        .HasDatabaseName("UX_SplitAllocation_EqualShare")
+                        .HasFilter("\"ReleasedAt\" IS NULL AND \"ShareIndex\" IS NOT NULL");
+
+                    b.HasIndex("OrderId", "OrderItemId", "UnitIndex")
+                        .IsUnique()
+                        .HasDatabaseName("UX_SplitAllocation_ItemUnit")
+                        .HasFilter("\"ReleasedAt\" IS NULL AND \"OrderItemId\" IS NOT NULL");
+
+                    b.ToTable("PaymentSplitAllocations");
                 });
 
             modelBuilder.Entity("DineFlow.Infrastructure.Payments.SquareConnection", b =>
@@ -2819,6 +2959,15 @@ namespace DineFlow.Infrastructure.Migrations
                     b.Navigation("Order");
                 });
 
+            modelBuilder.Entity("DineFlow.Infrastructure.Payments.OrderPaymentPlan", b =>
+                {
+                    b.HasOne("DineFlow.Infrastructure.Orders.Order", null)
+                        .WithOne()
+                        .HasForeignKey("DineFlow.Infrastructure.Payments.OrderPaymentPlan", "OrderId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("DineFlow.Infrastructure.Payments.Payment", b =>
                 {
                     b.HasOne("DineFlow.Infrastructure.Orders.Order", "Order")
@@ -2887,6 +3036,25 @@ namespace DineFlow.Infrastructure.Migrations
                         .IsRequired();
 
                     b.Navigation("PaymentRefundRequest");
+                });
+
+            modelBuilder.Entity("DineFlow.Infrastructure.Payments.PaymentSplitAllocation", b =>
+                {
+                    b.HasOne("DineFlow.Infrastructure.Orders.Order", null)
+                        .WithMany()
+                        .HasForeignKey("OrderId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("DineFlow.Infrastructure.Orders.OrderItem", null)
+                        .WithMany()
+                        .HasForeignKey("OrderItemId");
+
+                    b.HasOne("DineFlow.Infrastructure.Payments.Payment", null)
+                        .WithMany()
+                        .HasForeignKey("PaymentId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("DineFlow.Infrastructure.Payments.SquareConnection", b =>

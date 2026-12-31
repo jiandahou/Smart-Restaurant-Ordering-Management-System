@@ -65,6 +65,21 @@ export function getSafeMenuReturnPath(returnTo: string | null | undefined) {
 
   const path = candidate.split(/[?#]/, 1)[0]
 
+  if (path === '/checkout') {
+    try {
+      const parsed = new URL(candidate, 'https://dineflow.local')
+      const cartId = parsed.searchParams.get('cart')?.trim() ?? ''
+      const split = parsed.searchParams.get('split')
+      const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+      if (split === '1' && uuidPattern.test(cartId) && !parsed.hash) {
+        return `/checkout?cart=${encodeURIComponent(cartId)}&split=1`
+      }
+    } catch {
+      return null
+    }
+    return null
+  }
+
   return path.startsWith('/table/') || (path.startsWith('/r/') && path.endsWith('/menu'))
     ? candidate
     : null

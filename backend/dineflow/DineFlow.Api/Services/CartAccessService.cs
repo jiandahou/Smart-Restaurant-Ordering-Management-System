@@ -137,6 +137,18 @@ public sealed class CartAccessService(AppDbContext dbContext)
         return new TableCheckout(cart.CheckoutSelectionVersion, selected, diners);
     }
 
+    public (CartParticipant Participant, string Token) AddParticipant(Guid cartId, string? customerId, DateTime now)
+    {
+        var token = WebEncoders.Base64UrlEncode(RandomNumberGenerator.GetBytes(32));
+        var participant = new CartParticipant
+        {
+            CartId = cartId, CustomerId = customerId, ParticipantTokenHash = HashParticipantToken(token),
+            JoinedAt = now, LastSeenAt = now
+        };
+        dbContext.CartParticipants.Add(participant);
+        return (participant, token);
+    }
+
     public static byte[] HashParticipantToken(string participantToken)
     {
         return SHA256.HashData(WebEncoders.Base64UrlDecode(participantToken));

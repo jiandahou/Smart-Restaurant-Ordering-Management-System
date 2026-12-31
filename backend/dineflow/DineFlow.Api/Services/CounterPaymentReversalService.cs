@@ -68,6 +68,7 @@ public sealed class CounterPaymentReversalService(
 
         // The sale still stands, so the order goes back to owing money rather than being cancelled.
         order.PaymentStatus = PaymentStatus.Unpaid;
+        await OrderPaymentBalanceService.RefreshAsync(dbContext, order, payment, cancellationToken);
         order.UpdatedAt = now;
 
         reportLogWriter.AddAudit(
@@ -189,7 +190,7 @@ public sealed class CounterPaymentReversalService(
             ? PaymentStatus.Refunded
             : PaymentStatus.PartiallyRefunded;
         payment.UpdatedAt = now;
-        order.PaymentStatus = payment.Status;
+        await OrderPaymentBalanceService.RefreshAsync(dbContext, order, payment, cancellationToken);
         order.UpdatedAt = now;
 
         // Money handed back at the counter settles an order the same way money returned through
@@ -251,6 +252,8 @@ public sealed class CounterPaymentReversalService(
     /// A concurrent reversal blocks here until the first one commits.
     private async Task LockAndRefreshPaymentAsync(Payment payment, CancellationToken cancellationToken)
     {
+        await dbContext.OrderForPayment(payment.OrderId).AsNoTracking().SingleAsync(cancellationToken);
+        await dbContext.Entry(payment.Order!).ReloadAsync(cancellationToken);
         _ = await dbContext.Payments
             .FromSql($"SELECT * FROM \"Payments\" WHERE \"Id\" = {payment.Id} FOR UPDATE")
             .AsNoTracking()

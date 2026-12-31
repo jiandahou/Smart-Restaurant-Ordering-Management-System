@@ -52,6 +52,9 @@ public sealed class OrderPaymentService(AppDbContext db, IEnumerable<IOrderPayme
 
 internal static class PaymentRowLocks
 {
+    public static Task<bool> HasSplitAsync(this AppDbContext db, Guid orderId, CancellationToken ct) =>
+        db.Payments.AnyAsync(p => p.OrderId == orderId && p.SplitMode != null, ct);
+
     public static Task<bool> HasNewerAttemptAsync(this AppDbContext db, Payment payment, CancellationToken ct) =>
         db.Payments.AnyAsync(p => p.OrderId == payment.OrderId && p.Id != payment.Id &&
             p.CreatedAt > payment.CreatedAt, ct);

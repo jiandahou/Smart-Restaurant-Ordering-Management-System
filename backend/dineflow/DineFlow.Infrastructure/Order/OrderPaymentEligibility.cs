@@ -21,6 +21,7 @@ public static class OrderPaymentEligibility
             or PaymentStatus.Expired;
 
     public static bool IsCounterPaymentDue(PaymentMethod method, PaymentStatus status) =>
+        status == PaymentStatus.PartiallyPaid ||
         method == PaymentMethod.PayAtCounter && IsPayableOnlineStatus(status);
 
     /// <summary>
@@ -45,8 +46,15 @@ public static class OrderPaymentEligibility
         OrderStatus orderStatus) =>
         method == PaymentMethod.PayAtCounter
         && !IsSettledForFulfillment(paymentStatus)
-        && paymentStatus != PaymentStatus.Refunded
+        && paymentStatus is not (PaymentStatus.Refunded or PaymentStatus.PartiallyPaid)
         && orderStatus is not (OrderStatus.Cancelled or OrderStatus.Rejected);
+
+    // A partial order also needs a locked ledger check before the till can collect.
+    public static bool CanSettleAtCounter(Order order) =>
+        CanSettleAtCounter(order.PaymentMethod, order.PaymentStatus, order.Status) ||
+        order.PaymentStatus == PaymentStatus.PartiallyPaid &&
+        order.Status is not (OrderStatus.Cancelled or OrderStatus.Rejected) &&
+        order.Payments.Any(p => p.VoidedAt == null && p.Status is PaymentStatus.Paid or PaymentStatus.PartiallyRefunded);
 
     /// <summary>Why not, in the words the till operator needs.</summary>
     public static string DescribeCounterRefusal(

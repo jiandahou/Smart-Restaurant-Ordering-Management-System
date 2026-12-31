@@ -108,25 +108,21 @@ public sealed class SquarePaymentReconciler(
                 payment.FailedAt = now;
                 payment.FailureReason = "Square did not complete the payment.";
             }
-            var newerAttempt = incoming != PaymentStatus.Paid && await db.HasNewerAttemptAsync(payment, ct);
-            if (!newerAttempt && PaymentStatePolicy.CanApplyOrderStatus(order.PaymentStatus, incoming))
-            {
-                order.PaymentStatus = incoming;
-                order.UpdatedAt = now;
-            }
             Record(order, payment, previous);
         }
 
         var latePayment = order.Status is OrderStatus.Cancelled or OrderStatus.Rejected;
-        if (changed && payment.Status == PaymentStatus.Paid && !latePayment)
-            await landing.OnPaidAsync(order, actorUserId, ct);
+        if (latePayment)
+            await OrderPaymentBalanceService.RefreshAsync(db, order, payment, ct);
+        else if (changed)
+            await landing.ReconcileAsync(order, payment, actorUserId, ct);
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
 
         // A late refund opens a separate, durable reservation before talking to Square.
         if (latePayment && payment.Status == PaymentStatus.Paid)
         {
-            await landing.OnPaidAsync(order, actorUserId, ct);
+            await landing.RefundMoneyForAnOrderNobodyWillMakeAsync(order, actorUserId, ct);
             await db.SaveChangesAsync(ct);
         }
         if (changed) await realtime.OrderPaymentUpdatedAsync(order, ct);
@@ -149,7 +145,7 @@ public sealed class SquarePaymentReconciler(
             payment.Status = PaymentStatus.Failed;
             payment.FailedAt = payment.UpdatedAt;
             payment.FailureReason = "Square did not complete this attempt.";
-            if (order.PaymentStatus == PaymentStatus.Pending) order.PaymentStatus = PaymentStatus.Failed;
+            await OrderPaymentBalanceService.RefreshAsync(db, order, payment, ct);
             order.UpdatedAt = payment.UpdatedAt;
         }
         else

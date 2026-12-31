@@ -24,7 +24,7 @@ using static DineFlow.Tests.Infrastructure.SquareTestHandler;
 
 namespace DineFlow.Tests;
 
-public sealed class SquarePaymentIntegrationTests : IAsyncLifetime
+public sealed partial class SquarePaymentIntegrationTests : IAsyncLifetime
 {
     private readonly SquareTestHandler _square = new();
     private readonly System.Collections.Concurrent.ConcurrentQueue<string> _orderEvents = new();

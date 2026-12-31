@@ -178,6 +178,35 @@ public class PaymentsController : ControllerBase
         };
     }
 
+    public sealed record PaymentRefundBody(long? AmountCents = null, string? Reason = null);
+
+    [Authorize(Policy = AuthorizationPolicies.AdminApi)]
+    [HttpPost("{paymentId:guid}/refund")]
+    public async Task<IActionResult> RefundPayment(Guid paymentId, PaymentRefundBody? request, CancellationToken ct)
+    {
+        var payment = await _dbContext.Payments.Include(p => p.Order).ThenInclude(o => o!.Customer)
+            .SingleOrDefaultAsync(p => p.Id == paymentId, ct);
+        if (payment?.Order is not { } order) return NotFound();
+        if (!await CanAccessRestaurantAsync(order.RestaurantId)) return Forbid();
+        if (!PaymentProviders.IsOnline(payment.Provider))
+            return Conflict(new { message = "Use the front counter offline refund flow for this payment." });
+
+        var reason = string.IsNullOrWhiteSpace(request?.Reason) ? null : request.Reason.Trim();
+        var key = Request.Headers["Idempotency-Key"].ToString().Trim();
+        if (request?.AmountCents <= 0 || reason?.Length > 1000 || key.Length > 255)
+            return BadRequest(new { message = "Check the amount, reason or idempotency key." });
+        var result = await _orderRefundProcessor.RefundAsync(order, User.FindFirstValue(ClaimTypes.NameIdentifier),
+            reason, "admin-payment", ct, requestedAmountCents: request?.AmountCents,
+            paymentId: paymentId, clientKey: key.Length == 0 ? null : key);
+        if (result.Refund is not { } refund || !result.IsSuccess && result.StatusCode != 202)
+            return StatusCode(result.StatusCode, new { message = result.Message, detail = result.Detail });
+        return StatusCode(result.StatusCode, new
+        {
+            refundId = refund.Id, paymentId, refund.AmountCents, status = refund.Status.ToString(),
+            orderPaymentStatus = order.PaymentStatus.ToString()
+        });
+    }
+
     /// Manual recovery path: pulls the authoritative state from Stripe for a payment stranded by a
     /// dropped webhook, and fills in the settlement figures that only exist on the charge.
     [Authorize(Policy = AuthorizationPolicies.AdminApi)]
@@ -737,7 +766,7 @@ public class PaymentsController : ControllerBase
                 $"refund-request-{refundRequest.Id:N}",
                 approvedAmountCents,
                 refundRequest.Id,
-                approvedAllocations);
+                approvedAllocations, paymentId: refundRequest.PaymentId);
         }
         catch
         {
@@ -1997,6 +2026,11 @@ public class PaymentsController : ControllerBase
         }
 
         await LockStripeAttemptAsync(payment, cancellationToken);
+        if (payment.SplitMode != null && payment.ProviderCheckoutSessionId != null &&
+            payment.ProviderCheckoutSessionId != session.Id) return;
+        if (payment.SplitMode != null && status == PaymentStatus.Paid &&
+            (session.AmountTotal != payment.AmountCents ||
+             !string.Equals(session.Currency, payment.Currency, StringComparison.OrdinalIgnoreCase))) return;
         var providerCreatedAt = stripeEvent.Created.ToUniversalTime();
         if (payment.LastProviderEventCreatedAt.HasValue &&
             payment.LastProviderEventCreatedAt.Value > providerCreatedAt)
@@ -2041,19 +2075,8 @@ public class PaymentsController : ControllerBase
                     : payment.FailureReason;
         }
 
-        var newerAttempt = status != PaymentStatus.Paid && await _dbContext.HasNewerAttemptAsync(payment, cancellationToken);
-        if (!newerAttempt && payment.Order is not null &&
-            PaymentStatePolicy.CanApplyOrderStatus(payment.Order.PaymentStatus, status))
-        {
-            payment.Order.PaymentStatus = status;
-            payment.Order.UpdatedAt = DateTime.UtcNow;
-            if (status == PaymentStatus.Paid)
-            {
-                // Not TryAccept directly: a payment can land on an order the restaurant already
-                // turned away, and that money has to go back rather than be quietly kept.
-                await _orderPaymentLanding.OnPaidAsync(payment.Order, actorUserId: null, cancellationToken);
-            }
-        }
+        if (payment.Order != null)
+            await _orderPaymentLanding.ReconcileAsync(payment.Order, payment, null, cancellationToken);
 
         _reportLogWriter.AddAudit(
             "Payment.WebhookUpdated",
@@ -2143,6 +2166,13 @@ public class PaymentsController : ControllerBase
         }
 
         await LockStripeAttemptAsync(payment, cancellationToken);
+        if (payment.SplitMode != null && payment.ProviderPaymentIntentId != null &&
+            payment.ProviderPaymentIntentId != paymentIntent.Id) return;
+        if (payment.SplitMode != null && status == PaymentStatus.Paid &&
+            (paymentIntent.AmountReceived != payment.AmountCents ||
+             !string.Equals(paymentIntent.Currency, payment.Currency, StringComparison.OrdinalIgnoreCase))) return;
+        // A declined intent can still be retried inside its Checkout session.
+        if (payment.SplitMode != null && status != PaymentStatus.Paid) return;
         var providerCreatedAt = stripeEvent.Created.ToUniversalTime();
         if (payment.LastProviderEventCreatedAt.HasValue &&
             payment.LastProviderEventCreatedAt.Value > providerCreatedAt)
@@ -2182,19 +2212,8 @@ public class PaymentsController : ControllerBase
             payment.FailedAt = DateTime.UtcNow;
         }
 
-        var newerAttempt = status != PaymentStatus.Paid && await _dbContext.HasNewerAttemptAsync(payment, cancellationToken);
-        if (!newerAttempt && payment.Order is not null &&
-            PaymentStatePolicy.CanApplyOrderStatus(payment.Order.PaymentStatus, status))
-        {
-            payment.Order.PaymentStatus = status;
-            payment.Order.UpdatedAt = DateTime.UtcNow;
-            if (status == PaymentStatus.Paid)
-            {
-                // Not TryAccept directly: a payment can land on an order the restaurant already
-                // turned away, and that money has to go back rather than be quietly kept.
-                await _orderPaymentLanding.OnPaidAsync(payment.Order, actorUserId: null, cancellationToken);
-            }
-        }
+        if (payment.Order != null)
+            await _orderPaymentLanding.ReconcileAsync(payment.Order, payment, null, cancellationToken);
 
         _reportLogWriter.AddAudit(
             "Payment.WebhookUpdated",
@@ -2282,6 +2301,7 @@ public class PaymentsController : ControllerBase
             return;
         }
 
+        await LockStripeAttemptAsync(payment, cancellationToken);
         var now = DateTime.UtcNow;
         var localRefund = await FindExistingRefundAsync(payment, stripeRefund, cancellationToken);
 
@@ -2297,7 +2317,6 @@ public class PaymentsController : ControllerBase
                 CreatedAt = stripeRefund.Created == default ? now : stripeRefund.Created
             };
             _dbContext.PaymentRefunds.Add(localRefund);
-            payment.Refunds.Add(localRefund);
         }
 
         // Stripe does not guarantee webhook ordering, so a refund carries its own provider event
@@ -2350,6 +2369,7 @@ public class PaymentsController : ControllerBase
         }
 
         ReconcilePaymentRefundStatus(payment, now);
+        if (payment.Order != null) await OrderPaymentBalanceService.RefreshAsync(_dbContext, payment.Order, payment, cancellationToken);
         await SynchronizeRefundRequestFromProviderAsync(localRefund, now, cancellationToken);
         _reportLogWriter.AddAudit(
             "PaymentRefund.WebhookUpdated",
@@ -2458,7 +2478,9 @@ public class PaymentsController : ControllerBase
             return;
         }
 
+        await LockStripeAttemptAsync(payment, cancellationToken);
         ReconcilePaymentRefundStatus(payment, DateTime.UtcNow);
+        if (payment.Order != null) await OrderPaymentBalanceService.RefreshAsync(_dbContext, payment.Order, payment, cancellationToken);
         _reportLogWriter.AddAudit(
             "PaymentRefund.ChargeReconciled",
             "Payment",
@@ -2737,12 +2759,6 @@ public class PaymentsController : ControllerBase
         {
             payment.Status = nextStatus;
             payment.UpdatedAt = now;
-        }
-
-        if (payment.Order is not null && payment.Order.PaymentStatus != nextStatus)
-        {
-            payment.Order.PaymentStatus = nextStatus;
-            payment.Order.UpdatedAt = now;
         }
     }
 

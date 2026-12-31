@@ -8,6 +8,14 @@ public class Payment
 
     public Guid OrderId { get; set; }
 
+    public Guid? CartParticipantId { get; set; }
+    public SplitBillMode? SplitMode { get; set; }
+    public Guid? ClientRequestId { get; set; }
+    public string? RequestHash { get; set; }
+    public PaymentReservationStatus? ReservationStatus { get; set; }
+    public DateTime? ReservationExpiresAt { get; set; }
+    public DateTime? ProviderRequestExpiresAt { get; set; }
+
     public string Provider { get; set; } = PaymentProviders.Stripe;
 
     public string? ProviderCheckoutSessionId { get; set; }
@@ -308,7 +316,8 @@ public enum PaymentStatus
     Refunded = 5,
     PartiallyRefunded = 6,
     NotRequired = 7,
-    Unpaid = 8
+    Unpaid = 8,
+    PartiallyPaid = 9
 }
 
 public enum PaymentRefundStatus

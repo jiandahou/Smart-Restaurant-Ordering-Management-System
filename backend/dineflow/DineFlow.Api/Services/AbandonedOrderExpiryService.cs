@@ -76,7 +76,9 @@ public sealed class AbandonedOrderExpiryService(
                      // portions stayed gone for the whole of it. Whether anyone is still paying is
                      // now asked of Stripe rather than assumed, below.
                      order.PaymentStatus == PaymentStatus.Pending))
-                .Where(order => !order.Payments.Any(payment =>
+                .Where(order => order.PaidAmountCents == 0 && !order.Payments.Any(payment =>
+                    payment.ReservationStatus == PaymentReservationStatus.Held ||
+                    payment.Status == PaymentStatus.PartiallyRefunded || payment.Status == PaymentStatus.Refunded ||
                     payment.Status == PaymentStatus.Paid ||
                     (payment.Provider == PaymentProviders.Square && payment.Status == PaymentStatus.Pending)))
                 .OrderBy(order => order.CreatedAt)
@@ -130,7 +132,8 @@ public sealed class AbandonedOrderExpiryService(
                 !OrderPaymentEligibility.IsPayableOnlineStatus(order.PaymentStatus) ||
                 order.CreatedAt > now - AbandonedOrderPolicy.ExpiresAfter) return false;
             await dbContext.Entry(order).Collection(o => o.Payments).LoadAsync(cancellationToken);
-            if (order.Payments.Any(p => p.Status is PaymentStatus.Paid or PaymentStatus.PartiallyRefunded
+            if (order.PaidAmountCents > 0 || order.Payments.Any(p => p.ReservationStatus == PaymentReservationStatus.Held ||
+                p.Status is PaymentStatus.Paid or PaymentStatus.PartiallyRefunded
                 or PaymentStatus.Refunded || (p.Provider == PaymentProviders.Square && p.Status == PaymentStatus.Pending)))
                 return false;
             await dbContext.Entry(order).Collection(o => o.OrderItems).Query()

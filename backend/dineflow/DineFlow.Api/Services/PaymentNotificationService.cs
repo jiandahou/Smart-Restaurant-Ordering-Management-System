@@ -27,6 +27,9 @@ public sealed class PaymentNotificationService(
     /// Registered customers are the best address; guest checkouts only ever exist on the charge.
     public static string? ResolveRecipient(Order? order, Payment? payment, string? requesterEmail = null)
     {
+        // The order owner may be a different diner. Never forward a contributor's receipt.
+        if (payment?.SplitMode != null) return payment.ReceiptEmail?.Trim();
+
         if (!string.IsNullOrWhiteSpace(requesterEmail))
         {
             return requesterEmail.Trim();

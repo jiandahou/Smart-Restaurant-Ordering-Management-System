@@ -71,6 +71,9 @@ public sealed class PaymentSyncService(
                 new RequestOptions { StripeAccount = payment.StripeAccountId },
                 cancellationToken);
 
+            if (payment.SplitMode != null && session.Id != payment.ProviderCheckoutSessionId)
+                return PaymentSyncResult.Failure(409, "Checkout session did not match the reservation.");
+
             if (!string.IsNullOrWhiteSpace(session.PaymentIntentId))
             {
                 payment.ProviderPaymentIntentId = session.PaymentIntentId;
@@ -83,16 +86,13 @@ public sealed class PaymentSyncService(
             // still holding a portion four hours after Stripe had closed the session.
             if (session.Status == "expired")
             {
+                await using var tx = await LockAsync(payment, cancellationToken);
+                if (OrderPaymentBalanceService.Captured(payment) || session.PaymentStatus == "paid")
+                    return PaymentSyncResult.Success();
                 payment.Status = PaymentStatus.Expired;
                 payment.UpdatedAt = DateTime.UtcNow;
-
-                if (payment.Order is not null
-                    && payment.Order.PaymentStatus == PaymentStatus.Pending
-                    && !await dbContext.HasNewerAttemptAsync(payment, cancellationToken))
-                {
-                    payment.Order.PaymentStatus = PaymentStatus.Expired;
-                    payment.Order.UpdatedAt = DateTime.UtcNow;
-                }
+                if (payment.Order != null)
+                    await OrderPaymentBalanceService.RefreshAsync(dbContext, payment.Order, payment, cancellationToken);
 
                 // The state moved and the audit did not, so Orders and Payments showed Expired
                 // while the payment timeline still ended at checkout_session.created / Pending.
@@ -116,6 +116,7 @@ public sealed class PaymentSyncService(
 
                 await dbContext.SaveChangesAsync(cancellationToken);
 
+                if (tx != null) await tx.CommitAsync(cancellationToken);
                 return PaymentSyncResult.Settled(
                     StatusCodes.Status409Conflict,
                     "The Stripe Checkout session expired without payment.");
@@ -178,9 +179,17 @@ public sealed class PaymentSyncService(
                 requestOptions,
                 cancellationToken);
 
+            await using var tx = await LockAsync(payment, cancellationToken);
+            if (payment.SplitMode != null && intent.Status == "succeeded" &&
+                (intent.AmountReceived != payment.AmountCents ||
+                 !string.Equals(intent.Currency, payment.Currency, StringComparison.OrdinalIgnoreCase)))
+                return PaymentSyncResult.Failure(409, "Payment details did not match the reservation.");
+            payment.ProviderPaymentIntentId = intent.Id;
             var now = DateTime.UtcNow;
             var previousStatus = payment.Status;
             var incomingStatus = MapIntentStatus(intent.Status);
+            if (payment.SplitMode != null && incomingStatus != PaymentStatus.Paid)
+                incomingStatus = PaymentStatus.Pending;
 
             // Stripe is authoritative here — this is exactly the case the webhook missed — but the
             // same one-way rules apply so a sync can never walk a refund back.
@@ -210,16 +219,7 @@ public sealed class PaymentSyncService(
                 (payment.Status == PaymentStatus.Paid || !await dbContext.HasNewerAttemptAsync(payment, cancellationToken));
             if (payment.Order is not null && updateOrder)
             {
-                payment.Order.PaymentStatus = payment.Status;
-                payment.Order.UpdatedAt = now;
-
-                if (payment.Status == PaymentStatus.Paid)
-                {
-                    // Not TryAccept directly: the order may have been turned away while this
-                    // payment was in flight, and accepting it would put food nobody ordered on the
-                    // pass while the customer's money stayed.
-                    await orderPaymentLanding.OnPaidAsync(payment.Order, actorUserId, cancellationToken);
-                }
+                await orderPaymentLanding.ReconcileAsync(payment.Order, payment, actorUserId, cancellationToken);
             }
 
             reportLogWriter.AddAudit(
@@ -242,6 +242,7 @@ public sealed class PaymentSyncService(
                 });
 
             await dbContext.SaveChangesAsync(cancellationToken);
+            if (tx != null) await tx.CommitAsync(cancellationToken);
 
             if (payment.Order is not null && updateOrder)
             {
@@ -290,6 +291,24 @@ public sealed class PaymentSyncService(
         {
             payment.DisputeStatus ??= "disputed";
             payment.DisputedAt ??= now;
+        }
+    }
+
+    private async Task<Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction?> LockAsync(Payment payment, CancellationToken ct)
+    {
+        if (!dbContext.Database.IsRelational() || dbContext.Database.CurrentTransaction != null) return null;
+        var tx = await dbContext.Database.BeginTransactionAsync(ct);
+        try
+        {
+            await dbContext.OrderForPayment(payment.OrderId).SingleAsync(ct);
+            if (payment.Order != null) await dbContext.Entry(payment.Order).ReloadAsync(ct);
+            await dbContext.Entry(payment).ReloadAsync(ct);
+            return tx;
+        }
+        catch
+        {
+            await tx.DisposeAsync();
+            throw;
         }
     }
 

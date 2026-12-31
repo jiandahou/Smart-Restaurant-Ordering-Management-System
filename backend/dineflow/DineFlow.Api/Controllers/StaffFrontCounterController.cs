@@ -73,8 +73,8 @@ public sealed class StaffFrontCounterController(
                 order.RestaurantId == restaurantId &&
                 (ActiveOrderStatuses.Contains(order.Status) ||
                  // Guests can pay after dining, and a voided tender can put a finished order back on the till.
-                 (order.Status == OrderStatus.Completed && order.PaymentMethod == PaymentMethod.PayAtCounter &&
-                  CounterDueStatuses.Contains(order.PaymentStatus))));
+                 (order.Status == OrderStatus.Completed && (order.PaymentStatus == PaymentStatus.PartiallyPaid ||
+                  order.PaymentMethod == PaymentMethod.PayAtCounter && CounterDueStatuses.Contains(order.PaymentStatus)))));
 
         query = ApplyOrderSearch(query, request.Search);
 
@@ -469,7 +469,7 @@ public sealed class StaffFrontCounterController(
             });
         }
 
-        var result = SettleAndCompleteOrder(order, DateTime.UtcNow);
+        var result = await SettleAndCompleteOrderAsync(order, cancellationToken, DateTime.UtcNow);
         if (result.Error is not null)
         {
             return result.Error;
@@ -670,10 +670,7 @@ public sealed class StaffFrontCounterController(
         // passed the "payment is due" check, and both recorded one — the same customer charged twice
         // with nothing on either screen to show it. The table settlement next door had exactly this
         // hole; this endpoint has it for a single order.
-        _ = await dbContext.Orders
-            .FromSql($"SELECT * FROM \"Orders\" WHERE \"Id\" = {orderId} FOR UPDATE")
-            .AsNoTracking()
-            .ToListAsync(cancellationToken);
+        await dbContext.OrderForPayment(orderId).AsNoTracking().ToListAsync(cancellationToken);
 
         var order = await LoadTrackedOrderQuery(scope.RestaurantId!.Value)
             .FirstOrDefaultAsync(item => item.Id == orderId, cancellationToken);
@@ -683,6 +680,8 @@ public sealed class StaffFrontCounterController(
             return NotFound(new { message = "Order not found." });
         }
 
+        if (order.Payments.Any(p => p.ReservationStatus == PaymentReservationStatus.Held))
+            return Conflict(new { message = "A split payment is in progress." });
         if (!FrontCounterOrderPolicy.CanRecordCounterPayment(
                 order.Status,
                 order.PaymentMethod,
@@ -696,23 +695,30 @@ public sealed class StaffFrontCounterController(
             });
         }
 
-        var amountDue = FrontCounterOrderPolicy.AmountDue(
-            order.TotalAmount,
-            order.PaymentMethod,
-            order.PaymentStatus);
-        var tender = ValidateTender(request.Tender, request.AmountReceived, amountDue);
+        var balance = OrderPaymentBalanceService.Calculate(order);
+        if (request.ExpectedRevision is long revision && revision != balance.Revision)
+            return Conflict(new { message = "The bill changed. Refresh and try again." });
+        var amount = request.AmountCents ?? balance.RemainingCents;
+        if (amount <= 0) return BadRequest(new { message = "Amount must be positive." });
+        if (amount > balance.AvailableCents)
+            return Conflict(new { message = "Amount exceeds the available balance." });
+        if (request.AmountReceivedCents.HasValue && request.AmountReceived.HasValue &&
+            request.AmountReceivedCents / 100m != request.AmountReceived)
+            return BadRequest(new { message = "Cash amounts disagree." });
+        var tender = ValidateTender(request.Tender, request.AmountReceivedCents / 100m ?? request.AmountReceived, amount / 100m);
         if (tender.Error is not null)
         {
             return tender.Error;
         }
 
         var now = DateTime.UtcNow;
-        RecordCounterPayment(
+        await RecordCounterPaymentAsync(
             order,
             now,
+            amount,
             tender.Provider!,
             tender.AmountReceived,
-            tender.ChangeDue);
+            tender.ChangeDue, cancellationToken);
         await dbContext.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
         await orderRealtimeNotifier.OrderPaymentUpdatedAsync(order, cancellationToken);
@@ -839,10 +845,11 @@ public sealed class StaffFrontCounterController(
 
         var amountDue = activeOrders.Sum(order =>
             FrontCounterOrderPolicy.AmountDue(
-                order.TotalAmount,
+                OrderPaymentBalanceService.Calculate(order).RemainingCents / 100m,
                 order.PaymentMethod,
                 order.PaymentStatus));
         var hasPaymentHold = activeOrders.Any(order =>
+            order.Payments.Any(p => p.ReservationStatus == PaymentReservationStatus.Held) ||
             !OrderPaymentEligibility.IsSettledForFulfillment(order.PaymentStatus)
             && !OrderPaymentEligibility.IsCounterPaymentDue(order.PaymentMethod, order.PaymentStatus));
         if (hasPaymentHold)
@@ -861,7 +868,7 @@ public sealed class StaffFrontCounterController(
 
         foreach (var order in activeOrders)
         {
-            var result = SettleAndCompleteOrder(order, DateTime.UtcNow, tender.Provider!);
+            var result = await SettleAndCompleteOrderAsync(order, cancellationToken, DateTime.UtcNow, tender.Provider!);
             if (result.Error is not null)
             {
                 return result.Error;
@@ -947,8 +954,8 @@ public sealed class StaffFrontCounterController(
                 order.RestaurantId == restaurantId &&
                 order.TableId == tableId);
 
-    private (bool PaymentChanged, bool StatusChanged, ActionResult? Error) SettleAndCompleteOrder(
-        Order order,
+    private async Task<(bool PaymentChanged, bool StatusChanged, ActionResult? Error)> SettleAndCompleteOrderAsync(
+        Order order, CancellationToken cancellationToken,
         DateTime now,
         string counterProvider = PaymentProviders.Counter)
     {
@@ -963,7 +970,10 @@ public sealed class StaffFrontCounterController(
         var paymentChanged = false;
         if (OrderPaymentEligibility.IsCounterPaymentDue(order.PaymentMethod, order.PaymentStatus))
         {
-            RecordCounterPayment(order, now, counterProvider, order.TotalAmount, 0m);
+            var due = OrderPaymentBalanceService.Calculate(order).RemainingCents;
+            if (due <= 0 || order.Payments.Any(p => p.ReservationStatus == PaymentReservationStatus.Held))
+                return (false, false, Conflict(new { message = "Refresh the bill before settling." }));
+            await RecordCounterPaymentAsync(order, now, due, counterProvider, due / 100m, 0m, cancellationToken);
             paymentChanged = true;
         }
         else if (!OrderPaymentEligibility.IsSettledForFulfillment(order.PaymentStatus))
@@ -982,15 +992,16 @@ public sealed class StaffFrontCounterController(
         return (paymentChanged, true, null);
     }
 
-    private void RecordCounterPayment(
+    private async Task RecordCounterPaymentAsync(
         Order order,
         DateTime now,
+        long amountCents,
         string provider,
         decimal amountReceived,
-        decimal changeDue)
+        decimal changeDue, CancellationToken cancellationToken)
     {
         var previousPaymentStatus = order.PaymentStatus;
-        order.PaymentStatus = PaymentStatus.Paid;
+        var wasFullyPaid = OrderPaymentBalanceService.Calculate(order).IsFullyPaid;
         order.UpdatedAt = now;
         var counterPayment = new Payment
         {
@@ -998,7 +1009,7 @@ public sealed class StaffFrontCounterController(
             OrderId = order.Id,
             Order = order,
             Provider = provider,
-            AmountCents = PricingCalculator.ToMinorCurrencyUnits(order.TotalAmount),
+            AmountCents = amountCents,
             Currency = string.IsNullOrWhiteSpace(order.Restaurant?.Currency)
                 ? "aud"
                 : order.Restaurant.Currency.ToLowerInvariant(),
@@ -1022,6 +1033,9 @@ public sealed class StaffFrontCounterController(
                 : null
         };
         dbContext.Payments.Add(counterPayment);
+        await OrderPaymentBalanceService.RefreshAsync(dbContext, order, counterPayment, cancellationToken);
+        if (!wasFullyPaid && OrderPaymentBalanceService.Calculate(order).IsFullyPaid)
+            await orderAutoAcceptanceService.TryAcceptAsync(order, cancellationToken);
 
         var paymentMetadata = new
         {
@@ -1222,7 +1236,7 @@ public sealed class StaffFrontCounterController(
             TotalAmount = activeOrders.Sum(order => order.TotalAmount),
             AmountDue = activeOrders
                 .Sum(order => FrontCounterOrderPolicy.AmountDue(
-                    order.TotalAmount,
+                    OrderPaymentBalanceService.Calculate(order).RemainingCents / 100m,
                     order.PaymentMethod,
                     order.PaymentStatus)),
             LatestOrderStatus = activeOrders
@@ -1274,7 +1288,7 @@ public sealed class StaffFrontCounterController(
             TotalAmount = activeOrders.Sum(order => order.TotalAmount),
             AmountDue = activeOrders
                 .Sum(order => FrontCounterOrderPolicy.AmountDue(
-                    order.TotalAmount,
+                    OrderPaymentBalanceService.Calculate(order).RemainingCents / 100m,
                     order.PaymentMethod,
                     order.PaymentStatus)),
             LatestOrderStatus = activeOrders

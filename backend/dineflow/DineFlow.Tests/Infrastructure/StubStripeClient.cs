@@ -17,6 +17,11 @@ public sealed class StubStripeClient : IStripeClient
     /// <summary>Every path this client was asked for, in order, so a test can say what was fetched.</summary>
     public List<string> Requested { get; } = [];
 
+    public Stripe.Checkout.SessionCreateOptions? LastCheckout { get; private set; }
+
+    public Func<string, Refund>? RefundResponse { get; set; }
+    public List<string> RefundKeys { get; } = [];
+
     public string ApiBase => "https://api.stripe.com";
     public string ApiKey => "sk_test_stub";
     public string ClientId => "ca_stub";
@@ -40,6 +45,12 @@ public sealed class StubStripeClient : IStripeClient
         where T : IStripeEntity
     {
         Requested.Add(path);
+        if (options is RefundCreateOptions refund && RefundResponse != null)
+        {
+            RefundKeys.Add(requestOptions.IdempotencyKey);
+            return Task.FromResult((T)(IStripeEntity)RefundResponse(refund.PaymentIntent));
+        }
+        if (options is Stripe.Checkout.SessionCreateOptions checkout) LastCheckout = checkout;
 
         foreach (var (fragment, entity) in _answers)
         {

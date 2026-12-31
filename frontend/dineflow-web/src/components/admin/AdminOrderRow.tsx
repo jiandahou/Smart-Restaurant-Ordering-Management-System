@@ -207,7 +207,11 @@ export function AdminOrderRow(props: RowProps) {
             <Button type="button" size="sm" variant="outline" aria-label={`Mark ${order.orderNumber} as paid`} onClick={onSettle} disabled={busy}>
               Mark paid
             </Button>
-          ) : <small>{counter ? 'Pay at counter' : 'Online'}</small>}
+          ) : order.paymentStatus === 'PartiallyPaid' && order.paymentSummary ? (
+            <small>
+              {formatMoney(order.paymentSummary.paidCents / 100, order.currency)} / {formatMoney(order.paymentSummary.totalCents / 100, order.currency)}
+            </small>
+          ) : <small>{order.paymentSummary?.isMixedTender ? 'Mixed' : counter ? 'Pay at counter' : 'Online'}</small>}
         </td>
         <td role="cell" className="orders-created">
           <time dateTime={order.createdAt}><strong>{time.format(created)}</strong> <span>{date.format(created)}</span></time>

@@ -95,6 +95,10 @@ public sealed class ActivitySummaryResponse
 
 public sealed class ActivityMoneyTotalResponse
 {
+    public int OrderCount { get; set; }
+    public long PlatformFeeAmountCents { get; set; }
+    public long ProcessorFeeAmountCents { get; set; }
+
     public string Currency { get; set; } = string.Empty;
 
     public int Count { get; set; }

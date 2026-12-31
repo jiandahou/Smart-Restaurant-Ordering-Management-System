@@ -193,6 +193,10 @@ public sealed class CounterOfflineRefundRequest : CounterReversalRequest
 
 public sealed class FrontCounterRecordPaymentRequest
 {
+    public long? AmountCents { get; set; }
+    public long? ExpectedRevision { get; set; }
+    public long? AmountReceivedCents { get; set; }
+
     public string Tender { get; set; } = "Card";
 
     public decimal? AmountReceived { get; set; }
@@ -200,6 +204,9 @@ public sealed class FrontCounterRecordPaymentRequest
 
 public sealed class FrontCounterRecordPaymentResponse
 {
+    public long AmountReceivedCents => Infrastructure.Menu.PricingCalculator.ToMinorCurrencyUnits(AmountReceived);
+    public long ChangeDueCents => Infrastructure.Menu.PricingCalculator.ToMinorCurrencyUnits(ChangeDue);
+
     public AdminOrderResponse Order { get; set; } = new();
 
     public decimal AmountReceived { get; set; }

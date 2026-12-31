@@ -134,6 +134,9 @@ public sealed class StripeOrderCheckoutService : IOrderPaymentProvider
             return CheckoutStartResult.Failure(StatusCodes.Status404NotFound, "Order not found.");
         }
 
+        if (await _dbContext.HasSplitAsync(orderId, cancellationToken))
+            return CheckoutStartResult.Failure(409, "Use split checkout for this order.");
+
         if (order.OrderItems.Count == 0)
         {
             return CheckoutStartResult.Failure(StatusCodes.Status400BadRequest, "Order has no items to pay for.");
@@ -397,6 +400,68 @@ public sealed class StripeOrderCheckoutService : IOrderPaymentProvider
                 "Payment could not be started. Please try again.",
                 ex.StripeError?.Message ?? ex.Message);
         }
+    }
+
+    internal async Task<StripeCheckoutForm?> OpenSplitAsync(Payment payment)
+    {
+        var order = payment.Order!;
+        var service = new SessionService(_stripeClient);
+        var request = new RequestOptions { StripeAccount = payment.StripeAccountId };
+        Session session;
+        if (payment.ProviderCheckoutSessionId != null)
+        {
+            if (payment.CheckoutUrl != null) return null;
+            session = await service.GetAsync(payment.ProviderCheckoutSessionId, requestOptions: request);
+        }
+        else
+        {
+            // Stable parameters let a retry recover a lost Create response with the original key.
+            if (payment.ProviderRequestExpiresAt <= DateTime.UtcNow) return null;
+            request.IdempotencyKey = payment.IdempotencyKey;
+            var metadata = new Dictionary<string, string>
+            {
+                ["mode"] = "order", ["paymentId"] = payment.Id.ToString(),
+                ["orderId"] = order.Id.ToString(), ["restaurantId"] = order.RestaurantId.ToString()!
+            };
+            var returnTo = $"/checkout?cart={order.CartId}&split=1";
+            var success = AppendSessionId(AddReturnTo(_stripeOptions.SuccessUrl, returnTo));
+            var embed = payment.IdempotencyKey!.StartsWith("split-embedded-", StringComparison.Ordinal) && !string.IsNullOrWhiteSpace(_stripeOptions.PublishableKey);
+            session = await service.CreateAsync(new SessionCreateOptions
+            {
+                Mode = "payment", UiMode = embed ? "embedded_page" : null,
+                SuccessUrl = embed ? null : success, ReturnUrl = embed ? success : null,
+                CancelUrl = embed ? null : AddReturnTo(_stripeOptions.CancelUrl, returnTo),
+                ExpiresAt = payment.ReservationExpiresAt,
+                Metadata = metadata,
+                PaymentIntentData = new()
+                {
+                    ApplicationFeeAmount = payment.PlatformFeeAmountCents > 0 ? payment.PlatformFeeAmountCents : null,
+                    Metadata = metadata
+                },
+                LineItems = [new()
+                {
+                    Quantity = 1,
+                    PriceData = new()
+                    {
+                        Currency = payment.Currency, UnitAmount = payment.AmountCents,
+                        ProductData = new() { Name = $"DineFlow Order #{order.OrderNumber} — Split payment" }
+                    }
+                }]
+            }, request);
+
+            await using var tx = await _dbContext.Database.BeginTransactionAsync();
+            await _dbContext.OrderForPayment(order.Id).SingleAsync();
+            await _dbContext.Entry(payment).ReloadAsync();
+            if (payment.ReservationStatus != PaymentReservationStatus.Held) return null;
+            payment.ProviderCheckoutSessionId = session.Id;
+            payment.ProviderPaymentIntentId ??= session.PaymentIntentId;
+            payment.CheckoutUrl = session.Url;
+            payment.UpdatedAt = DateTime.UtcNow;
+            await _dbContext.SaveChangesAsync();
+            await tx.CommitAsync();
+        }
+        return session.ClientSecret == null ? null :
+            new StripeCheckoutForm(_stripeOptions.PublishableKey, payment.StripeAccountId!, session.ClientSecret);
     }
 
     private CheckoutStartResult MapResponse(OrderEntity order, Payment payment, string message, string? secret)

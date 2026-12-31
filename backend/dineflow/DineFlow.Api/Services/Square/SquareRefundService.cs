@@ -155,6 +155,7 @@ public sealed class SquareRefundService(AppDbContext db, SquareSellerService sel
         refund.RefundedAt = status == PaymentRefundStatus.Succeeded ? refund.RefundedAt ?? now : null;
 
         OrderRefundProcessor.ApplyRefundAggregateStatus(order, payment, refund, now);
+        await OrderPaymentBalanceService.RefreshAsync(db, order, payment, ct);
         var requesterEmail = await db.PaymentRefundRequests.Where(r => r.PaymentRefundId == refund.Id)
             .Select(r => r.RequesterEmail).FirstOrDefaultAsync(ct);
         await OrderRefundProcessor.SynchronizeRefundRequestsAsync(db, refund, now, ct);

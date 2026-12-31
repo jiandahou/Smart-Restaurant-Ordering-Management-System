@@ -154,8 +154,10 @@ builder.Services.AddHttpClient<SquareApi>(client => client.Timeout = TimeSpan.Fr
 builder.Services.AddSingleton<SquareTokenStore>();
 builder.Services.AddScoped<SquareSellerService>();
 builder.Services.AddScoped<OrderPaymentService>();
-builder.Services.AddScoped<IOrderPaymentProvider, StripeOrderCheckoutService>();
-builder.Services.AddScoped<IOrderPaymentProvider, SquareOrderPaymentProvider>();
+builder.Services.AddScoped<StripeOrderCheckoutService>();
+builder.Services.AddScoped<IOrderPaymentProvider>(sp => sp.GetRequiredService<StripeOrderCheckoutService>());
+builder.Services.AddScoped<SquareOrderPaymentProvider>();
+builder.Services.AddScoped<IOrderPaymentProvider>(sp => sp.GetRequiredService<SquareOrderPaymentProvider>());
 builder.Services.AddScoped<SquareRefundService>();
 builder.Services.AddScoped<SquarePaymentReconciler>();
 builder.Services.AddScoped<PaymentSyncService>();

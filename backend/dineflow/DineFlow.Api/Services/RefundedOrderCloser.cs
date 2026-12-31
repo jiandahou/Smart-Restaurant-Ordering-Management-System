@@ -65,15 +65,14 @@ public sealed class RefundedOrderCloser(
         // exactly the kind of correctness that stops being true the moment somebody calls it from
         // anywhere else.
         var paidCents = order.Payments
-            .Where(payment => payment.Status is PaymentStatus.Paid
-                or PaymentStatus.PartiallyRefunded
-                or PaymentStatus.Refunded)
+            .Where(OrderPaymentBalanceService.Captured)
             .Sum(payment => payment.AmountCents);
         // Distinct, because this total decides whether an order is cancelled and its stock handed
         // back. A collection that happens to hold the same refund twice — one over-eager Add away —
         // would turn a partial refund into a cancellation, and the shop would find out by having
         // made food for an order that no longer exists.
         var refundedCents = order.Payments
+            .Where(OrderPaymentBalanceService.Captured)
             .SelectMany(payment => payment.Refunds)
             .Where(refund => refund.Status == PaymentRefundStatus.Succeeded)
             .DistinctBy(refund => refund.Id)
